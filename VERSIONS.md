@@ -169,7 +169,7 @@ Version 6 - MONTH DAY, 2026
 
 * Hardware support for these cartridges:
 
-  - 1541 Ultimate II+
+  - 1541 Ultimate II+ and Ultimate II+L
     (GitHub issue https://github.com/MJoergen/C64MEGA65/issues/139)
 
   - 64NIC+
