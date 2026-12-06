@@ -48,6 +48,7 @@ can be checked in the "About & Help" menu of the core.
 | WIP-V6-A26    | 11/17/26 | 69d0f51 | Amiga mouse support incl. right click via MEGA + left button (issue #190); Atari CX30 paddle support (issue #193); fixed rare wrong paddle and 1351 values
 | WIP-V6-A27    | 11/20/26 | c20a7f3 | HDMI Frame Sync `Raw`: HDMI at the C64's own frame rate (issues #184 and #148)
 | WIP-V6-A28    | 11/24/26 | 4badd5c | File browser: no more error 2704 on folders whose directory exactly fills its clusters; a broken long file name no longer crashes it (MiSTer2MEGA65 issue #84); Internal 1581: no more 74 DRIVE NOT READY after UI, head steps at 6 ms like a real 1581, a weak first sync byte no longer hides a sector (issue #257)
+| WIP-V6-A29    | TBD      | TBD     | VIC-II fix by Videodr0me for the MiSTer C64 core: in NTSC the sprite fetches are one cycle earlier, as on a real NTSC C64, which fixes the jumping status bar of River Raid; in PAL and NTSC the CPU now also stops for a sprite 0 that is switched on late (issue #260)
 
 ## Version 5.2
 

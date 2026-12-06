@@ -167,6 +167,13 @@ Version 6 - MONTH DAY, 2026
   some original software quite a bit. This also fixes Q-Bert.
   (GitHub issue https://github.com/MJoergen/C64MEGA65/issues/125)
 
+* Added the VIC-II timing fix that Videodr0me made for the MiSTer C64 core:
+  in NTSC the sprite fetches now happen in the same cycles as on a real NTSC
+  C64, which fixes the jumping status bar of River Raid; in PAL and NTSC the
+  CPU is now stopped correctly when a program switches sprite 0 on at the
+  last possible moment.
+  (GitHub issue https://github.com/MJoergen/C64MEGA65/issues/260)
+
 * Hardware support for these cartridges:
 
   - 1541 Ultimate II+ and Ultimate II+L
