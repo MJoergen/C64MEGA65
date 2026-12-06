@@ -297,7 +297,7 @@ begin
     chk(core_dma_grace = '1' and core_dma_we = '0', "S5 grace granted but implausible address: no write");
     -- ===== S6: /DMA released during a stall clears everything =====
     cart_in_dma_n_q <= '1'; dma_active <= '0'; tick(2); show("S6");
-    chk(core_dma_grace = '0' and core_dma_grace_rd = '0' and core_dma_grace_armed = '0' and cart_ba_recharge = '0' and cart_ba_drive_high = '0' and core_dma_last_we = '0' and core_dma_last_valid = '0' and core_dma_prev_valid = '0' and core_dma_grace_cnt = 0 and core_dma_grace_sw = '0' and core_dma_sense_cyc = '0' and core_dma_sense_rel = '0' and core_dma_sense_wr = '0' and core_dma_sense_rd = '0', "S6 all state cleared when /DMA goes high");
+    chk(core_dma_grace = '0' and core_dma_grace_rd = '0' and core_dma_grace_armed = '0' and cart_ba_recharge = '1' and cart_ba_drive_high = core_ba and cart_ba_recharge_cnt = 0 and core_dma_last_we = '0' and core_dma_last_valid = '0' and core_dma_prev_valid = '0' and core_dma_grace_cnt = 0 and core_dma_grace_sw = '0' and core_dma_sense_cyc = '0' and core_dma_sense_rel = '0' and core_dma_sense_wr = '0' and core_dma_sense_rd = '0', "S6 all state cleared when /DMA goes high, the recharge primed with BA's level");
     baLoc <= '1';
     -- ===== S8: the very first served cycle of a session is a read, then BA falls -> grace read =====
     goto_cycle(CYCLE_EXT0); cart_in_dma_n_q <= '0'; dma_active <= '1'; rec_rw <= '1'; cart_in_a_q <= x"8000"; tick(2);
@@ -374,6 +374,29 @@ begin
     cart_in_dma_n_q <= '1'; dma_active <= '0'; tick(2); show("S13 released");
     chk(core_dma_grace = '0' and core_dma_grace_sw = '0' and core_dma_sense_cyc = '0' and core_dma_sense_rel = '0' and core_dma_sense_wr = '0' and core_dma_sense_rd = '0', "S13 all sense state cleared when /DMA goes high");
     baLoc <= '1'; tick(2);
+    -- ===== S14: a cartridge takes the bus with BA high: the transceiver is handed over at its inactive levels (a real C64 drives /IO1 and /IO2 at all times) =====
+    goto_cycle(CYCLE_EXT0); chk(cart_ba_recharge = '1' and cart_ba_drive_high = '1' and cart_ba_recharge_cnt = 0, "S14 no cartridge on the bus: recharge primed, BA high");
+    goto_cycle(CYCLE_EXT1); cart_in_dma_n_q <= '0'; dma_active <= '1'; rec_rw <= '1'; cart_in_a_q <= x"5000"; wait for 1 ns; show("S14 first DMA tick");
+    for i in 1 to C_CART_BA_RECHARGE_TICKS loop
+      chk(cart_ctrl_oe_o = '1' and cart_ba_o = '1' and cart_io1_o = '1' and cart_io2_o = '1' and cart_rw_o = '1' and core_dma_we = '0' and cart_data_oe_o = '0', "S14 DMA tick " & integer'image(i) & ": BA, R/W, /IO1 and /IO2 driven high, no RAM write, data bus released");
+      tick;
+    end loop;
+    show("S14 fifth DMA tick");
+    chk(cart_ctrl_oe_o = '0' and cart_ba_recharge = '0', "S14 after C_CART_BA_RECHARGE_TICKS: transceiver released");
+    goto_cycle(CYCLE_CPU3); chk(core_dma_cycle = '1' and cart_ctrl_oe_o = '0' and cart_data_oe_o = '1' and core_dma_we = '0', "S14 the first access, a read in the same cycle, is served");
+    goto_cycle(CYCLE_EXT0); cart_in_dma_n_q <= '1'; dma_active <= '0'; tick(2);
+    -- ===== S15: a cartridge takes the bus while BA is low: BA stays low, and the stall ends with the usual recharge =====
+    goto_cycle(CYCLE_EXT0); baLoc <= '0'; goto_cycle(CYCLE_EXT4);
+    chk(cart_ba_recharge = '1' and cart_ba_drive_high = '0', "S15 no cartridge on the bus, BA low: primed with BA low");
+    cart_in_dma_n_q <= '0'; dma_active <= '1'; wait for 1 ns;
+    for i in 1 to 6 loop
+      chk(cart_ctrl_oe_o = '1' and cart_ba_o = '0' and cart_io1_o = '1' and cart_io2_o = '1' and cart_rw_o = '1' and core_dma_we = '0', "S15 DMA tick " & integer'image(i) & ": BA driven low, R/W, /IO1 and /IO2 high");
+      tick;
+    end loop;
+    for i in 1 to 2 loop goto_cycle(CYCLE_EXT0); end loop; baLoc <= '1';
+    goto_cycle(CYCLE_EXT2); chk(cart_ba_drive_high = '1' and cart_ba_o = '1' and cart_ctrl_oe_o = '1', "S15 BA rises: recharge as after every stall");
+    goto_cycle(CYCLE_CPU3); chk(cart_ctrl_oe_o = '0' and core_dma_cycle = '1', "S15 first access after the stall served, transceiver released");
+    goto_cycle(CYCLE_EXT0); cart_in_dma_n_q <= '1'; dma_active <= '0'; tick(2);
     if errs = 0 then report "ALL CHECKS PASSED"; else report integer'image(errs) & " CHECKS FAILED" severity error; end if;
     done <= true; wait;
   end process;

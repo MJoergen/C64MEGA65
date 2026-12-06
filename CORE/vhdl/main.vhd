@@ -1543,7 +1543,21 @@ begin
   --      latches in the third BA-low cycle.
   --      The grace ends early if BA rises before that.
   --
-  -- 2 and 3 are confined to c64_exp_port_mode_i(C_SIM_CRT) = '0' with /DMA asserted, 1 to the
+  --   4. On a real C64 the PLA and the address decoder drive /IO1 and /IO2 at all times. Here
+  --      they share the transceiver with BA and R/W, which is in input mode while a cartridge
+  --      has the bus. A REC takes the bus right after the CPU's write to its command register,
+  --      and if its /DMA arrives within about two ticks after PHI2 fell, the FPGA is still
+  --      driving that write: releasing the transceiver at once would leave /IO2 and R/W low,
+  --      with nothing but the 4.7 kOhm pull-ups to raise them against the transceiver's bus
+  --      hold (the crawl of item 2), possibly into the PHI2 phase of the REC's first DMA
+  --      cycle, where a low /IO2 means a register access. So a DMA begins like a stall ends:
+  --      for C_CART_BA_RECHARGE_TICKS the FPGA keeps the transceiver and drives BA as the VIC
+  --      has it and R/W, /IO1 and /IO2 high, and only then lets go (cart_dma_ba_proc primes
+  --      cart_ba_recharge while no cartridge has the bus). The first access of a DMA is
+  --      served at the earliest in the CPU half that follows the two ticks in which
+  --      fpga64_sid_iec samples /DMA, long after these ticks.
+  --
+  -- 2, 3 and 4 are confined to c64_exp_port_mode_i(C_SIM_CRT) = '0' with /DMA asserted, 1 to the
   -- DOTCLK pin. SIMCRT, SIMREU and non-DMA cartridges see no change apart from the dot clock.
   -- ---------------------------------------------------------------------------------------------
   cart_dotclk_shape_proc : process (clk_main_i)
@@ -1700,8 +1714,11 @@ begin
         core_dma_last_valid  <= '0';
         core_dma_prev_we     <= '0';
         core_dma_prev_valid  <= '0';
-        cart_ba_recharge     <= '0';
-        cart_ba_drive_high   <= '0';
+        -- 4. No cartridge on the bus: keep the recharge primed, so that the first ticks of a
+        --    DMA are spent like the ticks after a stall, with the transceiver driven: BA as the
+        --    VIC has it, R/W, /IO1 and /IO2 high. See the comment block above.
+        cart_ba_recharge     <= '1';
+        cart_ba_drive_high   <= core_ba;
         cart_ba_recharge_cnt <= 0;
       end if;
     end if;

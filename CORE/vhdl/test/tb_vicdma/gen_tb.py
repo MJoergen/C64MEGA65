@@ -40,8 +40,9 @@ What is generated (into <outdir>):
                          is served for that one cycle only (WIP-V6-A24X1): a text substitution of
                          one condition of cart_dma_ba_proc.
   tb_vicdma_x2.vhd       The file as written, except that the second BA-low cycle after a swap's
-                         write is served as a read like the first and the third (WIP-V6-A24X2): a
-                         text substitution of one condition of cart_dma_ba_proc.
+                         write is served as a read like the first and the third, and that the
+                         BA/R/W//IO1//IO2 transceiver is released in the first tick of a DMA
+                         (WIP-V6-A24X2): two text substitutions in cart_dma_ba_proc.
   ram_ramp.hex, ram_ff.hex  Power-on image of the 64 KB C64 RAM (loaded by the real
                          dualport_2clk_ram/tdp_ram through ROM_PRELOAD, as mega65.vhd does).
   roms/*.hex             Contents for the dprom instances of fpga64_buslogic (never selected).
@@ -870,6 +871,16 @@ MON = r'''
     -- ticks, how many of them overlap a tick in which the REC model samples BA (4 and 16), ticks per position
     variable bf_run, bf_n, bf_max, bf_samp : natural := 0;
     variable bf_t    : t_m(0 to 0, 0 to 31) := (others => (others => 0));
+    -- releases of the BA/R/W//IO1//IO2 transceiver (cart_ctrl_oe_o 1 -> 0): how many, with R/W, /IO1 or /IO2
+    -- driven low in the tick before, with BA driven low in the tick before
+    variable p_oe, p_dma_n : std_logic := '1';
+    variable p_lv    : std_logic_vector(3 downto 0) := "1111";   -- /IO1, /IO2, R/W, BA as driven in the previous tick
+    variable rel_n, rel_low_ctl, rel_low_ba : natural := 0;
+    -- the first ticks of a DMA that begins with BA high: ticks in a row with the transceiver driven
+    variable hs_run  : integer := -1;
+    variable hs_n    : natural := 0;
+    variable hs_min  : integer := 99;
+    variable hs_max  : integer := -1;
 
     procedure stat(name : string; v : integer) is
     begin
@@ -911,6 +922,32 @@ MON = r'''
       if t = 1 and core_ba = '0' and core_ba_q = '1' then
         s_hist := b(core_dma_last_we) & b(core_dma_prev_we) & b(core_dma_prev_valid) & b(core_dma_grace_armed) & b(core_dma_last_valid);
       end if;
+
+      -- how the control transceiver is let go, and how a DMA begins
+      if p_oe = '1' and cart_ctrl_oe_o = '0' then
+        rel_n := rel_n + 1;
+        if p_lv(3 downto 1) /= "111" then
+          rel_low_ctl := rel_low_ctl + 1;
+          if rel_low_ctl <= 4 then
+            report "RELLOW " & TAG & " transceiver released with /IO1 /IO2 R/W = " & b(p_lv(3)) & b(p_lv(2)) & b(p_lv(1)) &
+                   " tick " & integer'image(t) & " line " & integer'image(to_integer(tb_p_debugY)) & " lcyc " & integer'image(tb_lcyc);
+          end if;
+        end if;
+        if p_lv(0) = '0' then rel_low_ba := rel_low_ba + 1; end if;
+      end if;
+      if p_dma_n = '1' and cart_in_dma_n_q = '0' then
+        if core_ba = '1' then hs_run := 0; else hs_run := -1; end if;
+      end if;
+      if hs_run >= 0 then
+        if cart_in_dma_n_q = '0' and core_ba = '1' and cart_ctrl_oe_o = '1' and
+           cart_ba_o = '1' and cart_rw_o = '1' and cart_io1_o = '1' and cart_io2_o = '1' then
+          hs_run := hs_run + 1;
+        else
+          hs_n := hs_n + 1; hs_min := minimum(hs_min, hs_run); hs_max := maximum(hs_max, hs_run); hs_run := -1;
+        end if;
+      end if;
+      p_oe := cart_ctrl_oe_o; p_dma_n := cart_in_dma_n_q;
+      p_lv := cart_io1_o & cart_io2_o & cart_rw_o & cart_ba_o;
 
       -- BA low and not driven: the 4.7 kOhm pull-up starts to raise the line
       if cart_in_dma_n_q = '0' and core_ba = '0' and cart_ctrl_oe_o = '0' then
@@ -1174,6 +1211,8 @@ MON = r'''
         stat("sense_rd", sn_rd); stat("sense_wr", sn_wr); stat("sense_rd_late", sn_rd_late); stat("sense_wr_drv", sn_wr_drv);
         stat("sense_rd_min", sn_rd_min); stat("sense_rd_max", sn_rd_max);
         stat("ba_float_n", bf_n); stat("ba_float_max", bf_max); stat("ba_float_samp", bf_samp);
+        stat("release_n", rel_n); stat("release_low_ctl", rel_low_ctl); stat("release_low_ba", rel_low_ba);
+        stat("start_n", hs_n); stat("start_min", hs_min); stat("start_max", hs_max);
         for i in 0 to 31 loop
           if bf_t(0, i) > 0 then stat("ba_float_tick_" & integer'image(i), bf_t(0, i)); end if;
         end loop;
@@ -1267,13 +1306,16 @@ SWAP_X1 = "if core_dma_grace_rd = '1' and core_dma_sense_wr = '0' and core_dma_l
 # is sensed, the last write of a swap whose last read fell into the first BA-low cycle is lost.
 SENSE_COND = "if core_dma_grace_sw = '1' and core_dma_grace_cnt = 0 then"
 SENSE_X2 = "if false then -- [tb_vicdma] variant: " + SENSE_COND
-for cond in (SWAP_COND, SENSE_COND):
+# ... and it released the BA/R/W//IO1//IO2 transceiver in the first tick of a DMA.
+PRIME = "        cart_ba_recharge     <= '1';\n        cart_ba_drive_high   <= core_ba;\n        cart_ba_recharge_cnt <= 0;\n      end if;\n    end if;\n  end process cart_dma_ba_proc;"
+PRIME_X2 = "        cart_ba_recharge     <= '0'; -- [tb_vicdma] variant\n        cart_ba_drive_high   <= '0'; -- [tb_vicdma] variant\n        cart_ba_recharge_cnt <= 0;\n      end if;\n    end if;\n  end process cart_dma_ba_proc;"
+for cond in (SWAP_COND, SENSE_COND, PRIME):
     if spliced.count(cond) != 1:
         die(f"'{cond}' not found exactly once in cart_dma_ba_proc")
 for g in (3, 1, 4, 'x1', 'x2'):
     ent = f"tb_vicdma_g{g}" if g not in ('x1', 'x2') else f"tb_vicdma_{g}"
     d = decls if g in (3, 'x1', 'x2') else decls.replace(GRACE_DECL, f"constant C_CART_DMA_GRACE_RD_CYCLES : natural := {g}; -- [tb_vicdma] variant")
-    sp = spliced.replace(SWAP_COND, SWAP_X1) if g == 'x1' else spliced.replace(SENSE_COND, SENSE_X2) if g == 'x2' else spliced
+    sp = spliced.replace(SWAP_COND, SWAP_X1) if g == 'x1' else spliced.replace(SENSE_COND, SENSE_X2).replace(PRIME, PRIME_X2) if g == 'x2' else spliced
     txt = TB.replace("@MONITOR@", MON).replace("@DECLS@", d).replace("@SPLICED@", sp).replace("@ENT@", ent).replace("@G@", "3" if g in ('x1', 'x2') else str(g))
     open(os.path.join(out, ent + ".vhd"), "w").write(txt)
 

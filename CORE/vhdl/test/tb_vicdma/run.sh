@@ -19,12 +19,13 @@
 #   x1     REC transfers, data pattern 0..255               = 3, a swap's read served in the first BA-low
 #                                                             cycle only (A24X1 behavior, text substitution)
 #   x2     REC transfers, data pattern 0..255               = 3, the second BA-low cycle after a swap's write
-#                                                             served as a read without sensing R/W (A24X2
-#                                                             behavior, text substitution)
+#                                                             served as a read without sensing R/W, and no
+#                                                             hand-over of the control lines at the start of
+#                                                             a DMA (A24X2 behavior, text substitutions)
 #   neg    negative control, one grace cycle too many       = 4 (must change the display)
 #   late   informational: REC resumes one cycle late        = 3
 #
-# eval.py checks C1..C8 (see its output). Environment: GHDL (default /usr/local/bin/ghdl), JOBS
+# eval.py checks C1..C9 (see its output). Environment: GHDL (default /usr/local/bin/ghdl), JOBS
 # (parallel simulations, default 4). Prints "RESULT: PASS" or "RESULT: FAIL ..."; exit status 0 only
 # on PASS. Build products are temporary; KEEP=1 keeps them and prints the directory.
 set -u
@@ -74,5 +75,5 @@ for r in "${RUNS[@]}"; do
   i=$((i + 1)); if [ $((i % JOBS)) -eq 0 ]; then wait; fi
 done
 wait
-grep -h -E "C2VIOL|UNSERVED|RAMDIFF|MIS |SWAPBAD|LOSTWRITE" ./*.log | sed -E 's/^[^:]*:[0-9]+:[0-9]+:@[0-9a-z.]+:\(report (note|error)\): //' | head -40
+grep -h -E "C2VIOL|UNSERVED|RAMDIFF|MIS |SWAPBAD|LOSTWRITE|RELLOW" ./*.log | sed -E 's/^[^:]*:[0-9]+:[0-9]+:@[0-9a-z.]+:\(report (note|error)\): //' | head -40
 python3 -I "$HERE/eval.py" "$BUILD"

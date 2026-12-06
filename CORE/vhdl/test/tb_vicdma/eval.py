@@ -4,7 +4,7 @@
 usage: eval.py <builddir>
 
 Reads <tag>.log (STAT lines of the monitors), <tag>.pix and <tag>.fetch (VIC-II traces) of the runs
-started by run.sh, applies the expectations of each variant and prints C1..C8 and RESULT."""
+started by run.sh, applies the expectations of each variant and prints C1..C9 and RESULT."""
 import re, sys
 
 B = sys.argv[1]
@@ -222,6 +222,18 @@ for r in DMA_RUNS:
         check(f"C8 {r} (negative control: the write is lost and the bench shows it)", ok,
               f"last bytes written in the second BA-low cycle: {n} (badline {l2['bad']}, sprite {l2['spr']}), lost "
               f"{v(r, 'lost_writes')}, RAM differences {v(r, 'ram_diffs')}")
+
+print("C9  the BA/R/W//IO1//IO2 transceiver: let go with every line at its inactive level, kept for the first ticks of a DMA")
+for r in DMA_RUNS:
+    # BA is low at a release only where R/W is sensed during a stall (C8)
+    exp_ba = v(r, 'ba_float_n')
+    exp_start = 0 if r == 'x2' else 4
+    ok = v(r, 'release_n') > 0 and v(r, 'release_low_ctl') == 0 and v(r, 'release_low_ba') == exp_ba
+    ok &= v(r, 'start_n') > 0 and v(r, 'start_min') == exp_start and v(r, 'start_max') == exp_start
+    check(f"C9 {r}" + (" (negative control: no hand-over, as WIP-V6-A24X2)" if r == 'x2' else ""), ok,
+          f"{v(r, 'release_n')} releases, with R/W, /IO1 or /IO2 driven low in the tick before: {v(r, 'release_low_ctl')}, with BA low: "
+          f"{v(r, 'release_low_ba')} (the cycles in which R/W is sensed: {exp_ba}); {v(r, 'start_n')} DMAs begun with BA high, "
+          f"transceiver driven with BA, R/W, /IO1 and /IO2 high for {v(r, 'start_min')}..{v(r, 'start_max')} ticks (expected {exp_start})")
 
 print("Coverage (all DMA runs need badline and sprite stalls under verify and fetch)")
 for r in DMA_RUNS:
