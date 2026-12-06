@@ -208,11 +208,11 @@ for r in DMA_RUNS:
     if r in FULL:
         ok &= v(r, 'sense_wr') == n and v(r, 'sense_wr_drv') == 0 and v(r, 'lost_writes') == 0 and v(r, 'ram_diffs') == 0
         ok &= all(swc(r, c, 3, 2) == l2[c] for c in CLS)              # the read, then the write, and the grace is over
-        # R/W can only be sensed with the BA/R/W transceiver released: three ticks in the middle of PHI2 high,
+        # R/W can only be sensed with the BA/R/W transceiver released: two ticks in the middle of PHI2 high,
         # once per second BA-low cycle after a swap's write, never in a tick in which the REC model samples BA
-        ok &= v(r, 'ba_float_n') == v(r, 'sense_rd') + v(r, 'sense_wr') and v(r, 'ba_float_max') == 3 and v(r, 'ba_float_samp') == 0
-        ok &= win == [23, 24, 25]
-        # once R/W is known the FPGA drives it like the cartridge: no opposite drive from tick 26 on
+        ok &= v(r, 'ba_float_n') == v(r, 'sense_rd') + v(r, 'sense_wr') and v(r, 'ba_float_max') == 2 and v(r, 'ba_float_samp') == 0
+        ok &= win == [23, 24]
+        # once R/W is known the FPGA drives it like the cartridge: no opposite drive from tick 25 on
         # (before the release the FPGA holds R/W high against the REC's low: fightrw_2_2_<tick>, information)
         late_fight = sum(v(r, f'fightrw_2_2_{t}') for t in range(23, 32))
         ok &= late_fight == 0
@@ -221,7 +221,7 @@ for r in DMA_RUNS:
               f"{v(r, 'sense_wr')}, lost {v(r, 'lost_writes')}, RAM differences {v(r, 'ram_diffs')}, FPGA on the data bus in "
               f"{v(r, 'sense_wr_drv')} of them; BA low and undriven in {v(r, 'ba_float_n')} windows of at most "
               f"{v(r, 'ba_float_max')} ticks (ticks {win}), {v(r, 'ba_float_samp')} in a tick in which the REC samples BA; "
-              f"R/W driven against the REC after tick 25 of such a cycle: {late_fight} ticks")
+              f"R/W driven against the REC after tick 24 of such a cycle: {late_fight} ticks")
     else:
         ok &= v(r, 'sense_wr') == 0 and v(r, 'lost_writes') == n and v(r, 'ram_diffs') == n and v(r, 'ba_float_n') == 0
         check(f"C8 {r} (negative control: the write is lost and the bench shows it)", ok,

@@ -976,7 +976,7 @@ MON = r'''
         if cart_a_o /= tb_rec_a then f_a := f_a + 1; else p_a := p_a + 1; end if;
       end if;
       -- BA-low index of the cycle this tick belongs to (BA changes at the edge into tick 1)
-      if t >= 20 or t = 0 then cur_idx := lowidx; elsif core_ba = '0' then cur_idx := lowidx + 1; else cur_idx := 0; end if;
+      if t > 20 or t = 0 then cur_idx := lowidx; elsif core_ba = '0' then cur_idx := lowidx + 1; else cur_idx := 0; end if;
       if cart_ctrl_oe_o = '1' and tb_rec_rw_oe = '1' then
         if cart_rw_o /= tb_rec_rw then
           f_rw := f_rw + 1;

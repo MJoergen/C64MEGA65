@@ -830,7 +830,7 @@ architecture synthesis of main is
   constant C_CART_BA_RECHARGE_TICKS : natural := 4;             -- clk_main_i ticks BA is driven high after a VIC stall
   constant C_CART_DMA_GRACE_RD_CYCLES : natural := 3;           -- BA-low cycles in which a cartridge read is still served: the VIC takes the bus in the fourth
   constant C_CART_DMA_SENSE_TICK  : natural := 23;              -- cart_phi_low_cnt of the first tick in which the BA/R/W transceiver is released to sense R/W (6 ticks after PHI2 rose)
-  constant C_CART_DMA_SENSE_TICKS : natural := 3;               -- ... and the number of such ticks; R/W is taken from the last of them
+  constant C_CART_DMA_SENSE_TICKS : natural := 2;               -- ... and the number of such ticks; R/W is valid in the input register in the tick after them
   signal   core_dotclk_d1       : std_logic := '0';             -- dot clock pulse delay line, see cart_dotclk_shape_proc
   signal   core_dotclk_d2       : std_logic := '0';
   signal   core_dotclk_d3       : std_logic := '0';
@@ -849,8 +849,9 @@ architecture synthesis of main is
   signal   core_dma_grace_sw    : std_logic := '0';             -- the grace follows a write that followed a read (a swap)
   signal   core_dma_sense_cyc   : std_logic := '0';             -- second grace cycle after a swap's write: the cartridge holds its read or writes, R/W is sensed
   signal   core_dma_sense_rel   : std_logic := '0';             -- ... the BA/R/W transceiver is released right now (C_CART_DMA_SENSE_TICKS)
-  signal   core_dma_sense_wr    : std_logic := '0';             -- ... the cartridge was found writing: its write is served
-  signal   core_dma_sense_rd    : std_logic := '0';             -- ... the cartridge was found reading: the held read is served
+  signal   core_dma_sense_dec   : std_logic := '0';             -- ... R/W is known: the transceiver is driven again, R/W at the level that was read
+  signal   core_dma_sense_wr    : std_logic := '0';             -- ... the cartridge was found writing (the grace ends with this cycle)
+  signal   core_dma_sense_rd    : std_logic := '0';             -- ... the cartridge was found reading: the held read gets its data
   signal   cart_ba_recharge     : std_logic := '0';             -- BA was driven low and must be driven high again
   signal   cart_ba_drive_high   : std_logic := '0';             -- drive BA high right now (C_CART_BA_RECHARGE_TICKS)
   signal   cart_ba_recharge_cnt : natural range 0 to C_CART_BA_RECHARGE_TICKS - 1 := 0;
@@ -1533,14 +1534,19 @@ begin
   --      After a swap's write the second of these cycles can be the REC's last write instead
   --      of a held read, and BA shares its transceiver direction with R/W, so the FPGA cannot
   --      watch R/W while it drives BA low. In that one cycle it keeps off the data bus, lets
-  --      go of the transceiver for C_CART_DMA_SENSE_TICKS in the middle of PHI2 high (about
-  --      95 ns, in which BA, driven low until then, creeps up through its 4.7 kOhm pull-up
-  --      by a fraction of its swing; the C128 core does the same with a 1764), takes R/W two
-  --      ticks after the release and serves the rest of the cycle accordingly: a write goes
-  --      to the RAM in the tick of every DMA write, with BA low again and R/W driven low like
-  --      the cartridge does, and ends the grace; a held read gets BA low, R/W high and its
-  --      read data, which arrive later than in the other grace cycles and do not need to be
-  --      in time: the REC stores what it latches in the third BA-low cycle.
+  --      go of the transceiver for C_CART_DMA_SENSE_TICKS in the middle of PHI2 high, reads
+  --      R/W two ticks after the release (one tick is not safely enough for the transceiver
+  --      to turn around) and from that tick on drives the transceiver again, BA low and R/W
+  --      at the level it reads: a write goes to the RAM in the tick of every DMA write and
+  --      ends the grace; a held read gets its read data one tick later, which is later than
+  --      in the other grace cycles and does not need to be in time: the REC stores what it
+  --      latches in the third BA-low cycle. BA is without a driver for about 63 ns, in which
+  --      the 4.7 kOhm pull-up works against the transceiver's bus hold; how far the line
+  --      rises in that time depends on the board. So the two ticks lie where a REC is least
+  --      likely to look at BA: six ticks away from both PHI2 edges and between two rising
+  --      edges of the dot clock, one tick away from each, with the falling edge between them
+  --      one tick after the release (the C128 core lets go of BA for three ticks at this
+  --      point of the cycle on a MEGA65, with a 1764).
   --      The grace ends early if BA rises before that.
   --
   --   4. On a real C64 the PLA and the address decoder drive /IO1 and /IO2 at all times. Here
@@ -1622,14 +1628,20 @@ begin
         -- The second grace cycle after a swap's write (core_dma_sense_cyc): the REC holds its read,
         -- or it writes, if that read was the last one of its transfer. The FPGA cannot sense R/W
         -- while it drives BA (one transceiver direction for both), so it releases the transceiver
-        -- for C_CART_DMA_SENSE_TICKS in the middle of PHI2 high and takes R/W from the last of
-        -- them, two ticks after the release. Registered flags, one per port function, so that
-        -- the transceiver controls change without decode glitches.
+        -- for C_CART_DMA_SENSE_TICKS in the middle of PHI2 high (core_dma_sense_rel). In the tick
+        -- after them cart_in_rw_q holds the cartridge's R/W, read two ticks after the release:
+        -- from that tick on (core_dma_sense_dec) the transceiver is driven again, with R/W at the
+        -- level of cart_in_rw_q, which from then on reads back what the FPGA drives. One tick
+        -- later the direction is registered for the data bus and for the end of the grace
+        -- (core_dma_sense_rd, core_dma_sense_wr). Each port function depends on one registered
+        -- flag at a time, so that the transceiver controls change without decode glitches.
         if core_dma_grace = '1' and core_dma_sense_cyc = '1' then
           if cart_phi_low_cnt = C_CART_DMA_SENSE_TICK - 1 then
             core_dma_sense_rel <= '1';
           elsif cart_phi_low_cnt = C_CART_DMA_SENSE_TICK + C_CART_DMA_SENSE_TICKS - 1 then
             core_dma_sense_rel <= '0';
+            core_dma_sense_dec <= '1';
+          elsif cart_phi_low_cnt = C_CART_DMA_SENSE_TICK + C_CART_DMA_SENSE_TICKS then
             core_dma_sense_wr  <= not cart_in_rw_q;
             core_dma_sense_rd  <= cart_in_rw_q;
           end if;
@@ -1652,6 +1664,7 @@ begin
               else
                 core_dma_sense_cyc <= '0';
               end if;
+              core_dma_sense_dec <= '0';
             else
               v_grace_end := true;
             end if;
@@ -1673,6 +1686,7 @@ begin
           -- one tick after the grace: the port has left the grace branch by then
           core_dma_sense_cyc <= '0';
           core_dma_sense_rel <= '0';
+          core_dma_sense_dec <= '0';
         end if;
 
         -- 2. BA recharge: we drive BA low during the stall ...
@@ -1707,6 +1721,7 @@ begin
         core_dma_grace_sw    <= '0';
         core_dma_sense_cyc   <= '0';
         core_dma_sense_rel   <= '0';
+        core_dma_sense_dec   <= '0';
         core_dma_sense_wr    <= '0';
         core_dma_sense_rd    <= '0';
         core_dma_grace_armed <= '0';
@@ -1902,15 +1917,18 @@ begin
               -- BA-low cycle here, unless that read was the last one of its transfer: then it
               -- writes the byte in this cycle and the transfer is over (see comment block at
               -- cart_dma_ba_proc). So the data bus is left to the cartridge, the transceiver is
-              -- released for a few ticks to sense R/W, and from then on the cycle is served in
-              -- the direction found: a write reaches the RAM like any DMA write (R/W driven low
-              -- like the cartridge does, BA low again), a held read gets its data for the rest
-              -- of the cycle (the REC latches again in the third BA-low cycle, which is served
-              -- as a read from its start).
+              -- released for C_CART_DMA_SENSE_TICKS to sense R/W, and from the tick after them
+              -- the cycle is served in the direction that cart_in_rw_q shows: BA low again and
+              -- R/W driven at that level (cart_in_rw_q then reads back the FPGA's own drive and
+              -- keeps it), a write reaches the RAM like any DMA write, a held read gets its data
+              -- one tick later for the rest of the cycle (the REC latches again in the third
+              -- BA-low cycle, which is served as a read from its start).
               cart_ctrl_oe_o <= not core_dma_sense_rel;
-              cart_rw_o      <= not core_dma_sense_wr;
-              core_dma_we    <= core_dma_sense_wr;
               cart_data_oe_o <= core_dma_sense_rd;
+              if core_dma_sense_dec = '1' then
+                cart_rw_o   <= cart_in_rw_q;
+                core_dma_we <= not cart_in_rw_q;
+              end if;
             end if;
           else
             -- fetch: accept the write of the next byte. The same address gate keeps an idle

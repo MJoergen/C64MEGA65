@@ -128,7 +128,7 @@ architecture sim of tb_dma_ba is
   signal core_dma_last_addr_p1 : unsigned(15 downto 0) := (others => '0');
   signal core_dma_last_valid, core_dma_prev_we, core_dma_prev_valid, core_dma_grace_rd : std_logic := '0';
   signal core_dma_grace_armed, core_dma_grace : std_logic := '0';
-  signal core_dma_grace_sw, core_dma_sense_cyc, core_dma_sense_rel, core_dma_sense_wr, core_dma_sense_rd : std_logic := '0';
+  signal core_dma_grace_sw, core_dma_sense_cyc, core_dma_sense_rel, core_dma_sense_dec, core_dma_sense_wr, core_dma_sense_rd : std_logic := '0';
   signal core_dma_grace_cnt : natural range 0 to C_CART_DMA_GRACE_RD_CYCLES - 1 := 0;
   signal cart_ba_recharge, cart_ba_drive_high : std_logic := '0';
   signal cart_ba_recharge_cnt : natural range 0 to C_CART_BA_RECHARGE_TICKS - 1 := 0;
@@ -174,7 +174,7 @@ begin
         " grace=" & img(core_dma_grace) & " gcnt=" & integer'image(core_dma_grace_cnt) & " rd=" & img(core_dma_grace_rd) & " armed=" & img(core_dma_grace_armed) & " lastwe=" & img(core_dma_last_we) & " prevwe=" & img(core_dma_prev_we) & " rech=" & img(cart_ba_recharge) &
         " drvhi=" & img(cart_ba_drive_high) & " cnt=" & integer'image(cart_ba_recharge_cnt) & " baq=" & img(core_ba_q) & " plc=" & integer'image(cart_phi_low_cnt) & " | oe=" & img(cart_ctrl_oe_o) & " BA=" & img(cart_ba_o) &
         " RW=" & img(cart_rw_o) & " doe=" & img(cart_data_oe_o) & " we=" & img(core_dma_we) &
-        " | sw=" & img(core_dma_grace_sw) & " scyc=" & img(core_dma_sense_cyc) & " srel=" & img(core_dma_sense_rel) & " swr=" & img(core_dma_sense_wr) & " srd=" & img(core_dma_sense_rd);
+        " | sw=" & img(core_dma_grace_sw) & " scyc=" & img(core_dma_sense_cyc) & " srel=" & img(core_dma_sense_rel) & " sdec=" & img(core_dma_sense_dec) & " swr=" & img(core_dma_sense_wr) & " srd=" & img(core_dma_sense_rd);
     end;
     -- one whole cycle, tick 0 (CYCLE_EXT0) to tick 31 (CYCLE_CPUF), as strings of '0'/'1' per tick:
     -- transceiver driven by the FPGA, BA and R/W as the FPGA would drive them, data bus driven, RAM write enable
@@ -278,9 +278,9 @@ begin
     goto_cycle(CYCLE_CPU3); show("S7 CPU3");
     chk(core_dma_grace = '1' and core_dma_grace_rd = '1' and core_dma_grace_sw = '1' and core_dma_cycle = '1' and cart_ctrl_oe_o = '1' and cart_ba_o = '0' and cart_rw_o = '1' and cart_data_oe_o = '1' and core_dma_we = '0', "S7 swap: first BA-low cycle served as a read, BA low, RW high, data driven, no RAM write");
     goto_cycle(CYCLE_CPUF); chk(cart_ctrl_oe_o = '1' and cart_data_oe_o = '1' and core_dma_sense_cyc = '0' and core_dma_grace_cnt = 0, "S7 first BA-low cycle: transceiver and data driven to its end");
-    -- second BA-low cycle: the REC holds its read (R/W stays high); the FPGA senses R/W in ticks 23..25
+    -- second BA-low cycle: the REC holds its read (R/W stays high); the FPGA lets go of the transceiver in ticks 23 and 24 and has R/W in tick 25
     scan("S7 second BA-low cycle (held read)");
-    chk(p_oe  = "11111111111111111111111000111111", "S7 second cycle: transceiver released in ticks 23..25 and in no other tick");
+    chk(p_oe  = "11111111111111111111111001111111", "S7 second cycle: transceiver released in ticks 23 and 24 and in no other tick");
     chk(p_ba  = "00000000000000000000000000000000", "S7 second cycle: BA low whenever driven");
     chk(p_rw  = "11111111111111111111111111111111", "S7 second cycle: RW high (held read)");
     chk(p_doe = "10000000000000000000000000111111", "S7 second cycle: data bus left to the cartridge until R/W is known (tick 26), then read data driven");
@@ -290,7 +290,7 @@ begin
     scan("S7 third BA-low cycle");
     chk(p_oe = "11111111111111111111111111111111" and p_ba = "00000000000000000000000000000000" and p_rw = "11111111111111111111111111111111", "S7 third cycle: transceiver driven throughout, BA low, RW high");
     chk(p_doe = "11111111111111111111111111111111" and p_we = "00000000000000000000000000000000", "S7 third cycle: read data driven throughout, no RAM write");
-    chk(core_dma_grace = '1' and core_dma_grace_cnt = 2 and core_dma_cycle = '1' and core_dma_sense_cyc = '0', "S7 third cycle: served (count 2), no sense cycle");
+    chk(core_dma_grace = '1' and core_dma_grace_cnt = 2 and core_dma_cycle = '1' and core_dma_sense_cyc = '0' and core_dma_sense_rel = '0' and core_dma_sense_dec = '0', "S7 third cycle: served (count 2), no sense cycle, its flags cleared");
     goto_cycle(CYCLE_EXT1); chk(core_dma_grace = '0' and core_dma_last_we = '0' and core_dma_prev_we = '1' and core_dma_grace_armed = '0', "S7 swap: grace ends after C_CART_DMA_GRACE_RD_CYCLES served reads, history = read after write, not re-armed");
     goto_cycle(CYCLE_CPU3); show("S7 fourth stall cycle CPU3");
     chk(core_dma_grace = '0' and core_dma_cycle = '0' and cart_data_oe_o = '0' and cart_rw_o = '1' and core_dma_we = '0', "S7 fourth BA-low cycle (VIC owns the bus): not served, data floating, RW high");
@@ -315,7 +315,7 @@ begin
     chk(core_dma_grace = '1' and core_dma_we = '0', "S5 grace granted but implausible address: no write");
     -- ===== S6: /DMA released during a stall clears everything =====
     cart_in_dma_n_q <= '1'; dma_active <= '0'; tick(2); show("S6");
-    chk(core_dma_grace = '0' and core_dma_grace_rd = '0' and core_dma_grace_armed = '0' and cart_ba_recharge = '1' and cart_ba_drive_high = core_ba and cart_ba_recharge_cnt = 0 and core_dma_last_we = '0' and core_dma_last_valid = '0' and core_dma_prev_valid = '0' and core_dma_grace_cnt = 0 and core_dma_grace_sw = '0' and core_dma_sense_cyc = '0' and core_dma_sense_rel = '0' and core_dma_sense_wr = '0' and core_dma_sense_rd = '0', "S6 all state cleared when /DMA goes high, the recharge primed with BA's level");
+    chk(core_dma_grace = '0' and core_dma_grace_rd = '0' and core_dma_grace_armed = '0' and cart_ba_recharge = '1' and cart_ba_drive_high = core_ba and cart_ba_recharge_cnt = 0 and core_dma_last_we = '0' and core_dma_last_valid = '0' and core_dma_prev_valid = '0' and core_dma_grace_cnt = 0 and core_dma_grace_sw = '0' and core_dma_sense_cyc = '0' and core_dma_sense_rel = '0' and core_dma_sense_dec = '0' and core_dma_sense_wr = '0' and core_dma_sense_rd = '0', "S6 all state cleared when /DMA goes high, the recharge primed with BA's level");
     baLoc <= '1';
     -- ===== S8: the very first served cycle of a session is a read, then BA falls -> grace read =====
     goto_cycle(CYCLE_EXT0); cart_in_dma_n_q <= '0'; dma_active <= '1'; rec_rw <= '1'; cart_in_a_q <= x"8000"; tick(2);
@@ -350,11 +350,11 @@ begin
     goto_cycle(CYCLE_CPUF);
     rec_rw <= transport '0' after 18 * 31.72 ns;                                                    -- the REC pulls R/W low when PHI2 rises (tick 17) in the second BA-low cycle
     scan("S10 second BA-low cycle (last write)");
-    chk(p_oe  = "11111111111111111111111000111111", "S10 second cycle: transceiver released in ticks 23..25 and in no other tick");
+    chk(p_oe  = "11111111111111111111111001111111", "S10 second cycle: transceiver released in ticks 23 and 24 and in no other tick");
     chk(p_ba  = "00000000000000000000000000000000", "S10 second cycle: BA low whenever driven");
-    chk(p_rw  = "11111111111111111111111111000000", "S10 second cycle: RW driven low like the cartridge from tick 26");
+    chk(p_rw  = "11111111111111111111111110000000", "S10 second cycle: RW driven low like the cartridge from tick 25");
     chk(p_doe = "10000000000000000000000000000000", "S10 second cycle: the FPGA keeps off the data bus (the cartridge's write data)");
-    chk(p_we  = "00000000000000000000000000111111", "S10 second cycle: RAM write enabled from tick 26 (the RAM is written in tick 28)");
+    chk(p_we  = "00000000000000000000000001111111", "S10 second cycle: RAM write enabled from tick 25 (the RAM is written in tick 28)");
     chk(core_dma_grace = '1' and core_dma_cycle = '1' and core_dma_sense_wr = '1' and core_dma_sense_rd = '0', "S10 second cycle: served, write found");
     rec_rw <= transport '1' after 5 * 31.72 ns;                                                     -- the REC lets go of R/W early in the next cycle
     scan("S10 third BA-low cycle (the transfer is over)");
@@ -390,7 +390,7 @@ begin
     goto_cycle(CYCLE_CPUF); goto_cycle(CYCLE_CPU8); show("S13 tick 24");
     chk(core_dma_sense_cyc = '1' and core_dma_sense_rel = '1' and cart_ctrl_oe_o = '0', "S13 sensing in tick 24");
     cart_in_dma_n_q <= '1'; dma_active <= '0'; tick(2); show("S13 released");
-    chk(core_dma_grace = '0' and core_dma_grace_sw = '0' and core_dma_sense_cyc = '0' and core_dma_sense_rel = '0' and core_dma_sense_wr = '0' and core_dma_sense_rd = '0', "S13 all sense state cleared when /DMA goes high");
+    chk(core_dma_grace = '0' and core_dma_grace_sw = '0' and core_dma_sense_cyc = '0' and core_dma_sense_rel = '0' and core_dma_sense_dec = '0' and core_dma_sense_wr = '0' and core_dma_sense_rd = '0', "S13 all sense state cleared when /DMA goes high");
     baLoc <= '1'; tick(2);
     -- ===== S14: a cartridge takes the bus with BA high: the transceiver is handed over at its inactive levels (a real C64 drives /IO1 and /IO2 at all times) =====
     goto_cycle(CYCLE_EXT0); chk(cart_ba_recharge = '1' and cart_ba_drive_high = '1' and cart_ba_recharge_cnt = 0, "S14 no cartridge on the bus: recharge primed, BA high");
@@ -431,8 +431,8 @@ begin
     goto_cycle(CYCLE_CPUF);
     rec_rw <= transport '0' after 18 * 31.72 ns;
     scan("S16 second BA-low cycle of the second stall (last write)");
-    chk(p_oe = "11111111111111111111111000111111" and p_ba = "00000000000000000000000000000000", "S16 transceiver released in ticks 23..25 only, BA low");
-    chk(p_rw = "11111111111111111111111111000000" and p_doe = "10000000000000000000000000000000" and p_we = "00000000000000000000000000111111", "S16 the last write is served: RW low and RAM write enabled from tick 26, data bus left to the cartridge");
+    chk(p_oe = "11111111111111111111111001111111" and p_ba = "00000000000000000000000000000000", "S16 transceiver released in ticks 23 and 24 only, BA low");
+    chk(p_rw = "11111111111111111111111110000000" and p_doe = "10000000000000000000000000000000" and p_we = "00000000000000000000000001111111", "S16 the last write is served: RW low and RAM write enabled from tick 25, data bus left to the cartridge");
     rec_rw <= transport '1' after 5 * 31.72 ns;
     scan("S16 third BA-low cycle of the second stall");
     chk(core_dma_grace = '0' and core_dma_cycle = '0' and p_doe = "00000000000000000000000000000000", "S16 the grace ended with the write");
@@ -455,6 +455,26 @@ begin
     goto_cycle(CYCLE_CPUF); chk(core_dma_cycle = '1' and core_dma_we = '0', "S17 after the stall the REC reads once more, served");
     goto_cycle(CYCLE_CPU0); rec_rw <= '0'; goto_cycle(CYCLE_CPUF); chk(core_dma_cycle = '1' and core_dma_we = '1', "S17 ... and writes, served");
     goto_cycle(CYCLE_EXT0); cart_in_dma_n_q <= '1'; dma_active <= '0'; rec_rw <= '1'; tick(2);
+    -- ===== S18: a cartridge that keeps /DMA low after a write found in the second BA-low cycle: the next read grace has its three cycles and is not sensed =====
+    goto_cycle(CYCLE_EXT0); cart_in_dma_n_q <= '0'; dma_active <= '1'; rec_rw <= '1'; cart_in_a_q <= x"A100"; tick(2);
+    goto_cycle(CYCLE_CPUF);                                                                         -- read
+    goto_cycle(CYCLE_CPU0); rec_rw <= '0'; goto_cycle(CYCLE_CPUF);                                  -- write
+    goto_cycle(CYCLE_EXT0); baLoc <= '0'; rec_rw <= '1'; cart_in_a_q <= x"A101";                    -- read in the first BA-low cycle
+    goto_cycle(CYCLE_CPUF); rec_rw <= transport '0' after 18 * 31.72 ns;                            -- write in the second
+    for i in 1 to 2 loop goto_cycle(CYCLE_EXT0); end loop; rec_rw <= '1';
+    goto_cycle(CYCLE_CPU3); chk(core_dma_grace = '0' and core_dma_sense_wr = '1', "S18 the grace ended with the write found");
+    for i in 1 to 2 loop goto_cycle(CYCLE_EXT0); end loop; baLoc <= '1';                            -- the stall ends, /DMA stays low
+    goto_cycle(CYCLE_CPU0); cart_in_a_q <= x"A200"; goto_cycle(CYCLE_CPUF);                         -- read, read (BA high)
+    goto_cycle(CYCLE_CPU0); cart_in_a_q <= x"A201"; goto_cycle(CYCLE_CPUF);
+    chk(core_dma_cycle = '1' and core_dma_last_we = '0' and core_dma_prev_we = '0' and core_dma_grace_armed = '1', "S18 two served reads, grace armed");
+    goto_cycle(CYCLE_EXT0); baLoc <= '0';                                                           -- next stall
+    goto_cycle(CYCLE_CPUF); chk(core_dma_grace = '1' and core_dma_grace_rd = '1' and core_dma_grace_sw = '0' and core_dma_sense_wr = '0', "S18 read grace, the earlier write forgotten");
+    scan("S18 second BA-low cycle of the next read grace");
+    chk(p_oe = "11111111111111111111111111111111" and p_ba = "00000000000000000000000000000000" and p_rw = "11111111111111111111111111111111" and p_doe = "11111111111111111111111111111111" and p_we = "00000000000000000000000000000000", "S18 second cycle: served as a read throughout");
+    chk(core_dma_grace = '1' and core_dma_grace_cnt = 1 and core_dma_cycle = '1', "S18 second cycle served (count 1)");
+    scan("S18 third BA-low cycle of the next read grace");
+    chk(p_oe = "11111111111111111111111111111111" and p_doe = "11111111111111111111111111111111" and p_we = "00000000000000000000000000000000" and core_dma_grace = '1' and core_dma_grace_cnt = 2 and core_dma_cycle = '1', "S18 third cycle served as a read (count 2)");
+    for i in 1 to 3 loop goto_cycle(CYCLE_EXT0); end loop; baLoc <= '1'; cart_in_dma_n_q <= '1'; dma_active <= '0'; tick(2);
     if errs = 0 then report "ALL CHECKS PASSED"; else report integer'image(errs) & " CHECKS FAILED" severity error; end if;
     done <= true; wait;
   end process;
