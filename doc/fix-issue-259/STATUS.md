@@ -110,6 +110,8 @@ Folder contents:
   that a badline meets in every position) cycle by cycle against the reference data of two real
   C64s and shows that they are reproduced only if the REC writes the last byte of a swap in the
   second BA-low cycle (section 6f.1). The reference files are not in this repository.
+- `tools/mutants_cartport.py`: 34 mutants of the port logic of A24X3 (one small change of
+  `main.vhd` each), run against `tb_cartport`, which has to fail on every one of them (section 9).
 
 Reference documents (public):
 
@@ -1129,7 +1131,7 @@ if round 5 shows that the state follows the core version.
   in 17 checks, the RAM write enable of S10 and S16 among them; 23 further single-line changes
   of this logic (a window one tick shorter, longer, earlier or later, a flag not cleared, the
   write enable or the R/W level left out, sensing after a fetch's write or in the third cycle,
-  and so on) fail between 2 and 15 checks each, none passes. `CORE/vhdl/test/tb_vicdma/run.sh` (PASS, ten runs
+  and so on) fail between 2 and 15 checks each, none passes (`tools/mutants_cartport.py`). `CORE/vhdl/test/tb_vicdma/run.sh` (PASS, ten runs
   of four frames, about five minutes on an idle machine): the behavioral 8726 writes the last
   byte of a swap in the second BA-low cycle and reads a byte again after a stall that began
   after its read (6f.3); 1000 swaps of 2 to 5 bytes in a fourth frame, three idle cycles
