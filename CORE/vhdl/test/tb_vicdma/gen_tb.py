@@ -39,6 +39,9 @@ What is generated (into <outdir>):
   tb_vicdma_x1.vhd       The file as written, except that a swap's read in the first BA-low cycle
                          is served for that one cycle only (WIP-V6-A24X1): a text substitution of
                          one condition of cart_dma_ba_proc.
+  tb_vicdma_x2.vhd       The file as written, except that the second BA-low cycle after a swap's
+                         write is served as a read like the first and the third (WIP-V6-A24X2): a
+                         text substitution of one condition of cart_dma_ba_proc.
   ram_ramp.hex, ram_ff.hex  Power-on image of the 64 KB C64 RAM (loaded by the real
                          dualport_2clk_ram/tdp_ram through ROM_PRELOAD, as mega65.vhd does).
   roms/*.hex             Contents for the dprom instances of fpga64_buslogic (never selected).
@@ -442,7 +445,7 @@ def image(ff):
         m[a] = 0xFF if ff else (a & 0xFF)
     for a in range(0x6000, 0x6800):               # fetch target: differs from every byte the REC writes
         m[a] = 0x00 if ff else ((a * 7 + 3 + 128) & 0xFF)
-    for a in range(0x6800, 0x7000):               # swap area: never $FF, so a byte latched from a released bus shows
+    for a in range(0x6800, 0x9000):               # swap areas: never $FF, so a byte latched from a released bus shows
         m[a] = (a * 11 + 5) & 0x7F
     return m
 
@@ -472,6 +475,7 @@ entity @ENT@ is
     RAM_FILE    : string  := "ram_ramp.hex";
     FF_DATA     : boolean := false;         -- the REC writes $FF in its fetches (use with ram_ff.hex)
     LATE_RESUME : boolean := false;         -- REC resumes one cycle after it saw BA high at a PHI2 rise
+    LATE_RW     : boolean := false;         -- REC pulls R/W low for a write only when it drives the write data (tick 21)
     TAG         : string  := "run"
   );
 end entity;
@@ -499,7 +503,9 @@ architecture sim of @ENT@ is
     (1, 16#6000#, 1024, 1, 0),
     (2, 16#6400#, 1024, 2, 60),
     (1, 16#6400#, 1024, 2, 0),
-    (3, 16#6800#, 2048, 2, 0));
+    (3, 16#6800#, 2048, 2, 0),
+    -- short swaps all over frame 3: their last byte meets the stalls in every position
+@SHORT@);
 
   signal tb_done, tb_stop      : boolean := false;
   signal tb_frame              : natural := 0;
@@ -517,6 +523,10 @@ architecture sim of @ENT@ is
   signal tb_rec_a_oe, tb_rec_rw_oe, tb_rec_d_oe : std_logic := '0';
   signal tb_rec_kind           : natural := 0;      -- 0 idle, 1 verify, 2 fetch, 3 swap
   signal tb_rec_on             : std_logic := '0';  -- the REC has an access on the bus in this cycle
+  -- what the swapping REC does about the stall that is on (0: nothing yet, 1: holds the read it made in the first
+  -- BA-low cycle, 2: waits with its write, 3: writes its last byte in the second BA-low cycle, 4: as 2, right
+  -- after the read it repeated)
+  signal tb_rec_case           : natural := 0;
   signal tb_xfers_done         : natural := 0;
   -- REC -> monitor event, valid during tick 31 (set at the PHI2 falling edge)
   signal tb_ev_valid, tb_ev_rd, tb_ev_counted, tb_ev_mis : std_logic := '0';
@@ -622,12 +632,19 @@ begin
   -- data at the PHI2 falling edge of each, then releases address and R/W. After a write the write in
   -- the first BA-low cycle counts (VICE reu_clk_inc_post_write), then the REC releases. It resumes in
   -- the first cycle in which it sees BA high (VICE: the wait ends in the first cycle whose BA is high).
-  -- A swap reads and then writes every byte. Its write never starts with BA low (VICE
-  -- reu_clk_inc_post_read: the REC waits at once, "case 2" below). Its read in the first BA-low cycle
-  -- after a write counts (VICE reu_clk_inc_post_write, "case 1"); the REC then holds that read through
-  -- the second and third BA-low cycle and latches the data lines again at the PHI2 falling edge of
-  -- each (the 1764 of issue #259 stores $FF in the REU for exactly this byte when the data lines are
-  -- released there), and after the stall it writes the byte without reading it again.
+  -- A swap reads and then writes every byte. Its read in the first BA-low cycle after a write counts
+  -- (VICE reu_clk_inc_post_write, "case 1"); the REC then holds that read through the second and third
+  -- BA-low cycle and latches the data lines again at the PHI2 falling edge of each (the 1764 of issue
+  -- #259 stores $FF in the REU for exactly this byte when the data lines are released there), and
+  -- after the stall it writes the byte without reading it again. Unless that read is the last one of
+  -- the transfer ("case 3"): then the REC does not hold it, it writes the byte in the second BA-low
+  -- cycle and the transfer is over. A write that would start with BA low after a read with BA high
+  -- waits ("case 2"); when BA is back the REC first reads the byte again and writes it one cycle later
+  -- ("case 4" is a stall that begins right after such a repeated read). Cases 3 and the repeated read
+  -- are what real C64s do in VICE's test programs REU/reutiming2 (reference data f3, f4, g3, g4 of a
+  -- C64C and of a breadbox): a transfer whose last read falls into the first BA-low cycle is over
+  -- before the stall ends and stores the value of that first cycle, a held read stores the value of
+  -- the third, and a byte whose write had to wait stores the value of the first cycle with BA high.
   tb_rec : process (clk_main_i)
     type t_st is (S_IDLE, S_RUN, S_REL, S_END);
     variable st        : t_st := S_IDLE;
@@ -637,8 +654,9 @@ begin
     variable kind      : natural := 0;
     variable wr        : boolean := false;
     variable addr, cnt, held, idle_cyc, cycles, mis_x, held_x, stalls_x : natural := 0;
-    variable sw_c1, sw_c2, sw_bad, sw_ff : natural := 0;
+    variable sw_c1, sw_c2, sw_bad, sw_ff, sw_l2, sw_c2r, sw_c2f : natural := 0;
     variable on_bus, ba_rise, resume : boolean := false;
+    variable lastw, reread, rr_done : boolean := false;   -- swap: last write in BA-low cycle 2 / read again after a stall / just did
     variable dval, ev, latch, orig : unsigned(7 downto 0) := x"00";
     variable start_y   : unsigned(8 downto 0);
   begin
@@ -653,7 +671,8 @@ begin
             -- the first access waits for BA high like a resume (S_REL, see below)
             st := S_REL; kind := C_TB_XFERS(xi).kind; wr := kind = 2; addr := C_TB_XFERS(xi).c64; cnt := 0; held := 0;
             cycles := 0; mis_x := 0; held_x := 0; stalls_x := 0; resume := false; start_y := tb_p_debugY;
-            sw_c1 := 0; sw_c2 := 0; sw_bad := 0; sw_ff := 0;
+            sw_c1 := 0; sw_c2 := 0; sw_bad := 0; sw_ff := 0; sw_l2 := 0; sw_c2r := 0; sw_c2f := 0;
+            lastw := false; reread := false; rr_done := false; tb_rec_case <= 0;
             tb_rec_dma_n <= '0';                       -- /DMA low from tick 1, the first access in this cycle if BA is high
             tb_rec_kind  <= kind;
           else
@@ -669,13 +688,17 @@ begin
             if kind = 3 then
               if held > 0 and tb_net_ba = '1' then     -- BA is back while the swap holds its read: go on with the write
                 held := 0; wr := true;
-              elsif wr and tb_net_ba = '0' then        -- case 2: BA fell after the swap's read, the write waits
-                st := S_REL; on_bus := false; sw_c2 := sw_c2 + 1; stalls_x := stalls_x + 1;
+              elsif wr and not lastw and tb_net_ba = '0' then   -- case 2: BA fell after the swap's read, the write waits ...
+                st := S_REL; on_bus := false; stalls_x := stalls_x + 1;
+                if rr_done then sw_c2r := sw_c2r + 1; tb_rec_case <= 4; else sw_c2 := sw_c2 + 1; tb_rec_case <= 2; end if;
+                if cnt = 0 and not rr_done then sw_c2f := sw_c2f + 1; end if;   -- after the first read of the transfer
+                reread := true;                                  -- ... and the REC reads the byte again when BA is back
               end if;
             end if;
           when S_REL =>
             if (not LATE_RESUME and tb_net_ba = '1') or (LATE_RESUME and resume) then
               st := S_RUN; on_bus := true; resume := false;
+              if kind = 3 and reread then wr := false; end if;   -- the swap reads its byte again before it writes
             end if;
           when S_END =>
             tb_rec_dma_n <= '1'; tb_rec_kind <= 0; st := S_IDLE; idle_cyc := 0;
@@ -686,14 +709,16 @@ begin
                    " lines=" & integer'image(to_integer(start_y)) & ".." & integer'image(to_integer(tb_p_debugY));
             if kind = 3 then
               report "SWAP " & TAG & " " & integer'image(xi) & " case1=" & integer'image(sw_c1) & " case2=" & integer'image(sw_c2) &
-                     " reu_bad=" & integer'image(sw_bad) & " reu_ff=" & integer'image(sw_ff);
+                     " reu_bad=" & integer'image(sw_bad) & " reu_ff=" & integer'image(sw_ff) &
+                     " last2=" & integer'image(sw_l2) & " case2r=" & integer'image(sw_c2r) & " case2f=" & integer'image(sw_c2f) &
+                     " len=" & integer'image(C_TB_XFERS(xi).len);
             end if;
             xi := xi + 1; tb_xfers_done <= xi;
           when others => null;
         end case;
         if on_bus then
           tb_rec_a <= to_unsigned(addr, 16); tb_rec_a_oe <= '1';
-          tb_rec_rw <= '0' when wr else '1'; tb_rec_rw_oe <= '1';
+          tb_rec_rw <= '0' when wr and not LATE_RW else '1'; tb_rec_rw_oe <= '1';
         else
           tb_rec_a_oe <= '0'; tb_rec_rw_oe <= '0';
         end if;
@@ -703,6 +728,7 @@ begin
       elsif rp = C_TB_REC_WDATA_TICK then
         if on_bus and wr then
           tb_rec_d <= rec_data(addr); tb_rec_d_oe <= '1';
+          tb_rec_rw <= '0';
         end if;
       elsif rp = 30 then                               -- the PHI2 falling edge (the edge into tick 31)
         if st /= S_IDLE then cycles := cycles + 1; end if;
@@ -720,8 +746,10 @@ begin
             end if;
           end if;
           if kind = 3 then
-            if wr then                                 -- the swap's write (it only starts with BA high): the latch goes to the REU
-              tb_ev_counted <= '1'; tb_ev_pos <= 0;
+            if wr then                                 -- the swap's write (with BA high, or its last one in the second BA-low cycle): the latch goes to the REU
+              tb_ev_counted <= '1';
+              if lastw then tb_ev_pos <= 2; else tb_ev_pos <= 0; end if;
+              lastw := false; rr_done := false;
               orig := tb_shadow.get(addr);
               if latch /= orig then
                 sw_bad := sw_bad + 1;
@@ -734,10 +762,22 @@ begin
               tb_shadow.set(addr, rec_data(addr));
               cnt := cnt + 1; addr := addr + 1; wr := false;
               if cnt = C_TB_XFERS(xi).len then st := S_END; end if;
+            elsif reread then                          -- the read repeated after a stall that began after the read: latched again, not counted
+              tb_ev_counted <= '0'; tb_ev_pos <= 0;
+              if ba_rise then
+                reread := false; rr_done := true; wr := true; held := 0;
+              else
+                st := S_REL;                           -- (LATE_RESUME only: BA is low again, wait once more)
+              end if;
             elsif ba_rise then                         -- counted read, the write follows
-              tb_ev_counted <= '1'; tb_ev_pos <= 0; wr := true; held := 0;
-            elsif held = 0 then                        -- case 1: the read of the first BA-low cycle after a write counts ...
-              tb_ev_counted <= '1'; tb_ev_pos <= 1; held := 1; sw_c1 := sw_c1 + 1; stalls_x := stalls_x + 1;
+              tb_ev_counted <= '1'; tb_ev_pos <= 0; wr := true; held := 0; rr_done := false; tb_rec_case <= 0;
+            elsif held = 0 then                        -- the read of the first BA-low cycle after a write counts ...
+              tb_ev_counted <= '1'; tb_ev_pos <= 1; sw_c1 := sw_c1 + 1; stalls_x := stalls_x + 1;
+              if cnt + 1 = C_TB_XFERS(xi).len then     -- ... case 3: it is the last read, the REC writes the byte in the second BA-low cycle
+                wr := true; lastw := true; sw_l2 := sw_l2 + 1; tb_rec_case <= 3;
+              else                                     -- ... case 1: the REC holds it
+                held := 1; tb_rec_case <= 1;
+              end if;
             else                                       -- ... and is held and latched again until the VIC takes the bus
               held := held + 1; held_x := held_x + 1;
               tb_ev_counted <= '0'; tb_ev_pos <= held;
@@ -818,6 +858,18 @@ MON = r'''
     variable w_addr  : integer := -1;    -- address of the FPGA's RAM write in this cycle (tick 28)
     variable lost_w, w_hist_n : natural := 0;
     variable s_hist  : string(1 to 5);   -- core_dma_last_we, prev_we, prev_valid, grace_armed, grace_rd at the BA fall
+    -- swap stalls by what the REC did (tb_rec_case) and the number of grace cycles served: [class*5+case, grace cycles]
+    variable swc_h   : t_m(0 to 9, 0 to 5) := (others => (others => 0));
+    variable c_case  : natural := 0;     -- tb_rec_case of the current stall
+    -- the second grace cycle after a swap's write (R/W sensed): held reads / writes found, data valid from tick ...,
+    -- reads whose data came later than tick 26, writes during which the FPGA drove the data bus in the CPU half
+    variable sn_rd, sn_wr, sn_rd_late, sn_wr_drv : natural := 0;
+    variable sn_rd_min : integer := 99;
+    variable sn_rd_max : integer := -1;
+    -- BA low but not driven by the FPGA while the cartridge has the bus: number of such windows, the longest in
+    -- ticks, how many of them overlap a tick in which the REC model samples BA (4 and 16), ticks per position
+    variable bf_run, bf_n, bf_max, bf_samp : natural := 0;
+    variable bf_t    : t_m(0 to 0, 0 to 31) := (others => (others => 0));
 
     procedure stat(name : string; v : integer) is
     begin
@@ -858,6 +910,16 @@ MON = r'''
       end if;
       if t = 1 and core_ba = '0' and core_ba_q = '1' then
         s_hist := b(core_dma_last_we) & b(core_dma_prev_we) & b(core_dma_prev_valid) & b(core_dma_grace_armed) & b(core_dma_last_valid);
+      end if;
+
+      -- BA low and not driven: the 4.7 kOhm pull-up starts to raise the line
+      if cart_in_dma_n_q = '0' and core_ba = '0' and cart_ctrl_oe_o = '0' then
+        bf_run := bf_run + 1; bf_t(0, t) := bf_t(0, t) + 1;
+        if bf_run = 1 then bf_n := bf_n + 1; end if;
+        if t = C_TB_REC_ADDR_TICK or t = 16 then bf_samp := bf_samp + 1; end if;
+        bf_max := maximum(bf_max, bf_run);
+      else
+        bf_run := 0;
       end if;
 
       -- bus fights between the FPGA and the REC model
@@ -907,13 +969,17 @@ MON = r'''
         if t >= 16 and cart_data_oe_o = '1' then oe_cpu := true; end if;
       end if;
 
+      -- the REC's case for the stall that is on: the last one it announces (a transfer that starts during the
+      -- stall resets the signal, which is ignored here)
+      if tb_rec_case /= 0 then c_case := tb_rec_case; end if;
+
       if t = 20 then
         s_ba := core_ba; s_dma := core_dma_cycle; s_grace := core_dma_grace; s_grace_rd := core_dma_grace_rd;
         s_rw := cart_in_rw_q; s_on := tb_rec_on;
         if s_dma = '1' and s_ba = '0' then dma_cyc_low := dma_cyc_low + 1; end if;
         if s_ba = '0' then
           if lowidx = 0 then
-            c_kind := tb_rec_kind; c_first_aec := 0; c_pg_idx := 0; c_pg_off := -1; c_granted := 0;
+            c_kind := tb_rec_kind; c_case := 0; c_first_aec := 0; c_pg_idx := 0; c_pg_off := -1; c_granted := 0;
             c_early_c := 0; c_early_s := 0; c_cacc := 0; c_sacc := 0; c_pg_viol := 0; c_gviol := 0; c_held := 0;
             c_mis_nonff := 0; c_line := to_integer(tb_p_debugY); c_lcyc := tb_lcyc; c_held_exp := x"00"; c_c2a := 0;
             c_fv_min := (others => (others => 99)); c_fv_max := (others => (others => -1));
@@ -928,6 +994,9 @@ MON = r'''
           if lowidx >= 40 then cls := 0; else cls := 1; end if;
           st_n(cls, c_kind) := st_n(cls, c_kind) + 1;
           gr_hist(cls * 4 + c_kind, minimum(gidx, 5)) := gr_hist(cls * 4 + c_kind, minimum(gidx, 5)) + 1;
+          if c_kind = 3 then
+            swc_h(cls * 5 + minimum(c_case, 4), minimum(gidx, 5)) := swc_h(cls * 5 + minimum(c_case, 4), minimum(gidx, 5)) + 1;
+          end if;
           if lowidx >= 4 then aec_h(cls, minimum(c_first_aec, 5)) := aec_h(cls, minimum(c_first_aec, 5)) + 1; end if;
           for i in 1 to 4 loop
             if c_fv_max(0, i) >= 0 and c_kind = 3 then
@@ -979,13 +1048,23 @@ MON = r'''
       end if;
 
       if t = 30 then
-        if s_ba = '1' and s_dma = '1' and s_rw = '1' and s_on = '1' then
+        if s_ba = '1' and s_dma = '1' and s_rw = '1' and cart_in_rw_q = '1' and s_on = '1' then
           n_norm := n_norm + 1;
           norm_min := minimum(norm_min, run_d); norm_max := maximum(norm_max, run_d);
           if run_d < 0 or run_d > 20 then norm_viol := norm_viol + 1; end if;
         elsif s_ba = '0' and s_grace = '1' and s_dma = '1' then
           gidx := gidx + 1;
-          if s_grace_rd = '1' then
+          if core_dma_sense_cyc = '1' then
+            -- the second grace cycle after a swap's write: the data bus is the cartridge's until R/W is known
+            if core_dma_sense_wr = '1' then
+              sn_wr := sn_wr + 1;
+              if oe_cpu then sn_wr_drv := sn_wr_drv + 1; end if;
+            else
+              sn_rd := sn_rd + 1;
+              if run_d < 0 or run_d > 26 then sn_rd_late := sn_rd_late + 1; end if;
+              sn_rd_min := minimum(sn_rd_min, run_d); sn_rd_max := maximum(sn_rd_max, run_d);
+            end if;
+          elsif s_grace_rd = '1' then
             g := minimum(gidx, 4);
             if run_d >= 0 then
               c_fv_min(0, g) := minimum(c_fv_min(0, g), run_d); c_fv_max(0, g) := maximum(c_fv_max(0, g), run_d);
@@ -994,7 +1073,9 @@ MON = r'''
             end if;
             if run_d < 0 or run_d > 20 then c_gviol := c_gviol + 1; end if;
           end if;
-        elsif s_ba = '0' and s_grace = '0' and gidx > 0 and c_pg_idx = 0 then
+        elsif s_ba = '0' and s_grace = '0' and gidx > 0 and c_pg_idx = 0 and cart_in_dma_n_q = '0' then
+          -- (only while the cartridge still has the bus: a swap that ends with its last write in the second
+          -- BA-low cycle hands the port back, and the FPGA drives the data bus as in every CPU cycle)
           c_pg_idx := lowidx; c_pg_off := run_off;
           if oe_cpu then c_pg_viol := c_pg_viol + 1; end if;
         end if;
@@ -1083,6 +1164,19 @@ MON = r'''
           stat("rdstalls_ff_" & cname(c)(1 to 3), k1(c, 9));
           stat("c2a_" & cname(c)(1 to 3), k1(c, 10));
         end loop;
+        for c in 0 to 1 loop
+          for k in 0 to 4 loop
+            for n in 0 to 5 loop
+              if swc_h(c * 5 + k, n) > 0 then stat("swcase_" & cname(c)(1 to 3) & "_" & integer'image(k) & "_" & integer'image(n), swc_h(c * 5 + k, n)); end if;
+            end loop;
+          end loop;
+        end loop;
+        stat("sense_rd", sn_rd); stat("sense_wr", sn_wr); stat("sense_rd_late", sn_rd_late); stat("sense_wr_drv", sn_wr_drv);
+        stat("sense_rd_min", sn_rd_min); stat("sense_rd_max", sn_rd_max);
+        stat("ba_float_n", bf_n); stat("ba_float_max", bf_max); stat("ba_float_samp", bf_samp);
+        for i in 0 to 31 loop
+          if bf_t(0, i) > 0 then stat("ba_float_tick_" & integer'image(i), bf_t(0, i)); end if;
+        end loop;
         stat("lost_writes", lost_w);
         stat("norm_n", n_norm); stat("norm_min", norm_min); stat("norm_max", norm_max); stat("norm_viol", norm_viol);
         stat("c2a_viol", c2a_viol); stat("rep_viol", rep_viol); stat("unserved", unserved); stat("mis_out", mis_out);
@@ -1129,11 +1223,11 @@ MON = r'''
     end if;
   end process;
 
-  -- ===== end: three complete frames (0 settles, the transfers run in 1 and 2), then read the RAM back =====
+  -- ===== end: four complete frames (0 settles, the transfers run in 1 to 3), then read the RAM back =====
   tb_ctrl : process
     variable diffs : natural := 0;
   begin
-    wait until tb_frame = 3;
+    wait until tb_frame = 4;
     tb_stop <= true;
     for i in 1 to 4 loop wait until rising_edge(clk_main_i); end loop;
     for i in 0 to 65535 loop
@@ -1157,20 +1251,33 @@ MON = r'''
 # ------------------------------------------------------------------------------------------------
 # 5. write the variants
 # ------------------------------------------------------------------------------------------------
+# Short swaps, one right after the other from line 44 of frame 3 on: lengths of 2 to 5 bytes in an
+# irregular order, so that the start drifts through all positions of the lines and the last read of
+# many of them falls into the first BA-low cycle of a badline or sprite stall. Each has its own
+# eight bytes of RAM, so the final RAM comparison shows every lost write.
+N_SHORT = 600
+SHORT = ",\n".join(f"    (3, 16#{0x7000 + 8 * i:04X}#, {2 + (i * 7 + i // 5) % 4}, 3, {44 if i == 0 else 0})" for i in range(N_SHORT))
+TB = TB.replace("@SHORT@", SHORT)
+
 # WIP-V6-A24X1 served a swap's read in the first BA-low cycle only: the grace length depended on the direction of
 # the last served access. One condition of cart_dma_ba_proc restores that behavior.
-SWAP_COND = "if core_dma_grace_rd = '1' and core_dma_grace_cnt < C_CART_DMA_GRACE_RD_CYCLES - 1 then"
-SWAP_X1 = "if core_dma_grace_rd = '1' and core_dma_last_we = '0' and core_dma_grace_cnt < C_CART_DMA_GRACE_RD_CYCLES - 1 then -- [tb_vicdma] variant"
-if spliced.count(SWAP_COND) != 1:
-    die(f"'{SWAP_COND}' not found exactly once in cart_dma_ba_proc")
-for g in (3, 1, 4, 'x1'):
-    ent = f"tb_vicdma_g{g}" if g != 'x1' else "tb_vicdma_x1"
-    d = decls if g in (3, 'x1') else decls.replace(GRACE_DECL, f"constant C_CART_DMA_GRACE_RD_CYCLES : natural := {g}; -- [tb_vicdma] variant")
-    sp = spliced.replace(SWAP_COND, SWAP_X1) if g == 'x1' else spliced
-    txt = TB.replace("@MONITOR@", MON).replace("@DECLS@", d).replace("@SPLICED@", sp).replace("@ENT@", ent).replace("@G@", "3" if g == 'x1' else str(g))
+SWAP_COND = "if core_dma_grace_rd = '1' and core_dma_sense_wr = '0' and core_dma_grace_cnt < C_CART_DMA_GRACE_RD_CYCLES - 1 then"
+SWAP_X1 = "if core_dma_grace_rd = '1' and core_dma_sense_wr = '0' and core_dma_last_we = '0' and core_dma_grace_cnt < C_CART_DMA_GRACE_RD_CYCLES - 1 then -- [tb_vicdma] variant"
+# WIP-V6-A24X2 served the second BA-low cycle after a swap's write as a read, too: without the cycle in which R/W
+# is sensed, the last write of a swap whose last read fell into the first BA-low cycle is lost.
+SENSE_COND = "if core_dma_grace_sw = '1' and core_dma_grace_cnt = 0 then"
+SENSE_X2 = "if false then -- [tb_vicdma] variant: " + SENSE_COND
+for cond in (SWAP_COND, SENSE_COND):
+    if spliced.count(cond) != 1:
+        die(f"'{cond}' not found exactly once in cart_dma_ba_proc")
+for g in (3, 1, 4, 'x1', 'x2'):
+    ent = f"tb_vicdma_g{g}" if g not in ('x1', 'x2') else f"tb_vicdma_{g}"
+    d = decls if g in (3, 'x1', 'x2') else decls.replace(GRACE_DECL, f"constant C_CART_DMA_GRACE_RD_CYCLES : natural := {g}; -- [tb_vicdma] variant")
+    sp = spliced.replace(SWAP_COND, SWAP_X1) if g == 'x1' else spliced.replace(SENSE_COND, SENSE_X2) if g == 'x2' else spliced
+    txt = TB.replace("@MONITOR@", MON).replace("@DECLS@", d).replace("@SPLICED@", sp).replace("@ENT@", ent).replace("@G@", "3" if g in ('x1', 'x2') else str(g))
     open(os.path.join(out, ent + ".vhd"), "w").write(txt)
 
 print(f"gen_tb.py: fpga64_sid_iec: cpu/sid/cia1/cia2 replaced by stubs (and the fpga64_rgbcolor LUT), power-up '0' for {len(inits)} registers")
 print(f"gen_tb.py: main.vhd: {len(pieces)} pieces spliced, {len(lines)} declarations extracted, {len(ties)} inputs tied off:")
 print("    " + ", ".join(ties))
-print("gen_tb.py: generated tb_vicdma_g3 (as written), tb_vicdma_g1 (A24), tb_vicdma_x1 (A24X1), tb_vicdma_g4 (negative control)")
+print("gen_tb.py: generated tb_vicdma_g3 (as written), tb_vicdma_g1 (A24), tb_vicdma_x1 (A24X1), tb_vicdma_x2 (A24X2), tb_vicdma_g4 (negative control)")

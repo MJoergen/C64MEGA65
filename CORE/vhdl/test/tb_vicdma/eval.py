@@ -4,12 +4,14 @@
 usage: eval.py <builddir>
 
 Reads <tag>.log (STAT lines of the monitors), <tag>.pix and <tag>.fetch (VIC-II traces) of the runs
-started by run.sh, applies the expectations of each variant and prints C1..C7 and RESULT."""
+started by run.sh, applies the expectations of each variant and prints C1..C8 and RESULT."""
 import re, sys
 
 B = sys.argv[1]
-RUNS = ['ref', 'fix', 'fixff', 'a24', 'a24ff', 'x1', 'neg', 'late']
-DMA_RUNS = ['fix', 'fixff', 'a24', 'a24ff', 'x1']
+RUNS = ['ref', 'fix', 'fixff', 'laterw', 'a24', 'a24ff', 'x1', 'x2', 'neg', 'late']
+DMA_RUNS = ['fix', 'fixff', 'laterw', 'a24', 'a24ff', 'x1', 'x2']
+FULL = ['fix', 'fixff', 'laterw']                 # main.vhd as written
+ONE = ['a24', 'a24ff', 'x1']                      # a swap's read served in the first BA-low cycle only
 CLS = ['bad', 'spr']
 S, LOG = {}, {}
 for r in RUNS:
@@ -49,7 +51,19 @@ def stalls(r, c):
     return sum(tot(r, c, k) for k in ('non', 'ver', 'fet', 'swa'))
 
 
-print("C1  VIC-II output and fetch equivalence (tick by tick, three frames, reference = no DMA)")
+def swc(r, c, case, n=None):
+    """swap stalls of class c in which the REC model did 'case' (1 held the read of the first BA-low cycle,
+    2 waited with its write, 3 wrote its last byte in the second BA-low cycle, 4 as 2 right after a repeated
+    read, 0 nothing), with n grace cycles served (None: any number)"""
+    return sum(v(r, f'swcase_{c}_{case}_{k}') for k in range(6) if n is None or k == n)
+
+
+def swap_sums(r):
+    sw = re.findall(rf'SWAP {r} (\d+) case1=(\d+) case2=(\d+) reu_bad=(\d+) reu_ff=(\d+) last2=(\d+) case2r=(\d+) case2f=(\d+) len=(\d+)', LOG[r])
+    return len(sw), {k: sum(int(x[i]) for x in sw) for i, k in enumerate(('c1', 'c2', 'bad', 'ff', 'l2', 'c2r', 'c2f'), start=1)}
+
+
+print("C1  VIC-II output and fetch equivalence (tick by tick, four frames, reference = no DMA)")
 for r in DMA_RUNS + ['late', 'neg']:
     np_, fp_, lp = diff(f'{B}/ref.pix', f'{B}/{r}.pix')
     nf, ff_, lf = diff(f'{B}/ref.fetch', f'{B}/{r}.fetch')
@@ -98,7 +112,7 @@ def c3(r, g_expect):
 
 
 print("C3  data path in every served grace cycle (ticks counted from CYCLE_EXT0, PHI2 high in 17..30)")
-for r, g in (('fix', 3), ('fixff', 3), ('a24', 1), ('a24ff', 1), ('x1', 3)):
+for r, g in (('fix', 3), ('fixff', 3), ('laterw', 3), ('a24', 1), ('a24ff', 1), ('x1', 3), ('x2', 3)):
     ok, msg = c3(r, g)
     check(f"C3 {r}", ok, msg)
 
@@ -107,7 +121,10 @@ for r in DMA_RUNS:
     a24 = r.startswith('a24')
     ff = r.endswith('ff')
     xf = re.findall(r'XFER (\d+) (verify|fetch|swap) +c64=\$(\w+) len=(\d+) counted=(\d+) cycles=(\d+) stalls=(\d+) held_reads=(\d+) mismatches=(\d+)', LOG[r])
-    ok = v(r, 'xfers_done') == v(r, 'xfers') and all(x[3] == x[4] for x in xf) and v(r, 'unserved') == 0 and v(r, 'mis_out') == 0
+    # with the grace over after one cycle, a swap's last write in the second BA-low cycle meets an unserved cycle
+    # (in a badline stall the VIC model's ba_dma serves that cycle as a read, so only the sprite stalls count)
+    exp_unserved = swc(r, 'spr', 3) if r in ONE else 0
+    ok = v(r, 'xfers_done') == v(r, 'xfers') and all(x[3] == x[4] for x in xf) and v(r, 'unserved') == exp_unserved and v(r, 'mis_out') == 0
     totmis = sum(v(r, f'mis_{c}_{i}') for c in CLS for i in range(4))
     for c in CLS:
         ok &= v(r, f'grace_{c}_ver_{1 if a24 else 3}') == tot(r, c, 'ver') and v(r, f'grace_{c}_fet_1') == tot(r, c, 'fet')
@@ -121,13 +138,19 @@ for r in DMA_RUNS:
                     f"{tot(r, c, 'fet')}, mismatches counted/held1/held2/held3 " +
                     "/".join(str(v(r, f'mis_{c}_{i}')) for i in range(4)) + f" (not $FF: {v(r, f'misnonff_{c}')})"
                     for c in CLS)
-    xs = ", ".join(f"#{x[0]} {x[1]} ${x[2]}+{x[3]}: {x[5]} cycles, {x[6]} stalls, {x[8]} faults" for x in xf)
-    check(f"C4 {r}", ok, f"{len(xf)} transfers complete ({xs}); {det}")
+    xs = ", ".join(f"#{x[0]} {x[1]} ${x[2]}+{x[3]}: {x[5]} cycles, {x[6]} stalls, {x[8]} faults" for x in xf[:7])
+    xs += f", and {len(xf) - 7} short swaps of {sum(int(x[3]) for x in xf[7:])} bytes, {sum(int(x[6]) for x in xf[7:])} stalls"
+    check(f"C4 {r}", ok, f"{len(xf)} transfers complete ({xs}); counted accesses in a cycle the FPGA did not serve "
+                         f"{v(r, 'unserved')} (expected {exp_unserved}); {det}")
 
-print("C5  fetch: no byte lost, nothing written elsewhere (whole 64 KB compared)")
+print("C5  C64 RAM: no byte lost, nothing written elsewhere (whole 64 KB compared)")
 for r in DMA_RUNS:
-    check(f"C5 {r}", v(r, 'ram_diffs') == 0 and v(r, 'lost_writes') == 0 and tot(r, 'bad', 'fet') > 0 and tot(r, 'spr', 'fet') > 0,
-          f"RAM differences {v(r, 'ram_diffs')}, counted REC writes not written by the FPGA {v(r, 'lost_writes')}; fetch stalls covered: badline {tot(r, 'bad', 'fet')}, sprite {tot(r, 'spr', 'fet')}; "
+    # without the cycle in which R/W is sensed, the last write of a swap is lost when its read fell into the first
+    # BA-low cycle (C8); each one leaves exactly one wrong byte
+    exp_lost = 0 if r in FULL else sum(swc(r, c, 3) for c in CLS)
+    check(f"C5 {r}", v(r, 'ram_diffs') == exp_lost and v(r, 'lost_writes') == exp_lost and tot(r, 'bad', 'fet') > 0 and tot(r, 'spr', 'fet') > 0,
+          f"RAM differences {v(r, 'ram_diffs')}, counted REC writes not written by the FPGA {v(r, 'lost_writes')} (expected {exp_lost}); "
+          f"fetch stalls covered: badline {tot(r, 'bad', 'fet')}, sprite {tot(r, 'spr', 'fet')}; "
           f"DMA RAM write ticks {v(r, 'ram_we_ticks_dma')}, all in tick " +
           ",".join(k.split('_')[-1] for k in S[r] if k.startswith('ram_we_tick_')))
 
@@ -140,27 +163,65 @@ for r in DMA_RUNS:
           f"grace cycles served {1 if a24 else 3} in {v(r, 'grace_spr_ver_' + ('1' if a24 else '3'))}, "
           f"first AEC cycle 4 in {v(r, 'firstaec_spr_4')}/{stalls(r, 'spr')}, sprite-data phi2 samples with AEC {v(r, 'sacc_spr')}")
 
-print("C7  swap: the REU side stores what the REC latched last, the C64 side is covered by C5")
+print("C7  swap: the REU side stores what the REC latched last (the C64 side: C5, C8)")
 for r in DMA_RUNS:
-    sw = re.findall(rf'SWAP {r} (\d+) case1=(\d+) case2=(\d+) reu_bad=(\d+) reu_ff=(\d+)', LOG[r])
-    c1, c2, bad, ffn = (sum(int(x[i]) for x in sw) for i in (1, 2, 3, 4))
-    g = {n: sum(v(r, f'grace_{c}_swa_{n}') for c in CLS) for n in range(6)}
+    nswaps, q = swap_sums(r)
+    held = q['c1'] - q['l2']                          # reads of the first BA-low cycle that the REC holds
     nsw = sum(tot(r, c, 'swa') for c in CLS)
-    full = r in ('fix', 'fixff')                      # the read of the first BA-low cycle is served through the AEC window
-    served = 3 if full else 1
-    ok = len(sw) > 0 and c1 > 0 and c2 > 0 and c1 + c2 == nsw and g[served] == c1 and g[0] == c2
-    ok &= all(tot(r, c, 'swa') > 0 for c in CLS)
-    if full:
-        ok &= bad == 0
-        ok &= all(v(r, f'sfv_n_{c}_{i}') == sum(v(r, f'grace_{c}_swa_{n}') for n in (3,)) and v(r, f'sfv_max_{c}_{i}') <= 20
-                  for c in CLS for i in (1, 2, 3))
+    one = r in ONE
+    g_held = 1 if one else 3                          # grace cycles served for a held read
+    g_idle = 1 if r.startswith('a24') else 3          # ... and after a plain read (first read of a transfer, repeated read)
+    ok = nswaps > 0 and held > 0 and q['c2'] > 0 and all(tot(r, c, 'swa') > 0 for c in CLS)
+    ok &= all(swc(r, c, 1) > 0 and swc(r, c, 2) > 0 for c in CLS)
+    ok &= sum(swc(r, c, k) for c in CLS for k in range(5)) == nsw
+    ok &= sum(swc(r, c, 1) for c in CLS) == held and all(swc(r, c, 1) == swc(r, c, 1, g_held) for c in CLS)
+    ok &= sum(swc(r, c, 3) for c in CLS) == q['l2']
+    # a write that waits: no grace, unless the stall follows the first read of a transfer or a repeated read
+    ok &= sum(swc(r, c, 2) for c in CLS) == q['c2'] and sum(swc(r, c, 2, 0) for c in CLS) == q['c2'] - q['c2f']
+    ok &= sum(swc(r, c, 2, g_idle) for c in CLS) == q['c2f'] and sum(swc(r, c, 4) for c in CLS) == q['c2r']
+    ok &= all(swc(r, c, 4) == swc(r, c, 4, g_idle) for c in CLS)
+    if one:
+        ok &= q['bad'] == held and q['ff'] == held    # one byte per stall after the swap's write, always $FF
     else:
-        ok &= bad == c1 and ffn == c1                 # one byte per stall after the swap's write, always $FF
+        ok &= q['bad'] == 0
+        ok &= all(v(r, f'sfv_n_{c}_{i}') == 0 or v(r, f'sfv_max_{c}_{i}') <= 20 for c in CLS for i in (1, 2, 3))
+        ok &= all(v(r, f'sfv_n_{c}_3') == swc(r, c, 1, 3) + swc(r, c, 2, 3) + swc(r, c, 4, 3) for c in CLS)
+    if r in FULL:
+        # the second BA-low cycle of a held read: R/W sensed, then the read data for the rest of the cycle
+        ok &= v(r, 'sense_rd') == held and v(r, 'sense_rd_late') == 0 and v(r, 'sense_rd_min') == 26 and v(r, 'sense_rd_max') == 26
+    else:
+        ok &= v(r, 'sense_rd') == 0
     check(f"C7 {r}", ok,
-          f"{len(sw)} swap(s), stalls {nsw} (badline {tot(r, 'bad', 'swa')}, sprite {tot(r, 'spr', 'swa')}): BA fell after the write "
-          f"(read in the first BA-low cycle) {c1}, after the read {c2}; grace cycles served 0/1/3 in {g[0]}/{g[1]}/{g[3]} stalls; "
-          f"REU bytes stored wrong {bad}, of them $FF {ffn}" +
-          (f"; read data valid from tick <= {max(v(r, f'sfv_max_{c}_{i}') for c in CLS for i in (1, 2, 3))} in all three" if full else ""))
+          f"{nswaps} swaps, stalls {nsw} (badline {tot(r, 'bad', 'swa')}, sprite {tot(r, 'spr', 'swa')}): the REC held the read of the "
+          f"first BA-low cycle in {held} (grace cycles served: {g_held} in {sum(swc(r, c, 1, g_held) for c in CLS)}), waited with "
+          f"its write in {q['c2']} (no grace in {sum(swc(r, c, 2, 0) for c in CLS)}, read grace after the first read of a transfer "
+          f"in {q['c2f']}), after a repeated read in {q['c2r']}; REU bytes stored wrong {q['bad']}, of them $FF {q['ff']}" +
+          (f"; held reads whose second BA-low cycle got its data from tick 26: {v(r, 'sense_rd')}, later {v(r, 'sense_rd_late')}" if r in FULL else ""))
+
+print("C8  swap: the last byte, read in the first BA-low cycle after a write, is written in the second")
+for r in DMA_RUNS:
+    nswaps, q = swap_sums(r)
+    l2 = {c: swc(r, c, 3) for c in CLS}
+    n = sum(l2.values())
+    ok = n == q['l2'] and all(l2[c] > 0 for c in CLS)                  # coverage: badline and sprite stalls
+    win = sorted(int(k.split('_')[-1]) for k in S[r] if k.startswith('ba_float_tick_'))
+    if r in FULL:
+        ok &= v(r, 'sense_wr') == n and v(r, 'sense_wr_drv') == 0 and v(r, 'lost_writes') == 0 and v(r, 'ram_diffs') == 0
+        ok &= all(swc(r, c, 3, 2) == l2[c] for c in CLS)              # the read, then the write, and the grace is over
+        # R/W can only be sensed with the BA/R/W transceiver released: three ticks in the middle of PHI2 high,
+        # once per second BA-low cycle after a swap's write, never in a tick in which the REC model samples BA
+        ok &= v(r, 'ba_float_n') == v(r, 'sense_rd') + v(r, 'sense_wr') and v(r, 'ba_float_max') == 3 and v(r, 'ba_float_samp') == 0
+        ok &= win == [23, 24, 25]
+        check(f"C8 {r}", ok,
+              f"last bytes written in the second BA-low cycle: {n} (badline {l2['bad']}, sprite {l2['spr']}), served as writes "
+              f"{v(r, 'sense_wr')}, lost {v(r, 'lost_writes')}, RAM differences {v(r, 'ram_diffs')}, FPGA on the data bus in "
+              f"{v(r, 'sense_wr_drv')} of them; BA low and undriven in {v(r, 'ba_float_n')} windows of at most "
+              f"{v(r, 'ba_float_max')} ticks (ticks {win}), {v(r, 'ba_float_samp')} in a tick in which the REC samples BA")
+    else:
+        ok &= v(r, 'sense_wr') == 0 and v(r, 'lost_writes') == n and v(r, 'ram_diffs') == n and v(r, 'ba_float_n') == 0
+        check(f"C8 {r} (negative control: the write is lost and the bench shows it)", ok,
+              f"last bytes written in the second BA-low cycle: {n} (badline {l2['bad']}, sprite {l2['spr']}), lost "
+              f"{v(r, 'lost_writes')}, RAM differences {v(r, 'ram_diffs')}")
 
 print("Coverage (all DMA runs need badline and sprite stalls under verify and fetch)")
 for r in DMA_RUNS:
