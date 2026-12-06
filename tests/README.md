@@ -5,6 +5,16 @@ Before releasing a new version we strive to run all regression tests described
 here. Since running through all the [demos](demos.md) takes some serious
 effort, it might be that we are not always doing it.
 
+Version WIP-V6-A24X3 - TBD
+--------------------------
+
+@TODO: Fix for the last byte of a REU swap of issue #259, on top of WIP-V6-A24X2. When the VIC-II pulls BA low right after the write half of a swap and the byte that follows is the last one of the transfer, a MOS 8726 REC reads it in the first BA-low cycle and writes it to the C64 in the second; WIP-V6-A24X2 served that cycle as a read, so the C64 kept its old byte (about one swap in 800 with the display on). The core now senses R/W in the second BA-low cycle after a swap's write and serves a write there. Second change: when a cartridge takes the bus, the core keeps driving BA, R/W, /IO1 and /IO2 at their inactive levels for four ticks before it releases them; WIP-V6-A24X2 released them at once, possibly while /IO2 and R/W were still low from the CPU's write to the REU's command register.
+
+* @TODO Genuine 1764/1750, display on, after a cold start: every program of `doc/fix-issue-259/tests/round5/reu-tests5.d64` reports what it reported on WIP-V6-A24X2 (`doc/fix-issue-259/STATUS.md` section 1e), in particular `13-SWAPCHK`: `RUNS OK: 20 OF 20, WRONG C64: 0 REU: 0`.
+* @TODO Genuine 1764/1750: `17-START` of the C128 core's test disk (`doc/fix-issue-259/PROTOCOL-round6.md`), three runs: `0 0` in every line, in particular `SWAP ON: 0 0 / 0 0 OF 2000`. On WIP-V6-A24X2 the second number of that line is above zero in most runs.
+* @TODO The CMD `REUTEST`, at least ten runs with the display on: OK in every step; count `Interrupt Register: err 1` (about one run in five on WIP-V6-A24X2). The second change is a candidate for its cause, not a proven one.
+* @TODO Modern DMA cartridges (REU Grande, RAD, TeensyROM+, 1541 Ultimate II+, Kung Fu Flash 2): no change against WIP-V6-A24X2. Two differences at the port: for the first four ticks after a cartridge pulled /DMA low the core still drives BA, R/W, /IO1 and /IO2 (R/W high); and in the second BA-low cycle after a cartridge write that followed a cartridge read the core no longer drives read data from the start of that cycle, lets go of BA and R/W for two ticks (about 63 ns) in the middle of PHI2 high, accepts a write there and otherwise drives the read data for the rest of the cycle.
+
 Version WIP-V6-A24X2 - TBD
 --------------------------
 

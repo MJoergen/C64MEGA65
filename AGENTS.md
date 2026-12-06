@@ -587,13 +587,14 @@ boards including R3 — it is not an R5/R6-only feature. When a cartridge pulls
    `core_dma_v := not cart_in_dma_n` in
    `handle_cores_expansion_port_signals_proc`;
 2. tri-states the FPGA's own `cart_ctrl_oe_o` / `cart_addr_oe_o` /
-   `cart_data_oe_o` so the cartridge can drive address/data/RW;
+   `cart_data_oe_o` so the cartridge can drive address/data/RW (the
+   BA/R/W//IO1//IO2 transceiver a few ticks later than the other two, see 4);
 3. samples the cart-driven bus into the core's DMA interface
    (`core_dma_addr <= cart_in_a_q`, `core_dma_dout <= cart_in_d_q`,
    `core_dma_we <= not cart_in_rw_q`) and returns read data via
    `cart_d_o <= core_dma_din`; and
 4. yields to the VIC when `core_ba = '0'` (drives safe values, lets the VIC
-   take its cycle), with three refinements from issue #259 (see the comment
+   take its cycle), with four refinements from issue #259 (see the comment
    block at `cart_dma_ba_proc` in `main.vhd`): after a served cartridge access
    the core keeps serving the cartridge in the BA-low cycles in which a real
    C64 still answers the bus, i.e. before the VIC takes it in the fourth
@@ -605,19 +606,31 @@ boards including R3 — it is not an R5/R6-only feature. When a cartridge pulls
    performs in the first cycle and holds through the other two (read data
    driven, no address gate; the REC latches that data in every cycle, so a
    floating bus makes a verify report a FAULT and a swap store `$FF` in the
-   REU); nothing after a swap's read, which follows a write and is followed by
-   one; after each
+   REU), unless it is the last read of the transfer: then the REC writes that
+   byte in the second cycle and is done, so in the second cycle after a swap's
+   write the core keeps off the data bus, releases the BA/R/W transceiver for
+   two ticks in the middle of PHI2 high to see R/W (the two lines share one
+   direction pin) and serves the write or the held read
+   (`core_dma_sense_cyc`); nothing after a swap's read, which follows a write
+   and is followed by one; after each
    stall BA is driven actively high for a few ticks (`cart_ba_recharge`,
    `cart_ba_drive_high`) instead of being released from a driven low (the VIC
    model releases BA at the start of the VIC half for badlines and sprites
-   alike); and the cartridge-port dot
+   alike); a DMA begins in the same way, with the transceiver kept for those
+   few ticks and R/W, /IO1 and /IO2 driven high, because a REC takes the bus
+   right after the CPU's write to its command register, while the FPGA may
+   still drive /IO2 and R/W low, and lines released while low only crawl up
+   through the 4.7 kOhm pull-ups against the transceiver's bus hold (a real
+   C64 drives /IO1 and /IO2 at all times); and the cartridge-port dot
    clock is a 50 % square wave with its edges one tick away from the PHI2
    edges (`cart_dotclk_shape_proc`), while the core's internal pixel enable
    stays a one-tick pulse. `CORE/vhdl/test/tb_cartport/run.sh` simulates both
    mechanisms with the real process text spliced out of `main.vhd` and
    `fpga64_sid_iec.vhd`; `CORE/vhdl/test/tb_vicdma/run.sh` puts the real VIC-II,
    bus logic and C64 RAM around the same spliced processes with a behavioral 8726
-   under badline and sprite stalls (about two minutes, GHDL); run both after
+   under badline and sprite stalls (about four minutes, GHDL);
+   `CORE/vhdl/test/tb_recirq/run.sh` runs the interrupt step of the CMD REU
+   test on the real CPU in front of the same port logic. Run them after
    touching either file.
 
 The same `core_dma` interface is shared with SIMREU and the `.crt` cacher (see
