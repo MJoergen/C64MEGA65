@@ -5,6 +5,29 @@ Before releasing a new version we strive to run all regression tests described
 here. Since running through all the [demos](demos.md) takes some serious
 effort, it might be that we are not always doing it.
 
+Version WIP-V6-A29 - TBD
+------------------------
+
+@TODO: Test the VIC-II fix of issue #260 on R3/R3A and R6. It is Videodr0me's fix for the MiSTer C64 core ("Fix NTSC VIC-II timing and late sprite 0 BA"), taken unchanged. In NTSC the sprite fetches, and the cycles in which the VIC-II stops the CPU for them, are one cycle earlier, as on a real NTSC C64. In PAL and in NTSC the VIC-II now also stops the CPU when a program switches sprite 0 on exactly between the two cycles in which the VIC-II checks whether a sprite starts (before, the sprite started but the CPU was not stopped); apart from that one case PAL is unchanged. Everything of WIP-V6-A28 below still applies. Background: `doc/dev-vic/STATUS.md`.
+
+NTSC (`Model > NTSC`; the C64 resets):
+
+* @TODO River Raid, both images of `RR.zip` from https://github.com/MiSTer-devel/C64_MiSTer/issues/69: `River Raid.d64` (mount it on drive 8 and load the game) and `river_raid.crt` (load it with the `CRT:` line of the menu). Play each for at least five minutes: the status area at the bottom of the screen stays steady. In WIP-V6-A28 it jumps up by one line and back every 0.5 to 2 seconds.
+* @TODO Super Mario Bros. 64: the sprites line up with the background (Mario stands on the ground and on the blocks, no gap, no overlap) and do not jitter while the screen scrolls. The upstream change of 2023 that caused the River Raid bug was made for this game; it must look exactly as in WIP-V6-A28.
+* @TODO At least three further NTSC games or demos with many sprites, raster splits or sprite multiplexers: no flicker, no tear at a split line, no missing, doubled or cut sprites, no line that jumps; compare with WIP-V6-A28 where in doubt. Note the titles you tried.
+* @TODO The NTSC picture sits exactly where it sat in WIP-V6-A28, on HDMI and on VGA: same border widths, same position of the screen, also in a demo part that opens the side border.
+* @TODO Simulated REU (`Simulate 1750 REU 512KB` on) with sprites on: GEOS with its REU RAM disk (move the mouse pointer, which is sprite 0, while files are copied to and from the RAM disk; the copies are intact), and a REU program that shows all eight sprites while it transfers, if one at hand runs in NTSC. No crash, no garbled graphics. Then the same with a real REU (1750, 1764, REU Grande) in the expansion port, if at hand.
+* @TODO Hardware cartridges see BA for sprites one cycle earlier now, as on a real NTSC C64: an EF3 game with sprites, and a cartridge that uses DMA (a hardware REU, the REU of a 1541 Ultimate II+, TeensyROM) if at hand. Everything works as in WIP-V6-A28.
+
+PAL (the default; one detail changed, see above):
+
+* @TODO The usual demo regression (`tests/demos.md`), with an eye on sprite-heavy parts such as Bonzai's "The Sprite Demo": nothing may differ from WIP-V6-A28. Report every difference with the demo, the part and a photo or video.
+* @TODO A short smoke test of games with sprite multiplexers (many sprites on the screen at once, for example shoot 'em ups): no flicker, no missing or cut sprites, no slowdown that WIP-V6-A28 does not show.
+
+Vivado build:
+
+* @TODO Timing is met on R3 and R6. The change is a few gates of `video_vicII_656x.vhd` in the main clock domain: the synthesis log reports no latch and no new critical warning for it, and the LUT and flip-flop counts are about those of WIP-V6-A28.
+
 Version WIP-V6-A28 - TBD
 ------------------------
 
