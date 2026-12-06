@@ -576,6 +576,15 @@ Drives `ba` (BA line — pulled low to halt CPU during bad lines / sprite
 fetches), produces 14-bit `vicAddr`, 4-bit `colorIndex`, `hSync`/`vSync`,
 and the raster IRQ. **`PIX_DELAY = 6`** pixels of pipeline latency.
 
+The file is upstream MiSTer plus the upstream author's "Fix 1" (Videodr0me,
+`10063c5` of his fork, WIP-V6-A29, issue #260): in NTSC the sprite fetches,
+their BA windows and the RC update sit in the cycles of a real 6567R8, and
+in both standards BA also falls for a sprite 0 whose DMA starts at the
+second DMA check. Keep it identical to the upstream author's file and report
+further findings upstream. `CORE/vhdl/test/tb_vic_timing/` is the regression
+for any change of the VIC-II's cycle behavior; the record, with the cycle
+table and the known differences to VICE, is `doc/dev-vic/STATUS.md`.
+
 #### 3.10.5 `iec_drive/` — simulated 1541 / 1581
 
 SystemVerilog (Melnikov 2021). Cleanly partitioned:
@@ -1116,6 +1125,9 @@ internalize them before debugging anything visual or timing-related:
    `sw_cartridge_wrapper.vhd`).
 6. **Reset semantics.** See main.vhd `RESET SEMANTICS` block. Soft vs hard,
    minimum-32-cycle pulse, prevent_reset interlock with vdrives.
+7. **VIC-II.** Carries Videodr0me's "Fix 1" (NTSC sprite timing, BA for a
+   late sprite 0), which MiSTer master does not have yet (section 3.10.4,
+   `doc/dev-vic/STATUS.md`).
 
 ---
 
@@ -1295,6 +1307,7 @@ the numbers are in the README or the header of each runner):
 | menu definition (`config.vhd` `OPTM_*`, `C_MENU_*` in `mega65.vhd`) | `menu_test.py verify` and `run`, `tb_hdmi_raw_menu` |
 | simulated cartridges (`crt_*.vhd`, `sw_cartridge_*.vhd`, `cartridge.vhd`) | `tb_crt_cacher`, `tb_crt_eject` |
 | clocks, NTSC, mode-change reset (`clk.vhd`, `video_modes_pkg.vhd`, `hr_core_speed`, `mode_change_reset_proc`) | `tb_ntsc` |
+| VIC-II (`video_vicII_656x.vhd`) | `tb_vic_timing`, `tb_ntsc` |
 | HDMI pipeline, genlock, raw modes (`hdmi_genlock.vhd`, `ascal.vhd`, `crop.vhd`, `digital_pipeline.vhd`, `video_out_clock.vhd`, `vga_to_hdmi.vhd`) | the `tb_hdmi_raw*` and `tb_hdmi_genlock` benches; their complete sets only for a change to the genlock or the scaler |
 | turbo (`cpu_cyc` and turbo decision in `fpga64_sid_iec.vhd`, `cs_turbo_eligible_o`, `turbo_smart_iec_detector_proc`) | `tb_turbo`; Caps Lock override → `tb_capslock` |
 | audio (`audio_*_proc` in `main.vhd`, `stereo_mix_decode_proc`) | `tb_stereo_mix` |
@@ -1346,6 +1359,7 @@ Notes:
 | HDMI tearing / flicker    | `clk.vhd`, `mega65.vhd` (hr_core_speed), `hdmi_flicker_free.vhd`, `ascal.vhd` |
 | HDMI Raw mode: no picture, tear line, stutter, sound dropouts | `M2M/vhdl/av_pipeline/hdmi_genlock.vhd`, `digital_pipeline.vhd` (reference pulse, `htotal` multiplexer, CTS), `video_modes_pkg.vhd` (the `*_RAW` records), `video_out_clock.vhd` (tables `"1000"` to `"1010"`), `mega65.vhd` (`C_MENU_HDMI_RAW*`, `qnice_video_mode_o`), `doc/dev-hdmi-raw/` (tools `mmcm_tables.py`, `old_modes_diff.sh`, `loop_model.py`, `clock_search.py`), benches in `CORE/vhdl/test/`: `tb_hdmi_genlock` (the entity against a cycle-exact model of the scaler's timing, all four raw timings, mutants), `tb_hdmi_raw` (the real `ascal.vhd` with crop and genlock: no tear, one core frame per HDMI frame, distances; nvc if installed), `tb_hdmi_raw_wiring` (the real `digital_pipeline` with the real genlock: reference pulse, multiplexer, mode changes), `tb_hdmi_raw_clock` (DRP sequences of `video_out_clock`, CTS), `tb_hdmi_raw_menu` (truth table of the two decoders in `mega65.vhd`). No picture on one display but a picture on another: the display does not accept the rate (a picture in 576p/480p but not in 720p: most likely the display minds the stretched back porch lines of 720p). A tear line that comes back, or a search that takes longer than 7 s after a change: the genlock does not lock (`locked_o`). The measured pixel clock is at `M2M$SYS_HDMI` (`0x0011`) offsets 3 and 4 |
 | NTSC / PAL switch         | `clk.vhd` (four MMCMs, mux tree), `mega65.vhd` (`hr_core_speed`, `qnice_video_mode_o`), `main.vhd` (`mode_change_reset_proc`), `video_modes_pkg.vhd`, `doc/ntsc.md` |
+| VIC-II cycle timing, BA, sprite fetches (a raster split or a sprite multiplexer glitches, a status bar jumps, the CPU stops a cycle too early or too late) | `video_vicII_656x.vhd` (`vicStateMachine`, the `baSprite*` logic, `ba_dma`, `cycleLast`), `fpga64_sid_iec.vhd` (the clock enables; the CPU samples BA at the end of `CYCLE_VIC3`; `ba_dma` grants the CPU half to an active DMA master), `doc/dev-vic/STATUS.md` (cycle table, known differences to VICE); bench `CORE/vhdl/test/tb_vic_timing/` (`run.sh`, `run.sh diff` against another VIC-II file, `mutants.py`) |
 | Turbo mode (C128 / Smart) | `fpga64_sid_iec.vhd` `cpu_cyc` (turbo slots, clean-cycle rule for hardware carts) and the turbo decision (`turbo_m`, `cs_io`, `dma_req`), `fpga64_buslogic.vhd` `cs_turbo_eligible_o`, `main.vhd` `turbo_smart_iec_detector_proc`, `mega65.vhd` (`c64_turbo_mode`, `c64_turbo_speed`; the Caps Lock override `main_kb_capslock_n_i`, issue #261), `M2M/vhdl/m2m_keyb.vhd` (`capslock_n_o`), `doc/dev-turbo/`, benches `CORE/vhdl/test/tb_turbo/` and `CORE/vhdl/test/tb_capslock/` |
 | VGA / scandoubler / CSYNC | `analog_pipeline.vhd`, `vga_controller.vhd`               |
 | Audio volume / Stereo Mix | `main.vhd` (`audio_processing_proc` → `audio_stereo_mix_proc` → `audio_volume_proc`, `C_VOL_LUT`), `mega65.vhd` (`volume_decode_proc` and `stereo_mix_decode_proc` for `main_stereo_mix`, issue #247: both are registers that hold their value while no bit of their radio group is set, because the Shell writes the menu bits one at a time), `SUBMENU_SUMMARY` in `CORE/m2m-rom/m2m-rom.asm` (the `Volume: %s` line), bench `CORE/vhdl/test/tb_stereo_mix/`, `M2M/rom/tests/summary_test.py`. M2M's own MiSTer mixer (`av_pipeline.vhd` → `audio_out.v`, `audio_mix` in `globals.vhd`) is only heard while "Audio improvements" is on (`select_or_mute_audio` bypasses it otherwise): keep `audio_mix` at `"00"` |
