@@ -61,6 +61,21 @@ Two consumers of the clock frequency deliberately stay on the PAL constant `CORE
 joystick debouncer and the MEGA65 keyboard scanner in `framework.vhd`. In NTSC their timing is
 3.8 % shorter, which neither of them cares about.
 
+### VIC-II cycle schedule (6567R8)
+
+Since WIP-V6-A29 the VIC-II carries Videodr0me's fix of the NTSC sprite timing for the MiSTer C64
+core (issue #260; MiSTer master does not have it yet). In NTSC the VIC-II follows the cycle table
+of a real 6567R8 and of VICE: of the two extra cycles of the 65-cycle line, one is an idle cycle
+right before the sprite window and the other one is cycle 10, after the data of sprite 7. BA falls
+for sprite 0 in cycle 56, the two sprite DMA checks are in cycles 56 and 57, the sprite pointers
+are fetched in cycles 59, 61, 63, 65, 2, 4, 6 and 8, the last BA-low cycle of sprite 7 is cycle
+9, and the row counter is updated in cycle 58. The raster line still starts in cycle 1, so the
+raster IRQ, the line length and the picture stay where they were. Before the fix the whole sprite
+window was one cycle late, which made the status area of River Raid jump. The record of the
+change, with the cycle table and the remaining differences to VICE, is
+[dev-vic/STATUS.md](dev-vic/STATUS.md); the bench `CORE/vhdl/test/tb_vic_timing/` is the
+regression for the cycle behavior of the VIC-II.
+
 
 ## Clocks
 
@@ -244,7 +259,9 @@ power-on in PAL and in NTSC) against a verbatim copy of the processes in `main.v
 ## Parity with MiSTer
 
 The core follows the MiSTer C64 core (`CORE/C64_MiSTerMEGA65/c64.sv`) wherever the MEGA65 allows
-it, and the submodule needed no change:
+it, and NTSC needed no change of the submodule. Since WIP-V6-A29 the VIC-II in the submodule
+carries an upstream fix of the NTSC sprite timing that MiSTer master does not have yet (see
+"VIC-II cycle schedule (6567R8)" above).
 
 | Topic | MiSTer | C64MEGA65 |
 |---|---|---|
