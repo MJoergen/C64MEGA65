@@ -489,6 +489,8 @@ architecture sim of @ENT@ is
   constant C_TB_REC_ADDR_TICK  : natural := 4;   -- the REC drives address and R/W from tick 5 (~190 ns after PHI2 fell)
   constant C_TB_REC_WDATA_TICK : natural := 20;  -- ... and write data from tick 21 (~130 ns after PHI2 rose)
   constant C_TB_REC_HOLD_READS : natural := 3;   -- the REC holds a read for three BA-low cycles, then releases the bus
+  constant C_TB_LONG_XFERS     : natural := 7;   -- the first transfers are the long ones, eight idle cycles apart; the
+  constant C_TB_SHORT_GAP      : natural := 3;   -- short swaps that follow them come this many idle cycles apart
   type t_tb_xfer is record
     kind  : natural;     -- 1: verify (reads), 2: fetch (writes), 3: swap (read and write of every byte)
     c64   : natural;     -- C64 start address
@@ -516,6 +518,11 @@ architecture sim of @ENT@ is
   signal tb_net_d              : unsigned(7 downto 0);
   signal tb_net_rw, tb_net_ba  : std_logic;
   signal tb_hold_rw            : std_logic := '1';
+  -- the BA/R/W transceiver turns around in more than one tick and less than two (FPGA output delay, the
+  -- transceiver's disable time, the line, its propagation delay, the input register's setup): the input
+  -- register loaded at the end of the first released tick still gets the FPGA's own last level
+  signal tb_ctrl_rel_age       : natural range 0 to 3 := 3;
+  signal tb_ctrl_rw_own        : std_logic := '1';
   -- REC model drivers
   signal tb_rec_dma_n          : std_logic := '1';
   signal tb_rec_a              : unsigned(15 downto 0) := x"0000";
@@ -588,7 +595,7 @@ begin
   tb_net_d  <= cart_d_o  when cart_data_oe_o = '1' else tb_rec_d  when tb_rec_d_oe  = '1' else x"FF";
   tb_net_ba <= cart_ba_o when cart_ctrl_oe_o = '1' else '1';
   cart_a_i     <= tb_net_a;
-  cart_rw_i    <= tb_net_rw;
+  cart_rw_i    <= tb_net_rw when cart_ctrl_oe_o = '1' or tb_ctrl_rel_age >= 1 else tb_ctrl_rw_own;
   cart_d_i     <= tb_net_d;
   cart_ba_i    <= tb_net_ba;
   cart_io1_i   <= cart_io1_o when cart_ctrl_oe_o = '1' else '1';
@@ -606,6 +613,11 @@ begin
     if rising_edge(clk_main_i) then
       tb_hold_a  <= tb_net_a;
       tb_hold_rw <= tb_net_rw;
+      if cart_ctrl_oe_o = '1' then
+        tb_ctrl_rel_age <= 0; tb_ctrl_rw_own <= cart_rw_o;
+      elsif tb_ctrl_rel_age < 3 then
+        tb_ctrl_rel_age <= tb_ctrl_rel_age + 1;
+      end if;
     end if;
   end process;
 
@@ -667,7 +679,7 @@ begin
       tb_ev_valid <= '0';
       if rp = 0 then
         if st = S_IDLE then
-          if DMA_ON and xi <= C_TB_XFERS'high and idle_cyc >= 8 and
+          if DMA_ON and xi <= C_TB_XFERS'high and (idle_cyc >= 8 or (xi >= C_TB_LONG_XFERS and idle_cyc >= C_TB_SHORT_GAP)) and
              (tb_frame > C_TB_XFERS(xi).frame or (tb_frame = C_TB_XFERS(xi).frame and tb_p_debugY >= C_TB_XFERS(xi).line)) then
             -- the first access waits for BA high like a resume (S_REL, see below)
             st := S_REL; kind := C_TB_XFERS(xi).kind; wr := kind = 2; addr := C_TB_XFERS(xi).c64; cnt := 0; held := 0;
@@ -1290,12 +1302,12 @@ MON = r'''
 # ------------------------------------------------------------------------------------------------
 # 5. write the variants
 # ------------------------------------------------------------------------------------------------
-# Short swaps, one right after the other from line 44 of frame 3 on: lengths of 2 to 5 bytes in an
-# irregular order, so that the start drifts through all positions of the lines and the last read of
-# many of them falls into the first BA-low cycle of a badline or sprite stall. Each has its own
-# eight bytes of RAM, so the final RAM comparison shows every lost write.
-N_SHORT = 600
-SHORT = ",\n".join(f"    (3, 16#{0x7000 + 8 * i:04X}#, {2 + (i * 7 + i // 5) % 4}, 3, {44 if i == 0 else 0})" for i in range(N_SHORT))
+# Short swaps, one right after the other from line 40 of frame 3 on: lengths of 2 to 5 bytes in an
+# irregular order, so that their ends drift through the lines and the last read of some of them
+# falls into the first BA-low cycle of a badline or sprite stall (about one in a hundred does).
+# Each has its own six bytes of RAM, so the final RAM comparison shows every lost write.
+N_SHORT = 1000
+SHORT = ",\n".join(f"    (3, 16#{0x7000 + 6 * i:04X}#, {2 + (i * 7 + i // 5) % 4}, 3, {40 if i == 0 else 0})" for i in range(N_SHORT))
 TB = TB.replace("@SHORT@", SHORT)
 
 # WIP-V6-A24X1 served a swap's read in the first BA-low cycle only: the grace length depended on the direction of

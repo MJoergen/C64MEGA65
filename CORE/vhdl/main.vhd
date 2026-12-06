@@ -1536,11 +1536,11 @@ begin
   --      go of the transceiver for C_CART_DMA_SENSE_TICKS in the middle of PHI2 high (about
   --      95 ns, in which BA, driven low until then, creeps up through its 4.7 kOhm pull-up
   --      by a fraction of its swing; the C128 core does the same with a 1764), takes R/W two
-  --      ticks after the release and serves the rest of the cycle accordingly: a write goes to the RAM in the tick of every DMA
-  --      write, with BA low again and R/W driven low like the cartridge does, and ends the
-  --      grace; a held read gets BA low, R/W high and its read data, which arrive later than
-  --      in the other grace cycles and do not need to be in time: the REC stores what it
-  --      latches in the third BA-low cycle.
+  --      ticks after the release and serves the rest of the cycle accordingly: a write goes
+  --      to the RAM in the tick of every DMA write, with BA low again and R/W driven low like
+  --      the cartridge does, and ends the grace; a held read gets BA low, R/W high and its
+  --      read data, which arrive later than in the other grace cycles and do not need to be
+  --      in time: the REC stores what it latches in the third BA-low cycle.
   --      The grace ends early if BA rises before that.
   --
   --   4. On a real C64 the PLA and the address decoder drive /IO1 and /IO2 at all times. Here

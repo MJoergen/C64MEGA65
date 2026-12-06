@@ -7,7 +7,7 @@ The benches contain the verbatim process code of the unit under test, spliced
 in at generation time, so that an edit of main.vhd or fpga64_sid_iec.vhd is
 tested as written. Anchors are the process labels and comment lines of those
 files; if an anchor disappears, this script fails loudly."""
-import sys
+import re, sys
 main_p, sid_p, out = sys.argv[1], sys.argv[2], sys.argv[3]
 main = open(main_p).read(); sid = open(sid_p).read()
 
@@ -24,6 +24,14 @@ def process_around(src, needle, who):
     i = src.rfind("process(clk32)", 0, k)
     j = src.index("end process;", k) + len("end process;")
     return src[i:j]
+
+def constant(name):
+    """the value of a natural constant of main.vhd"""
+    m = re.search(r'^\s*constant\s+' + name + r'\s*:\s*natural\s*:=\s*(\d+)\s*;', main, re.M)
+    return m.group(1) if m else sys.exit(f"constant not found in main.vhd: {name}")
+
+CONSTS = ("C_CART_BA_RECHARGE_TICKS", "C_CART_DMA_GRACE_RD_CYCLES", "C_CART_DMA_SENSE_TICK", "C_CART_DMA_SENSE_TICKS")
+consts = "\n".join(f"  constant {n} : natural := {constant(n)};" for n in CONSTS)
 
 enum   = between(sid, "type sysCycleDef is (", ");", "fpga64_sid_iec.vhd")
 pixel  = process_around(sid, "enablePixel <= '1';", "fpga64_sid_iec.vhd")
@@ -93,10 +101,8 @@ entity tb_dma_ba is end;
 architecture sim of tb_dma_ba is
 {ENUM}
   constant C_SIM_CRT : natural := 0;
-  constant C_CART_BA_RECHARGE_TICKS : natural := 4;
-  constant C_CART_DMA_GRACE_RD_CYCLES : natural := 3;
-  constant C_CART_DMA_SENSE_TICK : natural := 23;
-  constant C_CART_DMA_SENSE_TICKS : natural := 3;
+  -- verbatim values of main.vhd
+{CONSTS}
   signal clk_main_i : std_logic := '0';
   signal sysCycle : sysCycleDef := CYCLE_EXT0;
   signal c64_exp_port_mode_i : std_logic_vector(3 downto 0) := "0000";
@@ -104,6 +110,11 @@ architecture sim of tb_dma_ba is
   signal cpuWe, ba_dma : std_logic := '0';
   signal dma_grace : std_logic;
   signal rec_rw : std_logic := '1';
+  -- the BA/R/W transceiver turns around in more than one tick and less than two (FPGA output delay, the
+  -- transceiver's disable time, the line, its propagation delay, the input register's setup): the input register
+  -- loaded at the end of the first released tick still gets the FPGA's own last level
+  signal ctrl_rel_age : natural range 0 to 3 := 3;
+  signal rw_own : std_logic := '1';
   signal cart_in_a_q : unsigned(15 downto 0) := x"5000";
   signal baLoc : std_logic := '1';
   signal dma_active : std_logic := '0';
@@ -137,7 +148,12 @@ begin
       {GRANT} cpuHasBus <= '1'; end if;
     end if;
     if sysCycle = sysCycleDef'high then cpuHasBus <= '0'; end if;
-    if cart_ctrl_oe_o = '1' then cart_in_rw_q <= cart_rw_o; else cart_in_rw_q <= rec_rw; end if;
+    if cart_ctrl_oe_o = '1' then
+      cart_in_rw_q <= cart_rw_o; rw_own <= cart_rw_o; ctrl_rel_age <= 0;
+    else
+      if ctrl_rel_age >= 1 then cart_in_rw_q <= rec_rw; else cart_in_rw_q <= rw_own; end if;
+      if ctrl_rel_age < 3 then ctrl_rel_age <= ctrl_rel_age + 1; end if;
+    end if;
   end if; end process;
   core_dma_cycle <= '1' when (sysCycle >= CYCLE_CPU0 and sysCycle <= CYCLE_CPUF) and cpuHasBus = '1' and dma_active = '1' else '0';
 
@@ -238,7 +254,9 @@ begin
     goto_cycle(CYCLE_CPUF); chk(cart_ba_o = '0' and cart_ba_drive_high = '0', "S3 still held low at CPUF of the unserved cycle");
     goto_cycle(CYCLE_CPU0); show("S3 next CPU0"); chk(core_dma_cycle = '1' and cart_ba_o = '0', "S3 served cycle CPU0: still low (drive starts next tick)");
     goto_cycle(CYCLE_CPU1); chk(cart_ba_drive_high = '1' and cart_ba_o = '1' and cart_rw_o = '1', "S3 CPU1: BA driven high, RW fail-safe high");
-    goto_cycle(CYCLE_CPU6); show("S3 CPU6"); chk(cart_ctrl_oe_o = '0' and core_dma_we = '1', "S3 CPU6: input mode, write served");
+    goto_cycle(CYCLE_CPU6); show("S3 CPU6"); chk(cart_ctrl_oe_o = '0', "S3 CPU6: input mode");
+    goto_cycle(CYCLE_CPU8); chk(cart_ctrl_oe_o = '0' and core_dma_we = '1', "S3 CPU8: the cartridge's R/W is through the transceiver, write served");
+    goto_cycle(CYCLE_CPUC); chk(core_dma_we = '1', "S3 write enabled in the RAM write tick");
     -- ===== S4: second BA fall without a served write in between -> no grace =====
     goto_cycle(CYCLE_CPUF); goto_cycle(CYCLE_EXT0); baLoc <= '0'; cart_in_a_q <= x"6002";       -- fall 1: grace (armed by the served write)
     goto_cycle(CYCLE_CPU3); chk(core_dma_grace = '1' and core_dma_we = '1', "S4 first fall: grace write");
@@ -397,11 +415,51 @@ begin
     goto_cycle(CYCLE_EXT2); chk(cart_ba_drive_high = '1' and cart_ba_o = '1' and cart_ctrl_oe_o = '1', "S15 BA rises: recharge as after every stall");
     goto_cycle(CYCLE_CPU3); chk(cart_ctrl_oe_o = '0' and core_dma_cycle = '1', "S15 first access after the stall served, transceiver released");
     goto_cycle(CYCLE_EXT0); cart_in_dma_n_q <= '1'; dma_active <= '0'; tick(2);
+    -- ===== S16: the geometry of the reference data (reutiming2 g3, g4): a stall with a held read, ONE cycle with BA high in which the swap writes, then the next stall with the last read in its first cycle =====
+    goto_cycle(CYCLE_EXT0); cart_in_dma_n_q <= '0'; dma_active <= '1'; rec_rw <= '1'; cart_in_a_q <= x"E000"; tick(2);
+    goto_cycle(CYCLE_CPUF);                                                                         -- read  C64[E000]
+    goto_cycle(CYCLE_CPU0); rec_rw <= '0'; goto_cycle(CYCLE_CPUF);                                  -- write C64[E000]
+    goto_cycle(CYCLE_EXT0); baLoc <= '0'; rec_rw <= '1'; cart_in_a_q <= x"E001";                    -- first stall (five cycles): C64[E001] read in its first cycle and held
+    goto_cycle(CYCLE_CPU3); chk(core_dma_grace = '1' and core_dma_grace_sw = '1' and cart_data_oe_o = '1', "S16 first stall: swap grace");
+    for i in 1 to 5 loop goto_cycle(CYCLE_EXT0); end loop; baLoc <= '1'; rec_rw <= '0';             -- BA high for one cycle: the REC writes C64[E001]
+    goto_cycle(CYCLE_CPU3); show("S16 the cycle with BA high");
+    goto_cycle(CYCLE_CPUC); chk(core_dma_cycle = '1' and cart_ctrl_oe_o = '0' and core_dma_we = '1' and cart_data_oe_o = '0', "S16 the write between the stalls is served (RAM write tick)");
+    goto_cycle(CYCLE_CPUF); chk(core_dma_last_we = '1' and core_dma_prev_we = '0' and core_dma_prev_valid = '1' and core_dma_grace_armed = '1', "S16 history = write after read, grace armed");
+    goto_cycle(CYCLE_EXT0); baLoc <= '0'; rec_rw <= '1'; cart_in_a_q <= x"E002";                    -- second stall: the LAST read, C64[E002], in its first cycle
+    goto_cycle(CYCLE_CPU3); show("S16 second stall CPU3");
+    chk(core_dma_grace = '1' and core_dma_grace_rd = '1' and core_dma_grace_sw = '1' and core_dma_cycle = '1' and cart_data_oe_o = '1' and cart_rw_o = '1', "S16 second stall: the last read is served");
+    goto_cycle(CYCLE_CPUF);
+    rec_rw <= transport '0' after 18 * 31.72 ns;
+    scan("S16 second BA-low cycle of the second stall (last write)");
+    chk(p_oe = "11111111111111111111111000111111" and p_ba = "00000000000000000000000000000000", "S16 transceiver released in ticks 23..25 only, BA low");
+    chk(p_rw = "11111111111111111111111111000000" and p_doe = "10000000000000000000000000000000" and p_we = "00000000000000000000000000111111", "S16 the last write is served: RW low and RAM write enabled from tick 26, data bus left to the cartridge");
+    rec_rw <= transport '1' after 5 * 31.72 ns;
+    scan("S16 third BA-low cycle of the second stall");
+    chk(core_dma_grace = '0' and core_dma_cycle = '0' and p_doe = "00000000000000000000000000000000", "S16 the grace ended with the write");
+    goto_cycle(CYCLE_EXT0); cart_in_dma_n_q <= '1'; dma_active <= '0'; baLoc <= '1'; tick(2);
+    -- ===== S17: a swap's write that had to wait: when BA is back the REC reads the byte again, and when BA falls right after that read it waits again (reutiming2 g3, swaps 0 and 1): three grace reads, R/W is not sensed =====
+    goto_cycle(CYCLE_EXT0); cart_in_dma_n_q <= '0'; dma_active <= '1'; rec_rw <= '1'; cart_in_a_q <= x"F000"; tick(2);
+    goto_cycle(CYCLE_CPUF);                                                                         -- read  C64[F000]
+    goto_cycle(CYCLE_CPU0); rec_rw <= '0'; goto_cycle(CYCLE_CPUF);                                  -- write C64[F000]
+    goto_cycle(CYCLE_CPU0); rec_rw <= '1'; cart_in_a_q <= x"F001"; goto_cycle(CYCLE_CPUF);          -- read  C64[F001]
+    goto_cycle(CYCLE_EXT0); baLoc <= '0';                                                           -- first stall: the write of C64[F001] waits
+    goto_cycle(CYCLE_CPU3); chk(core_dma_grace = '0' and core_dma_cycle = '0' and cart_data_oe_o = '0' and core_dma_we = '0', "S17 stall after a swap's read: no grace");
+    for i in 1 to 5 loop goto_cycle(CYCLE_EXT0); end loop; baLoc <= '1';                            -- BA high for one cycle: the REC reads C64[F001] again
+    goto_cycle(CYCLE_CPUF); chk(core_dma_cycle = '1' and core_dma_we = '0' and cart_data_oe_o = '1' and core_dma_last_we = '0' and core_dma_prev_we = '0' and core_dma_grace_armed = '1', "S17 the repeated read is served, history = read after read");
+    goto_cycle(CYCLE_EXT0); baLoc <= '0';                                                           -- second stall right after it
+    goto_cycle(CYCLE_CPUF); chk(core_dma_grace = '1' and core_dma_grace_rd = '1' and core_dma_grace_sw = '0', "S17 second stall: a read grace, not a swap's");
+    scan("S17 second BA-low cycle after a repeated read");
+    chk(p_oe = "11111111111111111111111111111111" and p_ba = "00000000000000000000000000000000" and p_rw = "11111111111111111111111111111111" and p_doe = "11111111111111111111111111111111" and p_we = "00000000000000000000000000000000", "S17 second cycle: transceiver and read data driven throughout, R/W is not sensed");
+    chk(core_dma_sense_cyc = '0' and core_dma_sense_wr = '0' and core_dma_sense_rd = '0', "S17 no sense state");
+    for i in 1 to 4 loop goto_cycle(CYCLE_EXT0); end loop; baLoc <= '1';
+    goto_cycle(CYCLE_CPUF); chk(core_dma_cycle = '1' and core_dma_we = '0', "S17 after the stall the REC reads once more, served");
+    goto_cycle(CYCLE_CPU0); rec_rw <= '0'; goto_cycle(CYCLE_CPUF); chk(core_dma_cycle = '1' and core_dma_we = '1', "S17 ... and writes, served");
+    goto_cycle(CYCLE_EXT0); cart_in_dma_n_q <= '1'; dma_active <= '0'; rec_rw <= '1'; tick(2);
     if errs = 0 then report "ALL CHECKS PASSED"; else report integer'image(errs) & " CHECKS FAILED" severity error; end if;
     done <= true; wait;
   end process;
 end;
 """
 open(out + "/tb_dotclk.vhd", "w").write(TB_DOTCLK.replace("{ENUM}", "  " + enum).replace("{PIXEL}", pixel + "\n").replace("{PHI2}", phi2p + "\n").replace("{SHAPER}", shaper + "\n"))
-open(out + "/tb_dma_ba.vhd", "w").write(TB_DMA_BA.replace("{ENUM}", "  " + enum).replace("{BAPROC}", baproc).replace("{DMABRANCH}", branch).replace("{GRANT}", grant))
+open(out + "/tb_dma_ba.vhd", "w").write(TB_DMA_BA.replace("{ENUM}", "  " + enum).replace("{BAPROC}", baproc).replace("{DMABRANCH}", branch).replace("{GRANT}", grant).replace("{CONSTS}", consts))
 print("generated tb_dotclk.vhd and tb_dma_ba.vhd")
