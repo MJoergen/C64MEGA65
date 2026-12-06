@@ -2,10 +2,19 @@
 
 Running record of the investigation. Read this before touching `reu1764` again.
 
-**State after round 5 (2026-11-13): WIP-V6-A24X2 works with Joe3f00ff's genuine 1764 (section 1e,
-6e). Open before the merge into `develop`: Kugelblitz360's DMA-cartridge regression on A24X2, the
-user's go. Open beyond this issue: `Interrupt Register: err 1` of the CMD test (6e.3). The
-checklist below is the one that led into round 5; it is kept as written.**
+**State on 2026-12-06: WIP-V6-A24X3 is on the branch, simulated only (sections 1f, 6f, 9). It
+has two changes. It serves the last write of a swap that a MOS 8726 REC performs in the second
+BA-low cycle, which WIP-V6-A24X2 lost (found on a 1764 by the C128 core, confirmed here against
+reference data of real C64s). And it hands the control lines over at their inactive levels when
+a cartridge takes the bus: WIP-V6-A24X2 could let go of /IO2 and R/W while they were low, which
+in simulation gives `Interrupt Register: err 1` of the CMD test under three assumptions about
+the REC and the board that nobody has measured (6f.5); the first change does not touch that
+test. It needs a build and a hardware round: the round-5 disk again (nothing may change), a
+swap test that provokes the lost byte, and the CMD test often enough to count the interrupt
+errors (section 7e). State after round 5 (2026-11-13): WIP-V6-A24X2
+works with Joe3f00ff's genuine 1764 (section 1e, 6e). Open before the merge into `develop`: the
+hardware round for A24X3, the user's go. The checklist below is the one that led into round 5; it
+is kept as written.**
 
 **Resume checklist for the next session, once Joe3f00ff has posted his round-5 results:**
 
@@ -29,7 +38,7 @@ Do not launch VICE on this machine (windows pop up); the VICE command-line tools
 `tests/round5/` use them. Everything marked *verified* was checked against code, disassembly or
 the official documents named below; everything else is marked as a hypothesis.
 
-Branch state: `reu1764` = WIP-V6-A24X2. A23 = commits 2ce5e53, 1213bed, 94b496f; A24 = ade48e6
+Branch state: `reu1764` = WIP-V6-A24X3 (not built yet). A23 = commits 2ce5e53, 1213bed, 94b496f; A24 = ade48e6
 (read grace, superseded) and 39d75f3 (bump); A24X1 = cff5e95 (three grace cycles for reads in
 `CORE/vhdl/main.vhd`, bench scenarios in `CORE/vhdl/test/tb_cartport/gen_tb.py`), 791e457 (bump)
 dbcd348 (this record, `PROTOCOL-round4.md`, `tests/round4/`), 8a58cfb (one grace read after a
@@ -37,7 +46,11 @@ swap's write, `14-ffff` sharpened, after the adversarial review) and 6298a9d (RT
 `tb_vicdma`), all of 2026-11-07; A24X2 = 32c4331 (three grace reads after a swap's write too,
 section 9; swap scenarios in both benches), 2944e77 (bump), 7da2334 (this record,
 `PROTOCOL-round5.md`, `tests/round5/`) and 459f8b5 (`doc/inofficial.md` row), all of 2026-11-10;
-submodule `CORE/C64_MiSTerMEGA65` @ 98492d1, unchanged. A23 was tested by Joe3f00ff on 2026-11-03
+A24X3 = the commits of 2026-12-06 on top of 48350ef: 2795fad, 72d8445, a45c78e,
+da240cb and abc503a (`CORE/vhdl/main.vhd` and the benches `tb_cartport` and `tb_vicdma`, section 9),
+d1dbfdb (RTL bench `tb_recirq`), then this record with `PROTOCOL-round6.md`, the bump and the
+`doc/inofficial.md` row; submodule
+`CORE/C64_MiSTerMEGA65` @ 98492d1, unchanged. A23 was tested by Joe3f00ff on 2026-11-03
 (CMD test and round 2): it fixed the lost fetch bytes and nothing else. A24 was built by sy2002 on
 2026-11-05 from 4074da1 and tested by Joe3f00ff on 2026-11-06 (`3-verify`, `9-values`, CMD): **it
 changed nothing against A23** (section 1c). A24X1 is the fix derived from round 3 (sections 6c and
@@ -91,6 +104,13 @@ Folder contents:
   stalled as on A24X1) and `validate.py` runs all of them and checks what they print; no VICE
   window is involved.
 
+- `PROTOCOL-round6.md`: the test protocol of round 6 (WIP-V6-A24X3), to be pasted into the GitHub
+  issue together with the build.
+- `tools/reutiming2_swap.py`: replays VICE's test programs `REU/reutiming2` f3 and f4 (short swaps
+  that a badline meets in every position) cycle by cycle against the reference data of two real
+  C64s and shows that they are reproduced only if the REC writes the last byte of a swap in the
+  second BA-low cycle (section 6f.1). The reference files are not in this repository.
+
 Reference documents (public):
 
 - Commodore service schematics 1750/1764, schematic 312534 rev 3 with the 8726 pin
@@ -99,6 +119,11 @@ Reference documents (public):
   I/O-area DMA unreliability, SWAP speculation):
   `https://github.com/mist-devel/mist-binaries/files/5684202/CSG8726R1-TechnicalReference-1.0.pdf`
 - VICE `vice/src/c64/cart/reu.c` and `vice/src/viciisc/vicii-cycle.c` (GitHub mirror VICE-Team/svn-mirror).
+- VICE test programs `testprogs/REU/reutiming2` (sources, `readme.txt`, reference data in `ref/`):
+  `https://sourceforge.net/p/vice-emu/code/HEAD/tree/testprogs/REU/reutiming2/`, mirrored at
+  `https://github.com/libsidplayfp/VICE-testprogs`.
+- The C128 core for the MEGA65, `https://github.com/eilers/c128Mega65`: issue 9, pull request 68,
+  commit 76077dd, and its test program `test/reu-1764/17-start` (2-byte transfers).
 
 ## 1. Result matrix (Joe3f00ff, MEGA65 R6A, display on unless noted)
 
@@ -226,6 +251,33 @@ short press of the reset button did not bring it back, a power cycle with about 
 waiting did; he saw the state in the CMD test only. Nothing connected but a LAN cable; the REU
 sits in a 90 degree adapter.
 
+## 1f. The C128 core's finding (2026-11-22, issue comment 7083446005)
+
+Jeff Flitton ported the A24X2 logic to the C128 core (`eilers/c128Mega65`, their issue 9, pull
+request 68) and tested it with a 1764 he borrowed, after earlier rounds on Joe3f00ff's. His message: "if a swap's
+last read lands in the first BA-low cycle right after a write, the 8726 doesn't hold it. It writes
+that last byte in cycle 2 and the transfer ends. [...] A24X2 serves all three grace cycles as reads
+with R/W driven high, so that last write to C64 RAM would get lost. On our core, that showed up as
+a wrong second byte." Their fix is commit 76077dd: in the second BA-low cycle after a swap's write
+their core releases the BA/R/W transceiver for three ticks, senses R/W and serves a write if it
+finds one.
+
+Their evidence: the reference data of VICE's test programs `REU/reutiming2` (f3, f4, g3; section
+6f.1), and their own program `17-start` (`test/reu-1764/reu-tests6.d64` in their repository; it
+continues the numbering of our round-5 disk): 16384 two-byte verifies and 2000 two-byte stashes,
+fetches and swaps, each started a pseudo-random time after the last, with the display off and on,
+checked afterwards with the display off. On a real 1764 (expanded to 512 KB, MEGA65 R6) their
+core before the fix left wrong second bytes on the C64 side of the swaps with the display on;
+with the fix `17-START` shows 0 bad bytes in all eight modes, `13-swapchk` 20 of 20, `3-verify`,
+`1-fetch` and `2-stash` are clean, and the original CMD test reports "Test Successful" with the
+display on, the Interrupt Register step included (number of runs not stated).
+
+The C128 core's hardware-DMA path is its own (the cartridge's access is latched once per cycle; it
+senses R/W in more situations than ours, for example in the first two BA-low cycles after a
+fetch's write and at the start of a transfer), so the commit cannot be taken over; what carries
+over is the behavior of the REC and the electrical recipe, three ticks without BA being driven in
+the middle of PHI2 high, which a 1764 tolerated on the same board hardware.
+
 ## 2. What the test programs really do (verified by disassembly)
 
 All CMD transfers use command values `$B0..$B3` (execute, autoload, immediate; stash, fetch,
@@ -303,6 +355,12 @@ page 5, `EXP_Slot.SchDoc`; the same folder holds R2..R6):
   bus-hold latch, i.e. it rises with a time constant of roughly 0.3 to 1 us (bus capacitance
   including the riser). A released data bus therefore reads `$FF` well within one C64 cycle; a
   released BA (A22) crawls up in the same way, which is what A23's active drive removed.
+- How weak that latch is (TI data sheet SCES635B, electrical characteristics): to switch a
+  bus-hold input from low to high "an external driver must source at least" 900 uA at a supply of
+  5.5 V (`IBHLO`; 500 uA at 3.6 V), and the data sheet advises against pull-up resistors on
+  bus-hold inputs. A 4.7 kOhm pull-up to 5 V delivers 1.06 mA at 0 V and 0.78 mA at 1.35 V. A
+  line that is released while low is therefore not guaranteed to rise at all; on Joe's unit the
+  data lines do (the `$FF` of round 3). A line released while high stays high.
 - **The cartridge's supply is switched by the core.** `5V_EXT` (port pins 2 and 3, and the far end
   of all those pull-ups) comes from a load switch (U66, MP5077, current limit 3.03 A, soft start)
   whose enable is `EXP_SLOT_EN` (FPGA pin T21, `cart_en_o`, pulled low by R261); the same signal
@@ -722,6 +780,139 @@ RAM write a cartridge write reaches the RAM in one tick only, tick 28 (CYCLE_CPU
    whether Version 5 did. Hardly any software uses the REU's interrupt. It does not block the
    merge; the test that settles it is the CMD program on his real C64, five runs.
 
+## 6f. Deductions after the C128 core's finding (2026-12-06)
+
+1. **The finding is right: a swap's last byte is written in the second BA-low cycle.** VICE's
+   `REU/reutiming2` tests f3 and f4 run 25 swaps of 10 and 9 bytes per frame between REU memory and
+   the fixed C64 address `$DC04` (CIA 1 timer A, low byte), so the REU receives the number of the
+   cycle in which every byte was latched; the loop is one to three cycles shorter than eight
+   raster lines, so the badline moves through the transfer. The reference data come from two
+   machines: `f3-ref.bin` from one on which a read with BA low returns the RAM under the I/O area
+   (marked with `$42`; a C64C or a new VIC-II according to the test's readme), `f3-m2.bin` from a
+   breadbox with an old VIC-II, on which the timer is read with BA low too. The first five swaps of
+   `f3-m2.bin`, and the number of cycles from each swap's first read to the next one's:
+
+   | Swap | Stored bytes | Cycles to the next swap | Reading |
+   |---|---|---|---|
+   | 0 | `76 74 72 70 6e 6c 68 3e 3c 3a` | 502 | BA falls after the write of byte 5: byte 6 is read in the first BA-low cycle, held, and what is stored is the value of the third (`$68`, not `$6a`); written when BA is back (`$3f`), byte 7 read in `$3e` |
+   | 1 | `80 7e 7c 7a 78 76 74 70 46 44` | 502 | the same two cycles later (byte 7) |
+   | 2 | `8a 88 86 84 82 80 7e 7c 78 4e` | 502 | the same for byte 8 |
+   | 3 | `94 92 90 8e 8c 8a 88 86 84 82` | **501** | BA falls after the write of byte 8: byte 9, the last, is read in the first BA-low cycle and stored with the value of that cycle (`$82`, a held read would give `$80`; the C64C stores `$42` here); the CPU has the bus back one cycle earlier than after a held read |
+   | 4 | `9f 9d 9b 99 97 95 93 91 8f 8d` | 503 | the badline comes after the transfer; the CPU loses the whole 43 cycles |
+
+   The loop has 440 CPU cycles and the swap 20, so 502 = 440 + 20 + 42 is a held read (the stall
+   adds 42 cycles to the transfer: the read uses the first BA-low cycle, the write the first
+   cycle with BA high), 503 = 440 + 20 + 43 a stall that only the CPU meets, and 501 = 440 + 20 +
+   41 a transfer that was over before the stall ended: the CPU, which BA stops anyway, continues
+   in the first cycle with BA high instead of one cycle after the REC's write. f4 shows the same
+   in swap 2 (period 501 = 442 + 18 + 41), and the tests with a sprite stall in front of the
+   badline (g3, g4) store the first-cycle value for a last byte in the same way (`g3-m2.bin` swap
+   4, `g4-m2.bin` swap 0). So the exception shows once per test, in four timing situations, each
+   on both machines; the swaps after it meet no stall inside the transfer and only pin down the
+   alignment. `tools/reutiming2_swap.py` replays f3 and f4 cycle by cycle on both machines: with
+   the rule of A24X2 (the read is always held) no alignment reproduces the first swaps, the ones
+   that the badline meets inside the transfer or right at its end (the best fit gets 20 or 21
+   of the 25 swaps, all of them swaps without a stall inside the transfer), with the exception
+   for the last byte every byte of the four files is reproduced. What the data
+   cannot show is the cycle of that last write: BA stops the CPU either way, so the second and
+   the third BA-low cycle, and a write that never happens, give the same numbers. That the
+   write exists and that it comes in the second cycle is the C128 core's hardware result
+   (section 1f), not ours: that core serves the third BA-low cycle after a swap's write as a held
+   read again, with R/W driven high, so a write there would be lost like before, and its 1764
+   run lost bytes until it served a write in the second cycle and none since. Round 6 is this
+   core's own test of it.
+2. **What A24X2 does in that cycle:** it serves it as the second of three grace reads. The FPGA
+   drives R/W high and read data against the REC's low and write data, the write is not accepted,
+   the transfer ends: the C64 keeps its old byte in the last position of the swap while the REU
+   has received it, so the byte that was in the REU is lost. It takes a stall that begins exactly
+   in the cycle of the last read: with the display on and no sprites 25 of the 19656 cycles of a
+   frame, about one swap in 800 whatever its length (more with sprites; not with one-byte swaps,
+   whose only read is not preceded by a write). Round 5 could not have seen it: `13-swapchk` ran
+   20 swaps (a chance of 2.5 %). Nothing else of A24X2 is put in question: the held reads of
+   swaps 0 to 2 above are what A24X2 serves, and the value stored is the one of the third BA-low
+   cycle.
+3. **More from the same data, already covered by the core.** After a stall that begins after a
+   swap's read (the write would be the first BA-low cycle) the REC does not write in the first
+   cycle with BA high: it reads the byte again there and writes it one cycle later
+   (`g3-m2.bin` swaps 0 and 1: `72 70 3c 3a 38 36`, the third byte holds the cycle number of the
+   first cycle after both stalls, on both machines; between the two stalls the REC had read the
+   byte again in the one cycle with BA high and found BA low for its write once more). The core
+   serves these cycles as ordinary DMA cycles, and three grace reads after a repeated read
+   that a stall follows (`tb_cartport` S17). A stash whose last read falls into a stall makes
+   that read after the stall, like every other (`f2-ref.bin`, transfer 5): no early end there.
+   The behavioral 8726 of `tb_vicdma` now does all of this.
+4. **The cycle-3 latch makes late data in the second cycle harmless.** Because the REC stores what
+   it latched in the third BA-low cycle, the second one may be used to look at R/W: A24X3 leaves
+   the data bus alone there until it knows the direction (section 9). The C128 core does the same
+   and its `13-swapchk` with a 1764 is clean.
+5. **`Interrupt Register: err 1` is a different matter, and there is a candidate for it.** The
+   test (section 2, `$34A8`) performs a one-byte stash and a one-byte verify, no swap; the
+   exception above cannot occur in it, and the change for it does not alter one cycle of the
+   test. `CORE/vhdl/test/tb_recirq` runs the test's machine code on the real CPU (T65), VIC-II,
+   bus logic and RAM and on the port processes of `main.vhd`, against a behavioral REC with the
+   status and interrupt registers at the port pins, and checks every CPU cycle against a
+   software 6502. Results, all of them simulation:
+   - With the REC timing of `tb_vicdma` (/DMA low at the pin from tick 1) A24X2 passes the test
+     in every position of the raster: 503 runs with the display on (the test started in each
+     of the 461 cycle positions between two badlines in which the CPU runs), 509 with eight
+     sprites, 64 with the display off. Two entries of the interrupt routine and two status
+     reads (`$D0`, `$F0`) per run, every /IRQ answered, no CPU cycle between the command write
+     and the DMA, /IO2 low only where the CPU completes a `$DFxx` access. The core's logic (the
+     /IRQ path, the CPU's stop and restart around a DMA, a status read that a badline holds)
+     is not the cause.
+   - One deviation from a real C64 was found. The CPU's write to `$DF01` stays at the port pins
+     until two ticks after PHI2 fell (the registered pin tail). If the REC's /DMA is low at
+     the FPGA's input within those two ticks, about 63 ns after the edge that makes PHI2 fall,
+     A24X2 releases the BA/R/W//IO1//IO2 transceiver in a tick in which it still drives /IO2
+     and R/W low: they are let go at a low level, and only the pull-ups work on them against
+     the bus hold (section 3). A real C64 drives /IO2 high again from its address decoder.
+   - What a REC makes of that is not known, so the bench varies it (`run.sh release`, 228
+     configurations: the tick from which /DMA is low, how long a released line keeps its
+     level, when the REC clears its status after a read, whether it hides its registers during
+     its DMA, when it sets the interrupt). On A24X2 the control lines are released low in all
+     120 configurations with /DMA from tick 31 or 0 and in none of the others, and 32
+     configurations end with result 1, the error of the CMD test. They need three things
+     together: the early /DMA; an /IO2 that stays low until the REC has ended its one-byte
+     transfer (about 37 ticks, 1.2 us); and a REC that clears its status without waiting for a
+     PHI2 edge. The end of the DMA then looks like this at the pins: /IO2 still low, R/W high,
+     the address lines still at `$5000` (A4 to A0 = 0). That is a read of register 0, the
+     status register, and it clears the interrupt flags that the REC has just set; /IRQ is
+     low for two ticks and the CPU never sees it. The test waits for the interrupt, times out
+     and reports 1. Only this step of the CMD test needs a status that survives until an
+     interrupt routine reads it, and its stash is one byte long from an address with A4 to
+     A0 = 0, which fits the fact that no other step fails.
+   - With the second change of A24X3 (section 9) no configuration releases a control line low
+     and all 228 return 0. `run.sh a24x2` repeats the matrix on a `main.vhd` from which the
+     change is taken out, and has to fail there.
+
+   What is assumption: all three conditions. Nobody has measured when a 1764 pulls /DMA low,
+   how long a released /IO2 stays low on Joe's board (his data lines rise within a cycle,
+   round 3; the data sheet does not guarantee that such a line rises at all), or how the 8726
+   clears its status. The simulation fails in every run of a failing configuration; "one run
+   in five" needs one of the conditions to be marginal, and the 63 ns boundary of the first is
+   a candidate for that. So the change removes a real deviation from a C64 at the port;
+   whether it removes the error is for round 6 to show (section 7e). The C128 core, which
+   drives the control lines in every PHI1 half of a DMA, reports the step as passed with a
+   1764 (section 1f, number of runs not stated).
+
+   Two more observations of the bench, both unchanged behavior: a /DMA that arrives after
+   tick 9 is taken one cycle later (`fpga64_sid_iec` samples it at ticks 1 and 9), so a
+   cartridge whose first access came in the cycle of such a /DMA would not be served (a 1764
+   does not do that: every transfer would lose its first byte); and when a DMA is pending
+   while a badline begins, the core serves one cycle of the VIC model (`ba_dma`) as a read at
+   whatever address the released bus holds.
+6. **Kung Fu Flash 2** (Kugelblitz360, 2026-11-29: it boots on the C128 core, on A24X2 its LED
+   blinks from the start of the core and the C64 shows a black screen; "the difference is
+   happening right at reset"): not touched by commit 76077dd, which only concerns DMA cycles
+   during VIC stalls. One difference at core start that is visible in the sources: the C128 core
+   holds /RESET low towards the cartridge for 4095 ticks after its own start (`pwrup_reset_cnt`
+   in its `main.vhd`), this core has no such counter. Not examined further; a topic of its own.
+7. **From the issue since round 5 (read on 2026-12-06).** Joe3f00ff owns no real C64 any more
+   and is looking for one in his local community (2026-11-19): whether his REU shows the
+   interrupt error on a real C64 stays open. Kugelblitz360 (2026-11-29): the TeensyROM+ works
+   on A24X2. sy2002 asked on 2026-12-05 for regressions on A24X2 with another 1750 (paich64),
+   the Idun cartridge, a 64NIC+ and an RR-Net; no answers yet.
+
 ## 7. Experiments for Joe (`tests/reu-tests.d64`, BASIC, simulated REU must be off)
 
 All transfers use autoload commands 176..179 (`$B0..$B3`); the display is switched with
@@ -839,6 +1030,24 @@ Kugelblitz360 is asked for the same disk on the TeensyROM+'s REU emulation plus 
 regression on A24X2. A TeensyROM+ is no 8726, but a check that fails there too would point at
 the core or the board, not at Joe's unit.
 
+## 7e. Round 6 (WIP-V6-A24X3, see `PROTOCOL-round6.md`)
+
+Three questions. Does anything that worked on A24X2 change (the second BA-low cycle after a swap's
+write gets its read data later and BA is not driven for two ticks there; every DMA begins with
+four ticks in which the core still drives the control lines)? The round-5 disk
+answers that: every program as in section 1e, above all `13-swapchk` (more than 200 stalls, half
+of them after a write). And does the last byte of a swap arrive? No program of ours provokes that
+often enough, the C128 core's `17-START` does (section 1f): each of its 2000 two-byte swaps with
+the display on follows a pseudo-random delay, the two sides hold different bytes everywhere, and
+no sprites are on, so with the starts spread evenly over the frame the second read meets the
+first BA-low cycle of a badline 2000 x 25 / 19656 = 2.5 times per run on average. Its line reads
+`SWAP ON: a b / c d OF 2000`, with a and b the bad first and second bytes on the C64 side and c
+and d those on the REU side. On A24X2 b should be above zero in most runs (no bad byte at all in
+three runs has a chance of 0.05 %), on A24X3 all four should be zero. And does
+`Interrupt Register: err 1` still show up? The CMD test at least ten times, counting it: with
+one run in five as on A24X2, ten runs without the error have a chance of 11 % if nothing has
+changed, fifteen runs 4 %.
+
 ## 8. Logic analyzer capture (when Joe gets one, about two weeks)
 
 Channels, in priority order: PHI2, BA, /DMA, R/W, /IO2, A0..A3, D0..D7, DOTCLK; at least 25 MHz
@@ -872,8 +1081,165 @@ the 5 V rail with a scope or a multimeter) needs the external analyzer on the RE
 or a comparison of the builds' port timing (`report_datasheet` in Vivado), is the next step only
 if round 5 shows that the state follows the core version.
 
-## 9. The core changes: A24X2 (swap), A24X1 (verify), A24 (superseded), and other ideas
+## 9. The core changes: A24X3 (a swap's last write, the start of a DMA), A24X2 (swap), A24X1 (verify), A24 (superseded), and other ideas
 
+- **A24X3: a swap's last write in the second BA-low cycle, implemented 2026-12-06 in `CORE/vhdl/main.vhd`**
+  (commits 2795fad and da240cb; `cart_dma_ba_proc`: registers `core_dma_grace_sw`,
+  `core_dma_sense_cyc`, `core_dma_sense_rel`, `core_dma_sense_dec`, `core_dma_sense_wr`,
+  `core_dma_sense_rd`, constants `C_CART_DMA_SENSE_TICK = 23` and `C_CART_DMA_SENSE_TICKS = 2`;
+  the grace branch of `handle_hardware_expansion_proc`; reason: 6f.1 and 6f.2). A grace that
+  follows a write which followed a read (a swap) is unchanged in its first and third cycle. Its
+  second cycle is the one in which the REC either holds its read or writes its last byte, and BA
+  shares its transceiver direction with R/W, so the FPGA cannot watch R/W while it drives BA. In
+  that cycle the FPGA
+
+  | Ticks | BA/R/W transceiver | Data bus |
+  |---|---|---|
+  | 1 to 22 | driven: BA low, R/W high | not driven (A24X2: read data) |
+  | 23 and 24 | released | not driven |
+  | 25 to 31, and tick 0 of the next cycle | driven: BA low, R/W at the level that was read (low if the cartridge writes) | a write: not driven, the RAM write enable is on from tick 25 (the RAM is written in tick 28 like by every DMA write); a held read: read data from tick 26 |
+
+  R/W is taken from the input register in tick 25, i.e. from the pin two ticks after the release.
+  In that tick the FPGA drives the transceiver again, with R/W at the level the input register
+  shows (`core_dma_sense_dec`); from then on the register reads back the FPGA's own drive, so
+  the level stays. One tick later the direction is registered for the data bus and for the end
+  of the grace (`core_dma_sense_rd`, `core_dma_sense_wr`).
+  A write ends the grace (the third BA-low cycle is an ordinary stall cycle then) and leaves the
+  history "write after read"; after a held read the third cycle is served with read data from
+  its start as before, and that is the cycle whose latch the REC stores (6f.4). The transceiver
+  controls depend on one registered flag at a time, so they change without decode glitches. The
+  read grace after a read, the write grace of a fetch, the BA recharge, every cycle with BA high
+  and everything outside a hardware DMA are untouched (`tb_cartport` S11, S12). The window
+  begins where the C128 core's does (six ticks after PHI2 rose) and R/W is taken at the same
+  moment (two ticks after the release), a recipe that a 1764 accepted on the same board. That
+  core keeps the transceiver released for a third tick; this one drives it again in that tick,
+  BA low and R/W like the cartridge, so BA is without a driver for 63 ns instead of 95 ns
+  (commit 2795fad had the three ticks, da240cb shortened them after the review). The two ticks
+  are six ticks away from both PHI2 edges and lie between two rising edges of the cartridge's
+  dot clock, one tick away from each; the falling edge between them comes one tick after the
+  release.
+  Benches: `CORE/vhdl/test/tb_cartport/run.sh` (PASS): S7 now checks the second BA-low cycle of a
+  held read tick by tick, S10 the last write (transceiver, R/W, data bus and write enable per
+  tick, the end of the grace, the history), S11 and S12 that a stash and a fetch are never
+  sensed, S13 the release of /DMA during the sensing, S16 the geometry of the reference data
+  (a stall, one cycle with BA high in which the swap writes, the last read in the first cycle
+  of the next stall: g3, g4), S17 a stall right after a repeated read (three grace reads, no
+  sensing), S18 a cartridge that keeps /DMA low after a write found this way (the next read
+  grace has its three cycles). With the sensing taken out of `cart_dma_ba_proc` the bench fails
+  in 17 checks, the RAM write enable of S10 and S16 among them; 23 further single-line changes
+  of this logic (a window one tick shorter, longer, earlier or later, a flag not cleared, the
+  write enable or the R/W level left out, sensing after a fetch's write or in the third cycle,
+  and so on) fail between 2 and 15 checks each, none passes. `CORE/vhdl/test/tb_vicdma/run.sh` (PASS, ten runs
+  of four frames, about five minutes on an idle machine): the behavioral 8726 writes the last
+  byte of a swap in the second BA-low cycle and reads a byte again after a stall that began
+  after its read (6f.3); 1000 swaps of 2 to 5 bytes in a fourth frame, three idle cycles
+  apart, move the end of a swap through the stalls. 174 swap stalls (27 badline, 147 sprite):
+  the REC held its read in 77, waited with its write in 65, wrote its last byte in the second
+  BA-low cycle in 23 (2 badline, 21 sprite) and was still waiting for its first access in 9.
+  New check C8: all 23 are served as writes, none is lost, the RAM matches, the FPGA never
+  drives the data bus in them and never drives R/W against the REC once R/W is known; BA is
+  low without a driver in 100 windows (one per second cycle after a swap's write) of exactly
+  two ticks, 23 and 24, never in a tick in which the REC model samples BA; the 77 held reads
+  get their data from tick 26. With the behavior of A24X2 restored by a text substitution (run
+  `x2`) and with the A24 and A24X1 variants all 23 writes are lost and 23 RAM bytes differ:
+  the fault of 6f.2, which the bench did not contain before. Run `laterw` (the REC pulls R/W
+  low only together with its write data, in tick 21) passes like the default. C1 (the VIC's
+  pixel output and every VIC fetch identical tick by tick with and without the REC's
+  transfers) and C2 hold for all variants. Both benches model the transceiver's turnaround
+  (risk (e) below), and `tb_cartport` takes the constants of the port logic from `main.vhd`
+  like its process text. GHDL analysis of `main.vhd` against 48350ef: identical diagnostics.
+  Not covered by a `tb_vicdma` run (only by `tb_cartport` S16, S17): the sprite-7 geometry of
+  g3 and g4, and a stall right after a repeated read.
+  Risks. (a) BA is not driven for about 63 ns in the middle of PHI2 high, in the second BA-low
+  cycle of every stall that begins after a swap's write (about half of the stalls of a swap; on
+  A24X2 never). The 4.7 kOhm pull-up raises the line against the transceiver's bus hold. With
+  the time constants of section 3 (0.3 to 1 us) it reaches 0.3 to 1 V before it is driven low
+  again; with no bus hold at all and 40 pF on the line it would be 1.4 V, at the switching
+  threshold of a TTL input. How far it really gets depends on the board and was not measured;
+  a REC that looked at BA in that window could see a high and take the stall for over. The
+  C128 core releases BA from the same tick for 95 ns (and in more cycles) with a 1764. (b) R/W
+  is not driven either; it stays high through its pull-up and the bus hold unless the cartridge
+  pulls it low. A low that is no write would put the data bus into the byte that is being
+  swapped. (c) Other DMA masters: after a read and a write, with BA falling, the second BA-low
+  cycle now accepts a write (it was refused before) and a read gets its data from tick 26
+  instead of 17. The write is taken at whatever address the cartridge shows: there is no
+  address gate as in the write grace of a fetch, because a real C64 has none either and the
+  REC's last write goes to the address of its read. (d) A REC that pulled R/W low later than
+  tick 24 in that cycle would lose the write as on A24X2. (e) The margin of the sensing
+  itself: R/W is taken 63 ns after the FPGA
+  switches the transceiver's direction. In that time the direction pin has to leave the FPGA,
+  the transceiver has to let go and turn around (data sheet: at most 6.3 ns to disable, about
+  12 ns until the other direction is valid) and the line has to fall to the level the REC
+  drives; an estimate of 35 to 55 ns, no measurement. Both benches model it as "more than one
+  tick, less than two": the input register loaded one tick after the release still gets the
+  FPGA's own level, so a design that sampled a tick earlier loses the write in the benches.
+  (f) Until the release the FPGA holds R/W high in that cycle while a writing REC pulls it low,
+  from whenever the REC starts to do so (not known; from tick 5 in the model, 570 ns) until
+  tick 22. On A24X2 this lasted the whole cycle, and the write was lost. (g) After a found
+  write the FPGA keeps R/W low and the RAM write enable on through tick 0 of the next cycle,
+  the registered tail that every served DMA cycle has (the write grace of a fetch included);
+  the RAM is written in tick 28 only. (h) On R3 boards /ROML and /ROMH are gated by the same
+  output enable and are released for the two ticks as well; they are high there unless the
+  cartridge's address lies in a ROM window of a cartridge configuration, which a REU never
+  sets. (i) The level that the input register shows in tick 25 goes to the R/W pin through one
+  look-up table and is then kept by its own read-back. A wrong sample (a board whose
+  turnaround comes close to two ticks, a master that moves R/W around tick 24) is therefore
+  held for the rest of the cycle: a write taken for a read is lost as in (d), a read taken for
+  a write puts the bus-held data bus into the C64 byte of the held read and ends the grace.
+  The benches cannot show effects of this kind: their turnaround and their read-back are
+  ideal. Round 6 (section 7e)
+  is the test for (a), (b), (d), (e) and (i): the round-5 disk for the held reads, `17-START`
+  for the last byte.
+- **A24X3, second change: the control lines are handed over at their inactive levels when a
+  cartridge takes the bus, implemented 2026-12-06 in `CORE/vhdl/main.vhd`** (commits 72d8445
+  and abc503a; the branch of `cart_dma_ba_proc` for "no cartridge on the bus" primes
+  `cart_ba_recharge`, `cart_ba_drive_high <= core_ba`; the stall and recharge branch of
+  `handle_hardware_expansion_proc` drives BA with `cart_ba_drive_high and core_ba`; reason:
+  6f.5). Until now the BA/R/W//IO1//IO2 transceiver was released in the very tick in which the
+  registered /DMA pin read low. Now a DMA begins like a stall ends: for
+  `C_CART_BA_RECHARGE_TICKS` = 4 ticks the FPGA keeps the transceiver and drives BA as the VIC
+  has it and R/W, /IO1 and /IO2 high (RAM write enable off, data bus released as before), then
+  lets go. If BA is low when the cartridge takes the bus, or falls during the four ticks, it
+  is driven low in the same tick and the usual recharge follows the stall (abc503a: the primed
+  register is one tick behind the VIC, which the review found). No cycle that the core serves
+  is touched: `fpga64_sid_iec` takes /DMA at ticks 1 and 9, and a /DMA taken at tick 9 is
+  served from tick 16; the transceiver is released in tick 13 then and R/W is in the input
+  register from tick 15.
+  Benches: `CORE/vhdl/test/tb_recirq/run.sh` (6f.5; real CPU, about four minutes per mode):
+  `release` passes, all 228 configurations return 0 and no control line is released low;
+  `a24x2`, the same matrix on a `main.vhd` without the change, fails as it must (624
+  releases with a line low in 120 configurations, 32 configurations with result 1);
+  `default` and `controls` pass, and the per-cycle traces differ from those of A24X2 only in
+  the cycle in which /DMA falls. `tb_cartport` S14 (four ticks driven with BA, R/W, /IO1,
+  /IO2 high, released in the fifth, the first access served in the same cycle), S15 (BA low
+  at the start) and S19: the hand-over for a /DMA in each of the 32 ticks of a cycle, with
+  R/W low in the input register beforehand as after a CPU write; a stall that begins 0 to 4
+  ticks after the /DMA (BA follows the VIC in the same tick); a stall that ends one tick
+  before to 4 ticks after it (BA never high against the VIC, then the recharge); and a /DMA
+  pulse shorter than the hand-over with the next DMA right after it. With the priming taken
+  out `tb_cartport` fails in 184 checks, and nine further single-line changes of
+  the hand-over (BA primed with a constant or with a level two ticks old, BA without the VIC's
+  level, the counter not reset, R/W or the write enable not forced, three or five ticks) fail
+  between 2 and 250 checks each. `tb_vicdma` check C9: at every release of the transceiver
+  R/W, /IO1 and /IO2 were driven high in the tick before (1425 releases; BA low only in
+  the 100 cycles in which R/W is sensed), all 919 DMAs that begin with BA high have the four
+  ticks, and BA is never driven high while the VIC has it low; run `x2`, the whole behavior
+  of A24X2, has no hand-over. That bench's REC always takes the bus in the same tick and its
+  CPU is a stub, so the release of a low /IO2 itself is shown by `tb_recirq` only.
+  GHDL analysis of `main.vhd` against 48350ef: identical diagnostics.
+  Risks. (a) A cartridge that pulls R/W low within four ticks (127 ns) of its /DMA meets R/W
+  driven high for three to four ticks (A24X2: none or one), as it does for the four ticks
+  after every stall since A23; no access is served in those ticks and no served write is lost
+  (the reviewer's sweep over every tick: 992 of 992 served writes arrive). (b) A /DMA pulse
+  shorter than the hand-over in the middle of a CPU access to `$DExx` or `$DFxx` makes /IO1,
+  /IO2 and R/W go high and low again within that access, where A24X2 released them and the
+  bus hold kept them low; a real C64 disturbs these lines on such a pulse as well. (c) A
+  cartridge that lets go of /DMA after tick 9 and takes it again in ticks 24 to 26 of the same
+  cycle with a write loses that write (the four ticks cover tick 28, in which the RAM is
+  written); no known cartridge does that. (d) In the first tick after the core's start the
+  recharge is not primed: a /DMA that is low from the very first tick gets no hand-over, as
+  before. (e) The four ticks also happen once when the Expansion Port is switched from a
+  simulated to a hardware cartridge while a cartridge holds /DMA.
 - **A24X2: three grace reads after a swap's write too, implemented 2026-11-10 in `CORE/vhdl/main.vhd`**
   (`cart_dma_ba_proc`: the register `core_dma_grace_long` is gone, every read grace lasts
   `C_CART_DMA_GRACE_RD_CYCLES` cycles; reason: 6d.5). Nothing else changes: one grace write after
