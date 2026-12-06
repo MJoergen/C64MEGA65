@@ -1,0 +1,3525 @@
+[
+{
+"knob": "PLAPROP",
+"test": 1,
+"std": "PAL",
+"crit": "cpu",
+"extra": {
+"HND": 170
+},
+"rel": 178,
+"lo": 0,
+"lo_open": true,
+"hi": 245,
+"hi_open": false,
+"rel_pass": true,
+"start": 178,
+"runs": 16,
+"seen": [
+[
+0,
+true
+],
+[
+23,
+true
+],
+[
+103,
+true
+],
+[
+143,
+true
+],
+[
+163,
+true
+],
+[
+173,
+true
+],
+[
+178,
+true
+],
+[
+183,
+true
+],
+[
+193,
+true
+],
+[
+213,
+true
+],
+[
+233,
+true
+],
+[
+243,
+true
+],
+[
+245,
+true
+],
+[
+246,
+false
+],
+[
+248,
+false
+],
+[
+253,
+false
+]
+],
+"variant": "P1"
+},
+{
+"knob": "RWNREADY",
+"test": 1,
+"std": "PAL",
+"crit": "cpu",
+"extra": {
+"HND": 130
+},
+"rel": 135,
+"lo": 0,
+"lo_open": true,
+"hi": 251,
+"hi_open": false,
+"rel_pass": true,
+"start": 135,
+"runs": 17,
+"seen": [
+[
+0,
+true
+],
+[
+60,
+true
+],
+[
+100,
+true
+],
+[
+120,
+true
+],
+[
+130,
+true
+],
+[
+135,
+true
+],
+[
+140,
+true
+],
+[
+150,
+true
+],
+[
+170,
+true
+],
+[
+210,
+true
+],
+[
+250,
+true
+],
+[
+251,
+true
+],
+[
+252,
+false
+],
+[
+255,
+false
+],
+[
+260,
+false
+],
+[
+270,
+false
+],
+[
+290,
+false
+]
+],
+"variant": "P1"
+},
+{
+"knob": "PLAPROP",
+"test": 1,
+"std": "PAL",
+"crit": "cpu",
+"extra": {
+"HND": 130
+},
+"rel": 178,
+"lo": 0,
+"lo_open": true,
+"hi": 285,
+"hi_open": false,
+"rel_pass": true,
+"start": 178,
+"runs": 18,
+"seen": [
+[
+0,
+true
+],
+[
+23,
+true
+],
+[
+103,
+true
+],
+[
+143,
+true
+],
+[
+163,
+true
+],
+[
+173,
+true
+],
+[
+178,
+true
+],
+[
+183,
+true
+],
+[
+193,
+true
+],
+[
+213,
+true
+],
+[
+253,
+true
+],
+[
+273,
+true
+],
+[
+283,
+true
+],
+[
+285,
+true
+],
+[
+286,
+false
+],
+[
+288,
+false
+],
+[
+293,
+false
+],
+[
+333,
+false
+]
+],
+"variant": "P1"
+},
+{
+"knob": "RWNREADY",
+"test": 1,
+"std": "PAL",
+"crit": "cpu",
+"extra": {
+"HND": 30
+},
+"rel": 135,
+"lo": 0,
+"lo_open": true,
+"hi": 351,
+"hi_open": false,
+"rel_pass": true,
+"start": 135,
+"runs": 19,
+"seen": [
+[
+0,
+true
+],
+[
+60,
+true
+],
+[
+100,
+true
+],
+[
+120,
+true
+],
+[
+130,
+true
+],
+[
+135,
+true
+],
+[
+140,
+true
+],
+[
+150,
+true
+],
+[
+170,
+true
+],
+[
+210,
+true
+],
+[
+290,
+true
+],
+[
+330,
+true
+],
+[
+350,
+true
+],
+[
+351,
+true
+],
+[
+352,
+false
+],
+[
+355,
+false
+],
+[
+360,
+false
+],
+[
+370,
+false
+],
+[
+450,
+false
+]
+],
+"variant": "P1"
+},
+{
+"knob": "PLAPROP",
+"test": 1,
+"std": "PAL",
+"crit": "cpu",
+"extra": {
+"HND": 30
+},
+"rel": 178,
+"lo": 0,
+"lo_open": true,
+"hi": 385,
+"hi_open": false,
+"rel_pass": true,
+"start": 178,
+"runs": 20,
+"seen": [
+[
+0,
+true
+],
+[
+23,
+true
+],
+[
+103,
+true
+],
+[
+143,
+true
+],
+[
+163,
+true
+],
+[
+173,
+true
+],
+[
+178,
+true
+],
+[
+183,
+true
+],
+[
+193,
+true
+],
+[
+213,
+true
+],
+[
+253,
+true
+],
+[
+333,
+true
+],
+[
+373,
+true
+],
+[
+383,
+true
+],
+[
+385,
+true
+],
+[
+386,
+false
+],
+[
+388,
+false
+],
+[
+393,
+false
+],
+[
+413,
+false
+],
+[
+493,
+false
+]
+],
+"variant": "P1"
+},
+{
+"knob": "DATASETUP",
+"test": 1,
+"std": "PAL",
+"crit": "cpu",
+"extra": {},
+"rel": 221,
+"lo": 0,
+"lo_open": true,
+"hi": 499,
+"hi_open": false,
+"rel_pass": true,
+"start": 221,
+"runs": 21,
+"seen": [
+[
+0,
+true
+],
+[
+66,
+true
+],
+[
+146,
+true
+],
+[
+186,
+true
+],
+[
+206,
+true
+],
+[
+216,
+true
+],
+[
+221,
+true
+],
+[
+226,
+true
+],
+[
+236,
+true
+],
+[
+256,
+true
+],
+[
+296,
+true
+],
+[
+376,
+true
+],
+[
+456,
+true
+],
+[
+496,
+true
+],
+[
+498,
+true
+],
+[
+499,
+true
+],
+[
+500,
+false
+],
+[
+501,
+false
+],
+[
+506,
+false
+],
+[
+516,
+false
+],
+[
+536,
+false
+]
+],
+"variant": "P1"
+},
+{
+"knob": "RWNREADY",
+"test": 2,
+"std": "PAL",
+"crit": "cpu",
+"extra": {
+"HND": 30
+},
+"rel": 135,
+"lo": 0,
+"lo_open": true,
+"hi": 351,
+"hi_open": false,
+"rel_pass": true,
+"start": 135,
+"runs": 19,
+"seen": [
+[
+0,
+true
+],
+[
+60,
+true
+],
+[
+100,
+true
+],
+[
+120,
+true
+],
+[
+130,
+true
+],
+[
+135,
+true
+],
+[
+140,
+true
+],
+[
+150,
+true
+],
+[
+170,
+true
+],
+[
+210,
+true
+],
+[
+290,
+true
+],
+[
+330,
+true
+],
+[
+350,
+true
+],
+[
+351,
+true
+],
+[
+352,
+false
+],
+[
+355,
+false
+],
+[
+360,
+false
+],
+[
+370,
+false
+],
+[
+450,
+false
+]
+],
+"variant": "P1"
+},
+{
+"knob": "DATAHOLD",
+"test": 1,
+"std": "PAL",
+"crit": "cpu",
+"extra": {},
+"rel": 390,
+"lo": 320,
+"lo_open": false,
+"hi": 800,
+"hi_open": true,
+"rel_pass": true,
+"start": 390,
+"runs": 18,
+"seen": [
+[
+315,
+false
+],
+[
+317,
+false
+],
+[
+318,
+false
+],
+[
+319,
+false
+],
+[
+320,
+true
+],
+[
+325,
+true
+],
+[
+335,
+true
+],
+[
+355,
+true
+],
+[
+375,
+true
+],
+[
+385,
+true
+],
+[
+390,
+true
+],
+[
+395,
+true
+],
+[
+405,
+true
+],
+[
+425,
+true
+],
+[
+465,
+true
+],
+[
+545,
+true
+],
+[
+705,
+true
+],
+[
+800,
+true
+]
+],
+"variant": "P1"
+},
+{
+"knob": "PLAPROP",
+"test": 2,
+"std": "PAL",
+"crit": "cpu",
+"extra": {
+"HND": 30
+},
+"rel": 178,
+"lo": 0,
+"lo_open": true,
+"hi": 385,
+"hi_open": false,
+"rel_pass": true,
+"start": 178,
+"runs": 20,
+"seen": [
+[
+0,
+true
+],
+[
+23,
+true
+],
+[
+103,
+true
+],
+[
+143,
+true
+],
+[
+163,
+true
+],
+[
+173,
+true
+],
+[
+178,
+true
+],
+[
+183,
+true
+],
+[
+193,
+true
+],
+[
+213,
+true
+],
+[
+253,
+true
+],
+[
+333,
+true
+],
+[
+373,
+true
+],
+[
+383,
+true
+],
+[
+385,
+true
+],
+[
+386,
+false
+],
+[
+388,
+false
+],
+[
+393,
+false
+],
+[
+413,
+false
+],
+[
+493,
+false
+]
+],
+"variant": "P1"
+},
+{
+"knob": "DATAHOLD",
+"test": 2,
+"std": "PAL",
+"crit": "cpu",
+"extra": {},
+"rel": 390,
+"lo": 320,
+"lo_open": false,
+"hi": 800,
+"hi_open": true,
+"rel_pass": true,
+"start": 390,
+"runs": 18,
+"seen": [
+[
+315,
+false
+],
+[
+317,
+false
+],
+[
+318,
+false
+],
+[
+319,
+false
+],
+[
+320,
+true
+],
+[
+325,
+true
+],
+[
+335,
+true
+],
+[
+355,
+true
+],
+[
+375,
+true
+],
+[
+385,
+true
+],
+[
+390,
+true
+],
+[
+395,
+true
+],
+[
+405,
+true
+],
+[
+425,
+true
+],
+[
+465,
+true
+],
+[
+545,
+true
+],
+[
+705,
+true
+],
+[
+800,
+true
+]
+],
+"variant": "P1"
+},
+{
+"knob": "VICDHOLD",
+"test": 2,
+"std": "PAL",
+"crit": "vic",
+"extra": {},
+"rel": 370,
+"lo": 382,
+"lo_open": false,
+"hi": 736,
+"hi_open": false,
+"rel_pass": false,
+"start": 400,
+"runs": 26,
+"seen": [
+[
+340,
+false
+],
+[
+360,
+false
+],
+[
+365,
+false
+],
+[
+370,
+false
+],
+[
+375,
+false
+],
+[
+380,
+false
+],
+[
+381,
+false
+],
+[
+382,
+true
+],
+[
+385,
+true
+],
+[
+395,
+true
+],
+[
+400,
+true
+],
+[
+405,
+true
+],
+[
+415,
+true
+],
+[
+435,
+true
+],
+[
+475,
+true
+],
+[
+555,
+true
+],
+[
+715,
+true
+],
+[
+729,
+true
+],
+[
+736,
+true
+],
+[
+737,
+false
+],
+[
+738,
+false
+],
+[
+740,
+false
+],
+[
+744,
+false
+],
+[
+773,
+false
+],
+[
+832,
+false
+],
+[
+950,
+false
+]
+],
+"variant": "P1"
+},
+{
+"knob": "VICDHOLD",
+"test": 3,
+"std": "PAL",
+"crit": "vic",
+"extra": {},
+"rel": 370,
+"lo": 382,
+"lo_open": false,
+"hi": 736,
+"hi_open": false,
+"rel_pass": false,
+"start": 400,
+"runs": 26,
+"seen": [
+[
+340,
+false
+],
+[
+360,
+false
+],
+[
+365,
+false
+],
+[
+370,
+false
+],
+[
+375,
+false
+],
+[
+380,
+false
+],
+[
+381,
+false
+],
+[
+382,
+true
+],
+[
+385,
+true
+],
+[
+395,
+true
+],
+[
+400,
+true
+],
+[
+405,
+true
+],
+[
+415,
+true
+],
+[
+435,
+true
+],
+[
+475,
+true
+],
+[
+555,
+true
+],
+[
+715,
+true
+],
+[
+729,
+true
+],
+[
+736,
+true
+],
+[
+737,
+false
+],
+[
+738,
+false
+],
+[
+740,
+false
+],
+[
+744,
+false
+],
+[
+773,
+false
+],
+[
+832,
+false
+],
+[
+950,
+false
+]
+],
+"variant": "P1"
+},
+{
+"knob": "RWNREADY",
+"test": 1,
+"std": "PAL",
+"crit": "cpu",
+"extra": {
+"HND": 30,
+"MEM": 0
+},
+"rel": 135,
+"lo": null,
+"hi": null,
+"rel_pass": false,
+"runs": 37,
+"seen": [
+[
+0,
+false
+],
+[
+20,
+false
+],
+[
+40,
+false
+],
+[
+60,
+false
+],
+[
+80,
+false
+],
+[
+100,
+false
+],
+[
+120,
+false
+],
+[
+135,
+false
+],
+[
+140,
+false
+],
+[
+160,
+false
+],
+[
+180,
+false
+],
+[
+200,
+false
+],
+[
+220,
+false
+],
+[
+240,
+false
+],
+[
+260,
+false
+],
+[
+280,
+false
+],
+[
+300,
+false
+],
+[
+320,
+false
+],
+[
+340,
+false
+],
+[
+360,
+false
+],
+[
+380,
+false
+],
+[
+400,
+false
+],
+[
+420,
+false
+],
+[
+440,
+false
+],
+[
+460,
+false
+],
+[
+480,
+false
+],
+[
+500,
+false
+],
+[
+520,
+false
+],
+[
+540,
+false
+],
+[
+560,
+false
+],
+[
+580,
+false
+],
+[
+600,
+false
+],
+[
+620,
+false
+],
+[
+640,
+false
+],
+[
+660,
+false
+],
+[
+680,
+false
+],
+[
+700,
+false
+]
+],
+"variant": "P1"
+},
+{
+"knob": "VICSTART",
+"test": 2,
+"std": "PAL",
+"crit": "vic",
+"extra": {},
+"rel": 220,
+"lo": 362,
+"lo_open": false,
+"hi": 457,
+"hi_open": false,
+"rel_pass": false,
+"start": 380,
+"runs": 34,
+"seen": [
+[
+60,
+false
+],
+[
+80,
+false
+],
+[
+100,
+false
+],
+[
+120,
+false
+],
+[
+140,
+false
+],
+[
+160,
+false
+],
+[
+180,
+false
+],
+[
+200,
+false
+],
+[
+220,
+false
+],
+[
+240,
+false
+],
+[
+260,
+false
+],
+[
+280,
+false
+],
+[
+300,
+false
+],
+[
+320,
+false
+],
+[
+340,
+false
+],
+[
+345,
+false
+],
+[
+355,
+false
+],
+[
+360,
+false
+],
+[
+361,
+false
+],
+[
+362,
+true
+],
+[
+365,
+true
+],
+[
+375,
+true
+],
+[
+380,
+true
+],
+[
+385,
+true
+],
+[
+395,
+true
+],
+[
+415,
+true
+],
+[
+455,
+true
+],
+[
+457,
+true
+],
+[
+458,
+false
+],
+[
+460,
+false
+],
+[
+465,
+false
+],
+[
+475,
+false
+],
+[
+495,
+false
+],
+[
+535,
+false
+]
+],
+"variant": "P1"
+},
+{
+"knob": "RWNREADY",
+"test": 1,
+"std": "PAL",
+"crit": "cpu",
+"extra": {
+"HND": 130,
+"MEM": 0
+},
+"rel": 135,
+"lo": null,
+"hi": null,
+"rel_pass": false,
+"runs": 37,
+"seen": [
+[
+0,
+false
+],
+[
+20,
+false
+],
+[
+40,
+false
+],
+[
+60,
+false
+],
+[
+80,
+false
+],
+[
+100,
+false
+],
+[
+120,
+false
+],
+[
+135,
+false
+],
+[
+140,
+false
+],
+[
+160,
+false
+],
+[
+180,
+false
+],
+[
+200,
+false
+],
+[
+220,
+false
+],
+[
+240,
+false
+],
+[
+260,
+false
+],
+[
+280,
+false
+],
+[
+300,
+false
+],
+[
+320,
+false
+],
+[
+340,
+false
+],
+[
+360,
+false
+],
+[
+380,
+false
+],
+[
+400,
+false
+],
+[
+420,
+false
+],
+[
+440,
+false
+],
+[
+460,
+false
+],
+[
+480,
+false
+],
+[
+500,
+false
+],
+[
+520,
+false
+],
+[
+540,
+false
+],
+[
+560,
+false
+],
+[
+580,
+false
+],
+[
+600,
+false
+],
+[
+620,
+false
+],
+[
+640,
+false
+],
+[
+660,
+false
+],
+[
+680,
+false
+],
+[
+700,
+false
+]
+],
+"variant": "P1"
+},
+{
+"knob": "VICSTART",
+"test": 3,
+"std": "PAL",
+"crit": "vic",
+"extra": {},
+"rel": 220,
+"lo": 362,
+"lo_open": false,
+"hi": 457,
+"hi_open": false,
+"rel_pass": false,
+"start": 380,
+"runs": 34,
+"seen": [
+[
+60,
+false
+],
+[
+80,
+false
+],
+[
+100,
+false
+],
+[
+120,
+false
+],
+[
+140,
+false
+],
+[
+160,
+false
+],
+[
+180,
+false
+],
+[
+200,
+false
+],
+[
+220,
+false
+],
+[
+240,
+false
+],
+[
+260,
+false
+],
+[
+280,
+false
+],
+[
+300,
+false
+],
+[
+320,
+false
+],
+[
+340,
+false
+],
+[
+345,
+false
+],
+[
+355,
+false
+],
+[
+360,
+false
+],
+[
+361,
+false
+],
+[
+362,
+true
+],
+[
+365,
+true
+],
+[
+375,
+true
+],
+[
+380,
+true
+],
+[
+385,
+true
+],
+[
+395,
+true
+],
+[
+415,
+true
+],
+[
+455,
+true
+],
+[
+457,
+true
+],
+[
+458,
+false
+],
+[
+460,
+false
+],
+[
+465,
+false
+],
+[
+475,
+false
+],
+[
+495,
+false
+],
+[
+535,
+false
+]
+],
+"variant": "P1"
+},
+{
+"knob": "PLAPROP",
+"test": 1,
+"std": "PAL",
+"crit": "cpu",
+"extra": {
+"HND": 30,
+"MEM": 0
+},
+"rel": 178,
+"lo": 380,
+"lo_open": false,
+"hi": 385,
+"hi_open": false,
+"rel_pass": false,
+"start": 380,
+"runs": 30,
+"seen": [
+[
+0,
+false
+],
+[
+20,
+false
+],
+[
+40,
+false
+],
+[
+60,
+false
+],
+[
+80,
+false
+],
+[
+100,
+false
+],
+[
+120,
+false
+],
+[
+140,
+false
+],
+[
+160,
+false
+],
+[
+178,
+false
+],
+[
+180,
+false
+],
+[
+200,
+false
+],
+[
+220,
+false
+],
+[
+240,
+false
+],
+[
+260,
+false
+],
+[
+280,
+false
+],
+[
+300,
+false
+],
+[
+320,
+false
+],
+[
+340,
+false
+],
+[
+360,
+false
+],
+[
+375,
+false
+],
+[
+377,
+false
+],
+[
+378,
+false
+],
+[
+379,
+false
+],
+[
+380,
+true
+],
+[
+385,
+true
+],
+[
+386,
+false
+],
+[
+387,
+false
+],
+[
+390,
+false
+],
+[
+395,
+false
+]
+],
+"variant": "P1"
+},
+{
+"knob": "PLAPROP",
+"test": 1,
+"std": "PAL",
+"crit": "cpu",
+"extra": {
+"HND": 170,
+"MEM": 0
+},
+"rel": 178,
+"lo": 240,
+"lo_open": false,
+"hi": 245,
+"hi_open": false,
+"rel_pass": false,
+"start": 240,
+"runs": 17,
+"seen": [
+[
+120,
+false
+],
+[
+140,
+false
+],
+[
+160,
+false
+],
+[
+178,
+false
+],
+[
+180,
+false
+],
+[
+200,
+false
+],
+[
+220,
+false
+],
+[
+235,
+false
+],
+[
+237,
+false
+],
+[
+238,
+false
+],
+[
+239,
+false
+],
+[
+240,
+true
+],
+[
+245,
+true
+],
+[
+246,
+false
+],
+[
+247,
+false
+],
+[
+250,
+false
+],
+[
+255,
+false
+]
+],
+"variant": "P1"
+},
+{
+"knob": "PLAPROP",
+"test": 1,
+"std": "PAL",
+"crit": "cpu",
+"extra": {
+"HND": 130,
+"MEM": 0
+},
+"rel": 178,
+"lo": 280,
+"lo_open": false,
+"hi": 285,
+"hi_open": false,
+"rel_pass": false,
+"start": 280,
+"runs": 21,
+"seen": [
+[
+80,
+false
+],
+[
+100,
+false
+],
+[
+120,
+false
+],
+[
+140,
+false
+],
+[
+160,
+false
+],
+[
+178,
+false
+],
+[
+180,
+false
+],
+[
+200,
+false
+],
+[
+220,
+false
+],
+[
+240,
+false
+],
+[
+260,
+false
+],
+[
+275,
+false
+],
+[
+277,
+false
+],
+[
+278,
+false
+],
+[
+279,
+false
+],
+[
+280,
+true
+],
+[
+285,
+true
+],
+[
+286,
+false
+],
+[
+287,
+false
+],
+[
+290,
+false
+],
+[
+295,
+false
+]
+],
+"variant": "P1"
+},
+{
+"knob": "DATAHOLD",
+"test": 1,
+"std": "PAL",
+"crit": "cpu",
+"extra": {
+"MEM": 0
+},
+"rel": 390,
+"lo": 410,
+"lo_open": false,
+"hi": 800,
+"hi_open": true,
+"rel_pass": false,
+"start": 420,
+"runs": 18,
+"seen": [
+[
+360,
+false
+],
+[
+380,
+false
+],
+[
+390,
+false
+],
+[
+400,
+false
+],
+[
+405,
+false
+],
+[
+407,
+false
+],
+[
+408,
+false
+],
+[
+409,
+false
+],
+[
+410,
+true
+],
+[
+415,
+true
+],
+[
+420,
+true
+],
+[
+425,
+true
+],
+[
+435,
+true
+],
+[
+455,
+true
+],
+[
+495,
+true
+],
+[
+575,
+true
+],
+[
+735,
+true
+],
+[
+800,
+true
+]
+],
+"variant": "P1"
+},
+{
+"knob": "RWNREADY",
+"test": 2,
+"std": "PAL",
+"crit": "cpu",
+"extra": {
+"HND": 30,
+"MEM": 0
+},
+"rel": 135,
+"lo": null,
+"hi": null,
+"rel_pass": false,
+"runs": 37,
+"seen": [
+[
+0,
+false
+],
+[
+20,
+false
+],
+[
+40,
+false
+],
+[
+60,
+false
+],
+[
+80,
+false
+],
+[
+100,
+false
+],
+[
+120,
+false
+],
+[
+135,
+false
+],
+[
+140,
+false
+],
+[
+160,
+false
+],
+[
+180,
+false
+],
+[
+200,
+false
+],
+[
+220,
+false
+],
+[
+240,
+false
+],
+[
+260,
+false
+],
+[
+280,
+false
+],
+[
+300,
+false
+],
+[
+320,
+false
+],
+[
+340,
+false
+],
+[
+360,
+false
+],
+[
+380,
+false
+],
+[
+400,
+false
+],
+[
+420,
+false
+],
+[
+440,
+false
+],
+[
+460,
+false
+],
+[
+480,
+false
+],
+[
+500,
+false
+],
+[
+520,
+false
+],
+[
+540,
+false
+],
+[
+560,
+false
+],
+[
+580,
+false
+],
+[
+600,
+false
+],
+[
+620,
+false
+],
+[
+640,
+false
+],
+[
+660,
+false
+],
+[
+680,
+false
+],
+[
+700,
+false
+]
+],
+"variant": "P1"
+},
+{
+"knob": "DATAHOLD",
+"test": 2,
+"std": "PAL",
+"crit": "cpu",
+"extra": {
+"MEM": 0
+},
+"rel": 390,
+"lo": 410,
+"lo_open": false,
+"hi": 800,
+"hi_open": true,
+"rel_pass": false,
+"start": 420,
+"runs": 18,
+"seen": [
+[
+360,
+false
+],
+[
+380,
+false
+],
+[
+390,
+false
+],
+[
+400,
+false
+],
+[
+405,
+false
+],
+[
+407,
+false
+],
+[
+408,
+false
+],
+[
+409,
+false
+],
+[
+410,
+true
+],
+[
+415,
+true
+],
+[
+420,
+true
+],
+[
+425,
+true
+],
+[
+435,
+true
+],
+[
+455,
+true
+],
+[
+495,
+true
+],
+[
+575,
+true
+],
+[
+735,
+true
+],
+[
+800,
+true
+]
+],
+"variant": "P1"
+},
+{
+"knob": "DATASETUP",
+"test": 1,
+"std": "PAL",
+"crit": "cpu",
+"extra": {
+"MEM": 0
+},
+"rel": 221,
+"lo": null,
+"hi": null,
+"rel_pass": false,
+"runs": 42,
+"seen": [
+[
+0,
+false
+],
+[
+20,
+false
+],
+[
+40,
+false
+],
+[
+60,
+false
+],
+[
+80,
+false
+],
+[
+100,
+false
+],
+[
+120,
+false
+],
+[
+140,
+false
+],
+[
+160,
+false
+],
+[
+180,
+false
+],
+[
+200,
+false
+],
+[
+220,
+false
+],
+[
+221,
+false
+],
+[
+240,
+false
+],
+[
+260,
+false
+],
+[
+280,
+false
+],
+[
+300,
+false
+],
+[
+320,
+false
+],
+[
+340,
+false
+],
+[
+360,
+false
+],
+[
+380,
+false
+],
+[
+400,
+false
+],
+[
+420,
+false
+],
+[
+440,
+false
+],
+[
+460,
+false
+],
+[
+480,
+false
+],
+[
+500,
+false
+],
+[
+520,
+false
+],
+[
+540,
+false
+],
+[
+560,
+false
+],
+[
+580,
+false
+],
+[
+600,
+false
+],
+[
+620,
+false
+],
+[
+640,
+false
+],
+[
+660,
+false
+],
+[
+680,
+false
+],
+[
+700,
+false
+],
+[
+720,
+false
+],
+[
+740,
+false
+],
+[
+760,
+false
+],
+[
+780,
+false
+],
+[
+800,
+false
+]
+],
+"variant": "P1"
+},
+{
+"knob": "PLAPROP",
+"test": 2,
+"std": "PAL",
+"crit": "cpu",
+"extra": {
+"HND": 30,
+"MEM": 0
+},
+"rel": 178,
+"lo": 380,
+"lo_open": false,
+"hi": 385,
+"hi_open": false,
+"rel_pass": false,
+"start": 380,
+"runs": 30,
+"seen": [
+[
+0,
+false
+],
+[
+20,
+false
+],
+[
+40,
+false
+],
+[
+60,
+false
+],
+[
+80,
+false
+],
+[
+100,
+false
+],
+[
+120,
+false
+],
+[
+140,
+false
+],
+[
+160,
+false
+],
+[
+178,
+false
+],
+[
+180,
+false
+],
+[
+200,
+false
+],
+[
+220,
+false
+],
+[
+240,
+false
+],
+[
+260,
+false
+],
+[
+280,
+false
+],
+[
+300,
+false
+],
+[
+320,
+false
+],
+[
+340,
+false
+],
+[
+360,
+false
+],
+[
+375,
+false
+],
+[
+377,
+false
+],
+[
+378,
+false
+],
+[
+379,
+false
+],
+[
+380,
+true
+],
+[
+385,
+true
+],
+[
+386,
+false
+],
+[
+387,
+false
+],
+[
+390,
+false
+],
+[
+395,
+false
+]
+],
+"variant": "P1"
+},
+{
+"knob": "VICSTART",
+"test": 2,
+"std": "PAL",
+"crit": "vic",
+"extra": {
+"MEM": 0
+},
+"rel": 220,
+"lo": null,
+"hi": null,
+"rel_pass": false,
+"runs": 36,
+"seen": [
+[
+0,
+false
+],
+[
+20,
+false
+],
+[
+40,
+false
+],
+[
+60,
+false
+],
+[
+80,
+false
+],
+[
+100,
+false
+],
+[
+120,
+false
+],
+[
+140,
+false
+],
+[
+160,
+false
+],
+[
+180,
+false
+],
+[
+200,
+false
+],
+[
+220,
+false
+],
+[
+240,
+false
+],
+[
+260,
+false
+],
+[
+280,
+false
+],
+[
+300,
+false
+],
+[
+320,
+false
+],
+[
+340,
+false
+],
+[
+360,
+false
+],
+[
+380,
+false
+],
+[
+400,
+false
+],
+[
+420,
+false
+],
+[
+440,
+false
+],
+[
+460,
+false
+],
+[
+480,
+false
+],
+[
+500,
+false
+],
+[
+520,
+false
+],
+[
+540,
+false
+],
+[
+560,
+false
+],
+[
+580,
+false
+],
+[
+600,
+false
+],
+[
+620,
+false
+],
+[
+640,
+false
+],
+[
+660,
+false
+],
+[
+680,
+false
+],
+[
+700,
+false
+]
+],
+"variant": "P1"
+},
+{
+"knob": "VICSTART",
+"test": 3,
+"std": "PAL",
+"crit": "vic",
+"extra": {
+"MEM": 0
+},
+"rel": 220,
+"lo": null,
+"hi": null,
+"rel_pass": false,
+"runs": 36,
+"seen": [
+[
+0,
+false
+],
+[
+20,
+false
+],
+[
+40,
+false
+],
+[
+60,
+false
+],
+[
+80,
+false
+],
+[
+100,
+false
+],
+[
+120,
+false
+],
+[
+140,
+false
+],
+[
+160,
+false
+],
+[
+180,
+false
+],
+[
+200,
+false
+],
+[
+220,
+false
+],
+[
+240,
+false
+],
+[
+260,
+false
+],
+[
+280,
+false
+],
+[
+300,
+false
+],
+[
+320,
+false
+],
+[
+340,
+false
+],
+[
+360,
+false
+],
+[
+380,
+false
+],
+[
+400,
+false
+],
+[
+420,
+false
+],
+[
+440,
+false
+],
+[
+460,
+false
+],
+[
+480,
+false
+],
+[
+500,
+false
+],
+[
+520,
+false
+],
+[
+540,
+false
+],
+[
+560,
+false
+],
+[
+580,
+false
+],
+[
+600,
+false
+],
+[
+620,
+false
+],
+[
+640,
+false
+],
+[
+660,
+false
+],
+[
+680,
+false
+],
+[
+700,
+false
+]
+],
+"variant": "P1"
+},
+{
+"knob": "VICDHOLD",
+"test": 2,
+"std": "PAL",
+"crit": "vic",
+"extra": {
+"MEM": 0
+},
+"rel": 370,
+"lo": 573,
+"lo_open": false,
+"hi": 736,
+"hi_open": false,
+"rel_pass": false,
+"start": 580,
+"runs": 41,
+"seen": [
+[
+160,
+false
+],
+[
+180,
+false
+],
+[
+200,
+false
+],
+[
+220,
+false
+],
+[
+240,
+false
+],
+[
+260,
+false
+],
+[
+280,
+false
+],
+[
+300,
+false
+],
+[
+320,
+false
+],
+[
+340,
+false
+],
+[
+360,
+false
+],
+[
+370,
+false
+],
+[
+380,
+false
+],
+[
+400,
+false
+],
+[
+420,
+false
+],
+[
+440,
+false
+],
+[
+460,
+false
+],
+[
+480,
+false
+],
+[
+500,
+false
+],
+[
+520,
+false
+],
+[
+540,
+false
+],
+[
+560,
+false
+],
+[
+565,
+false
+],
+[
+570,
+false
+],
+[
+572,
+false
+],
+[
+573,
+true
+],
+[
+575,
+true
+],
+[
+580,
+true
+],
+[
+585,
+true
+],
+[
+595,
+true
+],
+[
+615,
+true
+],
+[
+655,
+true
+],
+[
+735,
+true
+],
+[
+736,
+true
+],
+[
+737,
+false
+],
+[
+740,
+false
+],
+[
+745,
+false
+],
+[
+755,
+false
+],
+[
+775,
+false
+],
+[
+815,
+false
+],
+[
+895,
+false
+]
+],
+"variant": "P1"
+},
+{
+"knob": "VICDHOLD",
+"test": 3,
+"std": "PAL",
+"crit": "vic",
+"extra": {
+"MEM": 0
+},
+"rel": 370,
+"lo": 573,
+"lo_open": false,
+"hi": 736,
+"hi_open": false,
+"rel_pass": false,
+"start": 580,
+"runs": 41,
+"seen": [
+[
+160,
+false
+],
+[
+180,
+false
+],
+[
+200,
+false
+],
+[
+220,
+false
+],
+[
+240,
+false
+],
+[
+260,
+false
+],
+[
+280,
+false
+],
+[
+300,
+false
+],
+[
+320,
+false
+],
+[
+340,
+false
+],
+[
+360,
+false
+],
+[
+370,
+false
+],
+[
+380,
+false
+],
+[
+400,
+false
+],
+[
+420,
+false
+],
+[
+440,
+false
+],
+[
+460,
+false
+],
+[
+480,
+false
+],
+[
+500,
+false
+],
+[
+520,
+false
+],
+[
+540,
+false
+],
+[
+560,
+false
+],
+[
+565,
+false
+],
+[
+570,
+false
+],
+[
+572,
+false
+],
+[
+573,
+true
+],
+[
+575,
+true
+],
+[
+580,
+true
+],
+[
+585,
+true
+],
+[
+595,
+true
+],
+[
+615,
+true
+],
+[
+655,
+true
+],
+[
+735,
+true
+],
+[
+736,
+true
+],
+[
+737,
+false
+],
+[
+740,
+false
+],
+[
+745,
+false
+],
+[
+755,
+false
+],
+[
+775,
+false
+],
+[
+815,
+false
+],
+[
+895,
+false
+]
+],
+"variant": "P1"
+}
+]
