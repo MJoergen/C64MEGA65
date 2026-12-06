@@ -235,10 +235,12 @@ for r in DMA_RUNS:
     exp_start = 0 if r == 'x2' else 4
     ok = v(r, 'release_n') > 0 and v(r, 'release_low_ctl') == 0 and v(r, 'release_low_ba') == exp_ba
     ok &= v(r, 'start_n') > 0 and v(r, 'start_min') == exp_start and v(r, 'start_max') == exp_start
+    ok &= v(r, 'ba_hi_vic_lo') == 0
     check(f"C9 {r}" + (" (negative control: no hand-over, as WIP-V6-A24X2)" if r == 'x2' else ""), ok,
           f"{v(r, 'release_n')} releases, with R/W, /IO1 or /IO2 driven low in the tick before: {v(r, 'release_low_ctl')}, with BA low: "
           f"{v(r, 'release_low_ba')} (the cycles in which R/W is sensed: {exp_ba}); {v(r, 'start_n')} DMAs begun with BA high, "
-          f"transceiver driven with BA, R/W, /IO1 and /IO2 high for {v(r, 'start_min')}..{v(r, 'start_max')} ticks (expected {exp_start})")
+          f"transceiver driven with BA, R/W, /IO1 and /IO2 high for {v(r, 'start_min')}..{v(r, 'start_max')} ticks (expected {exp_start}); "
+          f"BA driven high while the VIC has it low: {v(r, 'ba_hi_vic_lo')} ticks")
 
 print("Coverage (all DMA runs need badline and sprite stalls under verify and fetch)")
 for r in DMA_RUNS:

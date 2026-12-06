@@ -893,6 +893,8 @@ MON = r'''
     variable hs_n    : natural := 0;
     variable hs_min  : integer := 99;
     variable hs_max  : integer := -1;
+    -- ticks in which the FPGA drives BA high at the port while the VIC has it low (a cartridge on the bus)
+    variable bhv     : natural := 0;
 
     procedure stat(name : string; v : integer) is
     begin
@@ -951,13 +953,16 @@ MON = r'''
         if core_ba = '1' then hs_run := 0; else hs_run := -1; end if;
       end if;
       if hs_run >= 0 then
-        if cart_in_dma_n_q = '0' and core_ba = '1' and cart_ctrl_oe_o = '1' and
-           cart_ba_o = '1' and cart_rw_o = '1' and cart_io1_o = '1' and cart_io2_o = '1' then
+        if core_ba = '0' then
+          hs_run := -1;   -- a stall begins inside the hand-over: BA follows the VIC (bhv below), no start with BA high
+        elsif cart_in_dma_n_q = '0' and cart_ctrl_oe_o = '1' and
+              cart_ba_o = '1' and cart_rw_o = '1' and cart_io1_o = '1' and cart_io2_o = '1' then
           hs_run := hs_run + 1;
         else
           hs_n := hs_n + 1; hs_min := minimum(hs_min, hs_run); hs_max := maximum(hs_max, hs_run); hs_run := -1;
         end if;
       end if;
+      if cart_in_dma_n_q = '0' and cart_ctrl_oe_o = '1' and cart_ba_o = '1' and core_ba = '0' then bhv := bhv + 1; end if;
       p_oe := cart_ctrl_oe_o; p_dma_n := cart_in_dma_n_q;
       p_lv := cart_io1_o & cart_io2_o & cart_rw_o & cart_ba_o;
 
@@ -1224,7 +1229,7 @@ MON = r'''
         stat("sense_rd_min", sn_rd_min); stat("sense_rd_max", sn_rd_max);
         stat("ba_float_n", bf_n); stat("ba_float_max", bf_max); stat("ba_float_samp", bf_samp);
         stat("release_n", rel_n); stat("release_low_ctl", rel_low_ctl); stat("release_low_ba", rel_low_ba);
-        stat("start_n", hs_n); stat("start_min", hs_min); stat("start_max", hs_max);
+        stat("start_n", hs_n); stat("start_min", hs_min); stat("start_max", hs_max); stat("ba_hi_vic_lo", bhv);
         for i in 0 to 31 loop
           if bf_t(0, i) > 0 then stat("ba_float_tick_" & integer'image(i), bf_t(0, i)); end if;
         end loop;

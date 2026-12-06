@@ -193,6 +193,7 @@ begin
     end;
     procedure goto_cycle(c : sysCycleDef) is begin wait until sysCycle = c; wait for 1 ns; end;
     variable errs : natural := 0;
+    variable n_hi, n_lag : natural := 0;
     procedure chk(cond : boolean; msg : string) is begin if not cond then errs := errs + 1; report "FAIL: " & msg severity error; end if; end;
   begin
     wait for 100 ns;
@@ -392,6 +393,16 @@ begin
     cart_in_dma_n_q <= '1'; dma_active <= '0'; tick(2); show("S13 released");
     chk(core_dma_grace = '0' and core_dma_grace_sw = '0' and core_dma_sense_cyc = '0' and core_dma_sense_rel = '0' and core_dma_sense_dec = '0' and core_dma_sense_wr = '0' and core_dma_sense_rd = '0', "S13 all sense state cleared when /DMA goes high");
     baLoc <= '1'; tick(2);
+    -- ... and released after R/W was read, with the transceiver driven again
+    goto_cycle(CYCLE_EXT0); cart_in_dma_n_q <= '0'; dma_active <= '1'; rec_rw <= '1'; cart_in_a_q <= x"D100"; tick(2);
+    goto_cycle(CYCLE_CPUF);
+    goto_cycle(CYCLE_CPU0); rec_rw <= '0'; goto_cycle(CYCLE_CPUF);
+    goto_cycle(CYCLE_EXT0); baLoc <= '0'; rec_rw <= '1'; cart_in_a_q <= x"D101";
+    goto_cycle(CYCLE_CPUF); goto_cycle(CYCLE_CPUB); show("S13 tick 27");
+    chk(core_dma_sense_cyc = '1' and core_dma_sense_rel = '0' and core_dma_sense_dec = '1' and core_dma_sense_rd = '1' and cart_ctrl_oe_o = '1', "S13 R/W read as high, transceiver driven again in tick 27");
+    cart_in_dma_n_q <= '1'; dma_active <= '0'; tick(2);
+    chk(core_dma_grace = '0' and core_dma_grace_sw = '0' and core_dma_sense_cyc = '0' and core_dma_sense_rel = '0' and core_dma_sense_dec = '0' and core_dma_sense_wr = '0' and core_dma_sense_rd = '0', "S13 all sense state cleared when /DMA goes high after the decision");
+    baLoc <= '1'; tick(2);
     -- ===== S14: a cartridge takes the bus with BA high: the transceiver is handed over at its inactive levels (a real C64 drives /IO1 and /IO2 at all times) =====
     goto_cycle(CYCLE_EXT0); chk(cart_ba_recharge = '1' and cart_ba_drive_high = '1' and cart_ba_recharge_cnt = 0, "S14 no cartridge on the bus: recharge primed, BA high");
     goto_cycle(CYCLE_EXT1); cart_in_dma_n_q <= '0'; dma_active <= '1'; rec_rw <= '1'; cart_in_a_q <= x"5000"; wait for 1 ns; show("S14 first DMA tick");
@@ -463,6 +474,7 @@ begin
     goto_cycle(CYCLE_CPUF); rec_rw <= transport '0' after 18 * 31.72 ns;                            -- write in the second
     for i in 1 to 2 loop goto_cycle(CYCLE_EXT0); end loop; rec_rw <= '1';
     goto_cycle(CYCLE_CPU3); chk(core_dma_grace = '0' and core_dma_sense_wr = '1', "S18 the grace ended with the write found");
+    chk(core_dma_sense_cyc = '0' and core_dma_sense_rel = '0' and core_dma_sense_dec = '0', "S18 the flags of the sensed cycle are cleared after the grace, /DMA still low");
     for i in 1 to 2 loop goto_cycle(CYCLE_EXT0); end loop; baLoc <= '1';                            -- the stall ends, /DMA stays low
     goto_cycle(CYCLE_CPU0); cart_in_a_q <= x"A200"; goto_cycle(CYCLE_CPUF);                         -- read, read (BA high)
     goto_cycle(CYCLE_CPU0); cart_in_a_q <= x"A201"; goto_cycle(CYCLE_CPUF);
@@ -475,6 +487,68 @@ begin
     scan("S18 third BA-low cycle of the next read grace");
     chk(p_oe = "11111111111111111111111111111111" and p_doe = "11111111111111111111111111111111" and p_we = "00000000000000000000000000000000" and core_dma_grace = '1' and core_dma_grace_cnt = 2 and core_dma_cycle = '1', "S18 third cycle served as a read (count 2)");
     for i in 1 to 3 loop goto_cycle(CYCLE_EXT0); end loop; baLoc <= '1'; cart_in_dma_n_q <= '1'; dma_active <= '0'; tick(2);
+    -- ===== S19: the hand-over at the start of a DMA, in every tick of the cycle, with R/W low in the input register as after the CPU's write to a cartridge register =====
+    for t in 0 to 31 loop
+      wait until sysCycle = sysCycleDef'val((t + 30) mod 32); wait for 1 ns; rec_rw <= '0';
+      wait until sysCycle = sysCycleDef'val(t); wait for 1 ns;
+      chk(cart_in_rw_q = '0' and cart_ba_recharge = '1' and cart_ba_drive_high = '1' and cart_ba_recharge_cnt = 0, "S19 tick " & integer'image(t) & ": R/W low in the input register, recharge primed");
+      cart_in_dma_n_q <= '0'; wait for 1 ns;
+      for i in 1 to C_CART_BA_RECHARGE_TICKS loop
+        chk(cart_ctrl_oe_o = '1' and cart_ba_o = '1' and cart_io1_o = '1' and cart_io2_o = '1' and cart_rw_o = '1' and core_dma_we = '0' and cart_data_oe_o = '0',
+            "S19 /DMA in tick " & integer'image(t) & ", DMA tick " & integer'image(i) & ": BA, R/W, /IO1 and /IO2 driven high, no RAM write, data bus released");
+        tick;
+      end loop;
+      chk(cart_ctrl_oe_o = '0', "S19 /DMA in tick " & integer'image(t) & ": transceiver released after C_CART_BA_RECHARGE_TICKS");
+      tick(2); chk(cart_ctrl_oe_o = '0' and core_dma_we = '1', "S19 /DMA in tick " & integer'image(t) & ": the cartridge's R/W reaches the core two ticks after the release");
+      cart_in_dma_n_q <= '1'; rec_rw <= '1'; tick(3);
+    end loop;
+    -- a stall that begins while a DMA is handed over (the VIC changes BA at the edge into tick 1): BA follows the VIC at once
+    for k in 0 to C_CART_BA_RECHARGE_TICKS loop
+      wait until sysCycle = sysCycleDef'val((33 - k) mod 32); wait for 1 ns; cart_in_dma_n_q <= '0';
+      for i in 0 to 2 * C_CART_BA_RECHARGE_TICKS loop
+        if i = k then baLoc <= '0'; end if;
+        wait for 1 ns;
+        chk(cart_ctrl_oe_o = '1' and cart_ba_o = core_ba and cart_io1_o = '1' and cart_io2_o = '1' and cart_rw_o = '1' and core_dma_we = '0',
+            "S19 stall " & integer'image(k) & " ticks after /DMA, DMA tick " & integer'image(i + 1) & ": BA as the VIC has it, R/W, /IO1 and /IO2 high");
+        tick;
+      end loop;
+      for i in 1 to 3 loop goto_cycle(CYCLE_EXT0); end loop; baLoc <= '1';
+      goto_cycle(CYCLE_EXT2); chk(cart_ba_drive_high = '1' and cart_ba_o = '1' and cart_ctrl_oe_o = '1', "S19 stall " & integer'image(k) & " ticks after /DMA: recharge as after every stall");
+      goto_cycle(CYCLE_VIC0); chk(cart_ctrl_oe_o = '0', "S19 stall " & integer'image(k) & " ticks after /DMA: transceiver released after the recharge");
+      cart_in_dma_n_q <= '1'; tick(3);
+    end loop;
+    -- a stall that ends while a DMA is handed over, or one tick before it (k = -1): BA never high against the VIC, low one tick longer than the VIC as
+    -- at every end of a stall (not for k = -1: the primed register has BA's level by then), then the recharge
+    for k in -1 to C_CART_BA_RECHARGE_TICKS loop
+      goto_cycle(CYCLE_EXT1); baLoc <= '0'; goto_cycle(CYCLE_VIC0);
+      if k < 0 then
+        wait until sysCycle = CYCLE_EXT1; wait for 1 ns; baLoc <= '1'; tick;
+      else
+        wait until sysCycle = sysCycleDef'val((33 - k) mod 32); wait for 1 ns;
+      end if;
+      cart_in_dma_n_q <= '0';
+      n_hi := 0; n_lag := 0;
+      for i in 0 to 2 * C_CART_BA_RECHARGE_TICKS + 1 loop
+        if i = k then baLoc <= '1'; end if;
+        wait for 1 ns;
+        chk(not (cart_ctrl_oe_o = '1' and cart_ba_o = '1' and core_ba = '0'), "S19 stall ends " & integer'image(k) & " ticks after /DMA, DMA tick " & integer'image(i + 1) & ": BA not driven high against the VIC");
+        chk(cart_ctrl_oe_o = '0' or (cart_io1_o = '1' and cart_io2_o = '1' and cart_rw_o = '1' and core_dma_we = '0'), "S19 stall ends " & integer'image(k) & " ticks after /DMA, DMA tick " & integer'image(i + 1) & ": R/W, /IO1 and /IO2 high while driven");
+        if cart_ctrl_oe_o = '1' and cart_ba_o = '1' then n_hi := n_hi + 1; end if;
+        if cart_ctrl_oe_o = '1' and cart_ba_o = '0' and core_ba = '1' then n_lag := n_lag + 1; end if;
+        tick;
+      end loop;
+      chk(n_hi = C_CART_BA_RECHARGE_TICKS and ((k >= 0 and n_lag = 1) or (k < 0 and n_lag = 0)) and cart_ctrl_oe_o = '0',
+          "S19 stall ends " & integer'image(k) & " ticks after /DMA: BA high for C_CART_BA_RECHARGE_TICKS (" & integer'image(n_hi) & "), at most one tick after the VIC (" & integer'image(n_lag) & "), then released");
+      cart_in_dma_n_q <= '1'; tick(3);
+    end loop;
+    -- a /DMA pulse shorter than the hand-over and the next DMA one tick after it: the whole hand-over again
+    goto_cycle(CYCLE_EXT1); cart_in_dma_n_q <= '0'; tick(2); cart_in_dma_n_q <= '1'; tick; cart_in_dma_n_q <= '0'; wait for 1 ns;
+    for i in 1 to C_CART_BA_RECHARGE_TICKS loop
+      chk(cart_ctrl_oe_o = '1' and cart_ba_o = '1' and cart_io1_o = '1' and cart_io2_o = '1' and cart_rw_o = '1' and core_dma_we = '0', "S19 DMA after a short /DMA pulse, DMA tick " & integer'image(i) & ": driven");
+      tick;
+    end loop;
+    chk(cart_ctrl_oe_o = '0', "S19 DMA after a short /DMA pulse: transceiver released after C_CART_BA_RECHARGE_TICKS");
+    cart_in_dma_n_q <= '1'; tick(3);
     if errs = 0 then report "ALL CHECKS PASSED"; else report integer'image(errs) & " CHECKS FAILED" severity error; end if;
     done <= true; wait;
   end process;

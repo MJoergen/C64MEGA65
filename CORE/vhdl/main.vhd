@@ -1552,16 +1552,17 @@ begin
   --   4. On a real C64 the PLA and the address decoder drive /IO1 and /IO2 at all times. Here
   --      they share the transceiver with BA and R/W, which is in input mode while a cartridge
   --      has the bus. A REC takes the bus right after the CPU's write to its command register,
-  --      and if its /DMA arrives within about two ticks after PHI2 fell, the FPGA is still
-  --      driving that write: releasing the transceiver at once would leave /IO2 and R/W low,
-  --      with nothing but the 4.7 kOhm pull-ups to raise them against the transceiver's bus
-  --      hold (the crawl of item 2), possibly into the PHI2 phase of the REC's first DMA
+  --      and if its /DMA arrives while the FPGA still drives that write at the pins (until two
+  --      ticks after PHI2 fell), releasing the transceiver at once would leave /IO2 and R/W
+  --      low, with nothing but the 4.7 kOhm pull-ups to raise them against the transceiver's
+  --      bus hold (the crawl of item 2), possibly into the PHI2 phase of the REC's first DMA
   --      cycle, where a low /IO2 means a register access. So a DMA begins like a stall ends:
   --      for C_CART_BA_RECHARGE_TICKS the FPGA keeps the transceiver and drives BA as the VIC
   --      has it and R/W, /IO1 and /IO2 high, and only then lets go (cart_dma_ba_proc primes
-  --      cart_ba_recharge while no cartridge has the bus). The first access of a DMA is
-  --      served at the earliest in the CPU half that follows the two ticks in which
-  --      fpga64_sid_iec samples /DMA, long after these ticks.
+  --      cart_ba_recharge while no cartridge has the bus). No access that the core serves
+  --      falls into these ticks: a /DMA that fpga64_sid_iec takes at its second sampling
+  --      point, tick 9, is served from tick 16 of that cycle, and the transceiver is released
+  --      in tick 13 then.
   --
   -- 2, 3 and 4 are confined to c64_exp_port_mode_i(C_SIM_CRT) = '0' with /DMA asserted, 1 to the
   -- DOTCLK pin. SIMCRT, SIMREU and non-DMA cartridges see no change apart from the dot clock.
@@ -1948,8 +1949,11 @@ begin
           -- C_CART_BA_RECHARGE_TICKS (cart_ba_recharge, cart_ba_drive_high, see comment block at
           -- cart_dma_ba_proc). As long as the FPGA drives the transceiver, cart_in_rw_q only
           -- reads back our own level, so the RAM write enable is forced off explicitly.
+          -- BA is never driven high against the VIC: when a stall begins while a DMA is being
+          -- handed over, cart_ba_drive_high (primed with core_ba while no cartridge has the bus,
+          -- cleared one tick after BA fell) is one tick behind.
           cart_ctrl_oe_o <= '1';
-          cart_ba_o      <= cart_ba_drive_high;
+          cart_ba_o      <= cart_ba_drive_high and core_ba;
           cart_io1_o     <= '1';
           cart_io2_o     <= '1';
           cart_rw_o      <= '1';
