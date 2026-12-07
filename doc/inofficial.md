@@ -45,7 +45,7 @@ can be checked in the "About & Help" menu of the core.
 | WIP-V6-A24    | 11/04/26 | ade48e6 | Candidate fix for the REU verify faults that remained in A23: the core also serves the read a MOS 8726 REC repeats after BA drops (issue #259)
 | WIP-V6-A24X1  | 11/07/26 | cff5e95 | Fix for the REU verify faults: the core serves a MOS 8726 REC's held reads in all three BA-low cycles in which a real C64 still answers the bus, A24 served only the first (issue #259)
 | WIP-V6-A24X2  | 11/10/26 | 32c4331 | Fix for REU swaps storing a wrong byte: the core serves the read that a MOS 8726 REC holds after a swap's write in all three BA-low cycles in which a real C64 still answers the bus, A24X1 served only the first (issue #259)
-| WIP-V6-A24X3  | 12/07/26 | f185789 | Fix for REU swaps losing their last byte: the core serves the write that a MOS 8726 REC performs in the second BA-low cycle after a last read in the first; a DMA begins with BA, R/W, /IO1 and /IO2 handed over at their inactive levels (issue #259); Expansion Port quiet while the C64 is in reset, candidate fix for the Kung Fu Flash 2 on R6 (issue #233)
+| WIP-V6-A24X3  | 12/07/26 | f185789 | Expansion Port quiet while the C64 is in reset, candidate fix for the Kung Fu Flash 2 on R6 (issue #233); fix for REU swaps losing their last byte: the core serves the write that a MOS 8726 REC performs in the second BA-low cycle after a last read in the first; a DMA begins with BA, R/W, /IO1 and /IO2 handed over at their inactive levels (issue #259)
 
 ## Version 5.2
 

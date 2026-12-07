@@ -142,22 +142,22 @@ Version 6 - MONTH DAY, 2026
   - Chat64 Cartridge
     (GitHub issue https://github.com/MJoergen/C64MEGA65/issues/177)
 
+  - FM-YAM
+
   - IDE64
     (GitHub issue https://github.com/MJoergen/C64MEGA65/issues/176)
 
   - Idun
     (GitHub issue https://github.com/MJoergen/C64MEGA65/issues/204)
 
+  - Kung Fu Flash 2 (KFF2)
+    (GitHub issue https://github.com/MJoergen/C64MEGA65/issues/233) 
+
   - Magic Formel
     (GitHub issue https://github.com/MJoergen/C64MEGA65/issues/211)
 
-  - FM-YAM
-
   - Meatloaf
     (GitHub issue https://github.com/MJoergen/C64MEGA65/issues/219)
-
-  - TeensyROM and TeensyROM+
-    (GitHub issue https://github.com/MJoergen/C64MEGA65/issues/143)
 
   - RR-Net MK3
     (GitHub issue https://github.com/MJoergen/C64MEGA65/issues/115)
@@ -167,6 +167,9 @@ Version 6 - MONTH DAY, 2026
 
   - Super Smash
     (GitHub issue https://github.com/MJoergen/C64MEGA65/issues/131)
+
+  - TeensyROM and TeensyROM+
+    (GitHub issue https://github.com/MJoergen/C64MEGA65/issues/143)    
 
   - Various REUs such as: REU 1750, REU 1764, REU Grande, RAD Expansion Unit
     (GitHub issues https://github.com/MJoergen/C64MEGA65/issues/205 and
