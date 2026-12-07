@@ -1464,13 +1464,14 @@ begin
   -- In hardware-slot mode, in the C64 cycles in which the core's reset is active, the address lines
   -- show $0000 (what the CPU half of a reset cycle shows anyway), /ROML, /ROMH, /IO1, /IO2 and R/W
   -- are high and the data bus is released. PHI2, the dot clock, BA, /RESET, the sensing of the
-  -- cartridge's lines and the handling of /DMA are the same as outside of reset; during a DMA only
+  -- cartridge's lines and the handling of /DMA are not affected by this rule; during a DMA only
   -- /ROML and /ROMH stay high. Without this rule the VIC-II keeps fetching in reset, so the address
   -- bus, the data bus direction and, in Ultimax mode, /ROMH switch twice per cycle. The Kung Fu
-  -- Flash 2 holds the C64 in reset until it has measured 100 clean PHI2 periods and does not finish
-  -- that check on such a port; on a quiet port it does. The address is not held at its last value:
-  -- after a reset at READY that is a Kernal address, and a 1541 Ultimate with Kernal replacement
-  -- probes every PHI2-high read of $E000-$FFFF, select or not.
+  -- Flash 2 holds the C64 in reset until it has measured 100 clean PHI2 periods and on an R5/R6 does
+  -- not finish that check on such a port; on the C128 core, whose port is static in reset, it does.
+  -- Likely cause, not proven (issue #233). The address is not held at its last value: after a reset
+  -- at READY that is a Kernal address, and a 1541 Ultimate with Kernal replacement probes, outside
+  -- Ultimax mode, every PHI2-high read of $E000-$FFFF with BA high, select or not.
   --
   -- cart_quiet is the core's sampled reset: fpga64_sid_iec samples reset_n once per cycle, in the
   -- tick in which PHI2 falls (CYCLE_CPUF), and cart_quiet_proc samples reset_core_n, the same input,
@@ -1480,6 +1481,12 @@ begin
   -- the last cycle before a reset and the first cycle after it appear on the port as complete as any
   -- other. cart_quiet_q is one tick later, in phase with the pins, and releases the data bus. Both
   -- start as '1', like the core's reset, and so do the registers: the port is quiet from the start.
+  --
+  -- The two samplers agree as long as the core is not paused: with pause_i = '1' PHI2 stops, so
+  -- cart_quiet keeps its value, while fpga64_sid_iec goes on sampling reset_n. A reset that begins
+  -- or ends during a pause would reach the port only with the first PHI2 fall after the pause. This
+  -- core never pauses the C64 (OPTM_PAUSE in config.vhd is false); whoever changes that has to give
+  -- cart_quiet_proc a sampling condition that does not depend on PHI2.
   -- ---------------------------------------------------------------------------------------------
   cart_quiet_proc : process (clk_main_i)
   begin
