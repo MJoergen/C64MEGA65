@@ -111,7 +111,8 @@ What does not change:
 
 - `reu1764` has the old VIC-II file (blob `1d52856`). Its submodule commit `98492d1` branched off at `650c6b5` and changes only `rtl/fpga64_sid_iec.vhd`; A29 changes only `rtl/video_vicII_656x.vhd`, so the two submodule branches merge without overlap.
 - Its benches `CORE/vhdl/test/tb_vicdma/` and `CORE/vhdl/test/tb_recirq/` contain the real VIC-II. Run them again with the VIC-II of A29 after the merge.
-- With B1, BA can fall a few ticks into the VIC half when a sprite enable lands right before a DMA check. The DMA logic of that branch (`cart_dma_ba_proc`, `core_dma_grace`, `cart_ba_recharge`, `cart_ba_drive_high`) must tolerate a BA that falls there.
+- BA can fall a few ticks into the VIC half (at tick 5 or 9 instead of tick 1) when a write to `$D015` or to the Y register of sprite 0 lands in the cycle before a DMA check: before Fix 1 at the first check, with B1 also at the second. The DMA logic of that branch (`cart_dma_ba_proc`, `core_dma_grace`, `cart_ba_recharge`, `cart_ba_drive_high`) must tolerate a BA that falls there.
+- Checked with `reu1764` at `af35472` and the VIC-II file of A29 in place of the old one: `tb_cartport`, `tb_vicdma` and the default set of `tb_recirq` print `RESULT: PASS`.
 
 ## 8. Verification results
 
@@ -124,7 +125,7 @@ On the tree of this branch (macOS, nvc 1.21, GHDL 5.1; no Vivado on that machine
 - **`CORE/vhdl/test/tb_ntsc/run.sh all`:** `RESULT: PASS`, output identical to WIP-V6-A28 (PAL 382 x 270, NTSC 404 x 250, same offsets).
 - **`CORE/vhdl/test/tb_turbo/run.sh all`:** `RESULT: PASS`. Its check I1 still holds: the per-clock trace of the whole `fpga64_sid_iec` with turbo off equals the trace of the baseline sources, which contain the old VIC-II.
 - **Synthesis view:** `ghdl -a` with all warnings and `ghdl --synth` of the entity give the same four warnings before and after the fix and no latch; nvc analyzes and elaborates without warnings.
-- **Branch `reu1764` with this VIC-II:** see section 7.
+- **Branch `reu1764` with this VIC-II:** its three benches around the Expansion Port pass (section 7).
 
 ## 9. Independent reviews
 
