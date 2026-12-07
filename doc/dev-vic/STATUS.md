@@ -10,7 +10,8 @@ This file records WIP-V6-A29: what changed in the VIC-II and why, what stays as 
 |---|---|
 | RTL: submodule `CORE/C64_MiSTerMEGA65` at `1d3585b` (Fix 1, section 1) | done |
 | Version string, `VERSIONS.md`, `doc/inofficial.md`, `tests/README.md`, `doc/ntsc.md`, `AGENTS.md` | done |
-| Bench `CORE/vhdl/test/tb_vic_timing/` (section 5) | see section 8 |
+| Bench `CORE/vhdl/test/tb_vic_timing/` (section 5) | done, results in section 8 |
+| Independent reviews (section 9) | done, no defect found |
 | Fix 2 (section 4, D2) | not in A29; assessed in `FIX2-ASSESSMENT.md` |
 | Vivado build of R3 and R6 | open |
 | Hardware test (`tests/README.md`, section `Version WIP-V6-A29`) | open |
@@ -66,8 +67,8 @@ NTSC only (`mode6567R8 = '1'`):
 - **N2.** The raster line still starts at cycle 1: `cycleLast` is now the CPU half of the first cycle of sprite 3 (`cycleSpriteA` with `sprite = 3`). The raster IRQ timing does not change.
 - **N3.** The RC / VCBASE update happens in cycle 58 (state `cycleSpriteBa2`), not in cycle 60.
 - **N4.** In the two idle slots of the 6567R8 (`cycleIdle2`, `cycleCalcSprites`) the idle fetch address is `$3FFF` also in extended color mode (the ECM masking of address bits 10 and 9 is skipped there).
-- **N5.** `baSpriteLast`, which feeds `ba_dma` (the grant of the CPU half to an active DMA master on a badline, `fpga64_sid_iec.vhd`), is sampled in `cycleIdle2` as well as in `cycleRefresh1`. On an NTSC badline that follows sprite 7, `ba_dma` is 1 in cycles 10 to 13 instead of 11 to 13; BA is high in cycles 10 and 11, so the granted BA-low cycles stay 12 and 13.
-- **N6.** Signals derived from the sprite counter move with the schedule: the internal border helper `hBlack` starts one cycle earlier (at `sprite = 2`) and ends half a cycle earlier (`cycleRefresh1` now begins in the CPU half of cycle 10). This changes 4 pixels per line, dots 101 to 104 after the rise of the VIC-II hsync, outside the window that the core shows (dots 112 to 516).
+- **N5.** `baSpriteLast`, which feeds `ba_dma` (the grant of the CPU half to an active DMA master on a badline, `fpga64_sid_iec.vhd`), is sampled in `cycleIdle2` as well as in `cycleRefresh1`. On an NTSC badline that follows sprite 7, `ba_dma` is 1 in cycles 10 to 13 instead of 11 to 13; BA is high in cycles 10 and 11, so the granted BA-low cycles stay 12 and 13. The same statement releases the BA of sprite 7 (register `baSprite37`) in `cycleIdle2`; N1 relies on that.
+- **N6.** Signals derived from the sprite counter move with the schedule: the internal border helper `hBlack` starts one cycle earlier (at `sprite = 2`) and ends half a cycle earlier (`cycleRefresh1` now begins in the CPU half of cycle 10). This changes 4 pixels per line, dots 101 to 104 after the rise of the VIC-II hsync, outside the window that the core shows (dots 112 to 516). Sprite pixels in an open side border can move too (section 6).
 
 PAL and NTSC:
 
@@ -101,7 +102,10 @@ What does not change:
 - **NTSC, sprite Y-expansion check:** cycle 57 instead of 56 (before the fix: 58).
 - **NTSC, sprite X positions from `$188` on**, including the NTSC-only left-edge positions `$1F8` to `$1FF`: the X counter of a real 6567R8 holds `$184` for three half-cycles, the core counts on linearly, so such sprites are very likely shown 8 pixels too far left. Pre-existing, also in MiSTer, unrelated to River Raid; found by reading the code and VICE's table, not by simulation.
 - **PAL, unchanged quirk:** after a badline with sprite 0 active, the VIC-II takes the CPU half of cycles 55 to 57 and reads `$3FFF` there; the CPU is stopped anyway.
-- **A PAL/NTSC switch in the middle of a line** can give one line of a wrong length once; this does not matter in the core, which soft-resets the C64 on every switch (`mode_change_reset_proc` in `main.vhd`).
+- **NTSC, sprites in an open side border:** a sprite stops shifting during its own data fetch cycles, and these moved one cycle earlier with N1. With the side border open, sprite pixels at the right edge of the window (dots 495 to 515 after the rise of the VIC-II hsync, X of about 371 to 390) can therefore differ from WIP-V6-A28. VICE halts a sprite in the same cycles of its NTSC table; pixel-exact agreement with VICE is not verified. With a closed border nothing visible changes.
+- **PAL and NTSC, BA at the first DMA check without a DMA start (existing before Fix 1):** the BA logic looks at the sprite enable and Y registers during the whole VIC half of the check cycle, while the DMA flag is latched at its end. If sprite 0 is enabled with its Y on the current line and the CPU clears the enable bit in `$D015` in the cycle before the first check, BA still falls for the five cycles of sprite 0 (PAL: 55 to 59) although no DMA starts; VICE does not stop the CPU there. Fix 1 adds no such case at the second check.
+- **The extra REU cycle of VICE at the DMA start of sprite 0** (`vicii_cycle_reu`) is not modeled, and VICE has no counterpart of `ba_dma`. Both as before.
+- **A PAL/NTSC switch in the middle of a line** gives one line of a wrong length once (seen with Fix 1: 1, 62, 64, 66 or 127 cycles; before: 64 in rare cases), so one raster line can be skipped or doubled once. The VIC-II recovers by itself within the frame. The core soft-resets the C64 on every switch (`mode_change_reset_proc` in `main.vhd`), delayed while a disk write is in flight.
 
 ## 7. For the merge of branch `reu1764`
 
@@ -111,8 +115,37 @@ What does not change:
 
 ## 8. Verification results
 
-@TODO
+On the tree of this branch (macOS, nvc 1.21, GHDL 5.1; no Vivado on that machine):
+
+- **File identity:** `rtl/video_vicII_656x.vhd` has the blob of `10063c5` of the upstream author's fork.
+- **`CORE/vhdl/test/tb_vic_timing/run.sh`:** `RESULT: PASS` in about one minute. 28 scenarios in PAL and NTSC: seven sprite masks over the DMA start and end lines and the frame wrap, extended color mode, a sprite DMA across the frame wrap, the late-enable sweeps. NTSC: no difference to VICE's cycle table in BA and in the accesses of both half-cycles. PAL: only the quirk of section 6. Line lengths 63 and 65, RC update in cycle 58, VC reload in cycle 14, raster IRQ in cycle 1 (line 0: cycle 2). 56 golden checksums of traces and pixel dumps.
+- **`mutants.py` of that bench:** 22 mutants, 21 killed, each by a check against VICE and not only by a checksum; one is equivalent (the sensitivity list entry of Fix 1). About 25 minutes.
+- **`run.sh diff` against the VIC-II of WIP-V6-A28:** PAL is identical in every scenario except the `$D015` write in cycle 55 (B1: BA low in cycles 56 to 59; four visible pixels of the first sprite line change, because the third data byte is now fetched). NTSC shows the schedule of section 3; with a closed border the pixel dumps differ only at dots 101 to 104.
+- **`CORE/vhdl/test/tb_ntsc/run.sh all`:** `RESULT: PASS`, output identical to WIP-V6-A28 (PAL 382 x 270, NTSC 404 x 250, same offsets).
+- **`CORE/vhdl/test/tb_turbo/run.sh all`:** `RESULT: PASS`. Its check I1 still holds: the per-clock trace of the whole `fpga64_sid_iec` with turbo off equals the trace of the baseline sources, which contain the old VIC-II.
+- **Synthesis view:** `ghdl -a` with all warnings and `ghdl --synth` of the entity give the same four warnings before and after the fix and no latch; nvc analyzes and elaborates without warnings.
+- **Branch `reu1764` with this VIC-II:** see section 7.
 
 ## 9. Independent reviews
 
-@TODO
+Two review agents, each on its own clone, with the specification and the commit only, with their own benches and mutants. Neither found a defect in the change.
+
+**Review 1: PAL equivalence and the late enable (B1).**
+
+- Method: the old and the new VIC-II side by side in one bench, clocked as in `fpga64_sid_iec.vhd`, with the same pseudo-random CPU register writes and reads, bus data, light pen pulses, turbo switching and resets; every port and 47 internal signals compared at every clock edge.
+- Stimulus that cannot start the DMA of sprite 0 at the second check: 2.8 million C64 cycles without any difference (PAL 2.3 million, PAL-N 250,000, old NTSC 250,000).
+- Unrestricted stimulus: 500,000 cycles in the three modes, 25 late-enable events. Every difference between old and new begins at a DMA start of sprite 0 at the second check; none has another origin.
+- B1 against the sources of VICE: the same BA cycles (PAL 56 to 59), the first data byte comes from the bus, the second and third are fetched. Nothing is further from VICE than before. What changes for PAL programs: only a write to `$D015` or to the Y register of sprite 0 in exactly cycle 55 that starts the DMA; the CPU then loses up to four cycles in that line, as on the real chip.
+- Mutants: 11, of which 10 were caught and one is equivalent.
+- Findings, both recorded in section 6: BA at the first check without a DMA start (existing before), and the one-off wrong line at a PAL/NTSC switch.
+
+**Review 2: NTSC, picture, `ba_dma`, mode switch, synthesis view.**
+
+- 27 directed NTSC traces without a difference to VICE's cycle table: the seven sprite masks, a DMA start on a badline, a DMA end that runs into a badline, extended color mode, Y expansion, the frame wrap. All 256 sprite masks (889,000 cycles): cycle c of the new file equals cycle c + 1 of the old one in BA, bus ownership, `ba_dma` and both addresses, except for N4 and cycle 10.
+- The RC update: a `$D011` write reaches it up to cycle 57, as in PAL (before the fix: up to cycle 59). This is the River Raid case.
+- `ba_dma`: its only consumer is the bus grant in `fpga64_sid_iec.vhd`. In no cycle is the bus granted while the VIC-II owns the CPU half; the number of grantable cycles per frame is unchanged.
+- PAL/NTSC switch at every cycle of a line in both directions (128 runs): one-off wrong line lengths, no stuck state, every run converges.
+- Mutants: 8, one in every changed hunk, all caught.
+- Finding, recorded in sections 3 and 6: sprite pixels in an open NTSC side border.
+
+The bench folder and the documents were not reviewed independently; the bench is guarded by its mutant runner.
