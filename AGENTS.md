@@ -577,6 +577,8 @@ Routing for hardware mode (`c64_exp_port_mode_i(C_SIM_CRT) = '0'`) lives in
   remaining limit for *fully* busmastering modules that need to drive those
   control lines.
 
+**Quiet port in reset (issue #233).** In hardware-slot mode the port is quiet in every C64 cycle in which the core's sampled reset is active: the address lines show `$0000` (what the CPU half of a reset cycle shows anyway), /ROML, /ROMH, /IO1, /IO2 and R/W are high and the data bus is released; PHI2, the dot clock, BA, /RESET, the sensing of the cartridge's lines and the /DMA handling are unchanged (during a DMA in reset only /ROML and /ROMH stay high). `cart_quiet_proc` samples `reset_core_n` in the tick in which PHI2 falls, the tick in which `fpga64_sid_iec` samples it, in every Expansion Port mode; `cart_quiet` gates the inputs of the pin-facing registers in `cart_output_pipeline_proc`, so the pins switch at the edge into tick 1, where they change from one cycle to the next anyway, and `cart_quiet_q` releases the data bus in `handle_hardware_expansion_proc`. Without the rule the VIC-II's fetches switch the port twice per cycle in reset, and the Kung Fu Flash 2, which holds the C64 in reset until it has measured 100 clean PHI2 periods, never finishes that check on an R5/R6. The address is not held at its last value: a 1541 Ultimate with Kernal replacement probes every PHI2-high read of `$E000`-`$FFFF`. Record: `doc/dev-kff2/STATUS.md`; bench: `CORE/vhdl/test/tb_cartquiet/run.sh`; mutants: `doc/dev-kff2/tools/mutants_cartquiet.py`.
+
 **DMA bus-mastering (V6 — "Full DMA support for hardware cartridges").** Despite
 the read-only control lines above, the core **does** support cartridges that
 take over the bus via the `/DMA` line (REU Grande, 1541 Ultimate II+, IDE64,
@@ -630,7 +632,9 @@ boards including R3 — it is not an R5/R6-only feature. When a cartridge pulls
    bus logic and C64 RAM around the same spliced processes with a behavioral 8726
    under badline and sprite stalls (about four minutes, GHDL);
    `CORE/vhdl/test/tb_recirq/run.sh` runs the interrupt step of the CMD REU
-   test on the real CPU in front of the same port logic. Run them after
+   test on the real CPU in front of the same port logic;
+   `CORE/vhdl/test/tb_cartquiet/run.sh` checks the quiet port in reset (see
+   above) against the port of the base commit, tick by tick. Run them after
    touching either file.
 
 The same `core_dma` interface is shared with SIMREU and the `.crt` cacher (see
