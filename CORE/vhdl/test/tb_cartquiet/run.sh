@@ -1,0 +1,94 @@
+#!/usr/bin/env bash
+# Runner for the bench of the quiet Expansion Port in reset (issue #233).
+#
+#   CORE/vhdl/test/tb_cartquiet/run.sh
+#
+# gen_tb.py builds the bench from the real RTL: the whole fpga64_sid_iec.vhd (CPU, SID, CIAs and the RGB
+# LUT replaced by stubs; the CPU stub restarts its program from the T65's reset state whenever the core's
+# sampled reset is active), the real video_vicii_656x, fpga64_buslogic, spram and C64 RAM, the port and
+# reset processes of CORE/vhdl/main.vhd spliced verbatim, and next to them the same processes of the
+# reference text (default: the base commit af35472, before the rule existed) on the same core and the
+# same port lines. A model cartridge answers on the lines; a model of the Kung Fu Flash 2's start holds
+# /RESET until it has seen 100 quiet PHI2 periods.
+#
+#   q2     reset_core_n falling and rising at each of the 32 ticks of a cycle, from the soft reset and from
+#          a cartridge on /RESET, lengths of 1 to 250 ticks, pulses the core never samples, pulses
+#          released and asserted again within a cycle, prevent_reset, /DMA low across reset edges
+#   q3     random: 1400 resets of random source, position and length, random memory maps, random /DMA
+#          (the longest run, about 15 minutes on an idle machine)
+#   q4     the scenario of issue #233: the Kung Fu Flash 2 model (R6, Ultimax)
+#   q5     the other reset sources on R6: start-up reset, soft reset of 64 ticks, the 1024-tick mode reset
+#          (PAL/NTSC), hard reset, prevent_reset
+#   q5r3   the same on R3 (cartridge /RESET not sensed) with the EF3 reset counter
+#   q5r4   the same on R4
+#   q7     the corner part of q2 alone (prevent_reset, /DMA across reset edges and inside a reset,
+#          the Expansion Port mode switched inside a reset): quick, for the mutant runner
+#   q6     report: a cartridge holds the C64 in reset (Ultimax, then /GAME and /EXROM high); prints for
+#          the code under test and the reference how many port lines change at and next to the PHI2 edges
+#
+# Checks in every tick of every run (see the checker process): outside the quiet window every port output
+# and every signal of the spliced processes equals the reference; inside it PHI2, dot clock, BA, /RESET,
+# the enables and all internal signals but the silenced ones equal the reference and the port is quiet.
+# The window must be the core's sampled reset, one tick late, from tick 1 to tick 1.
+#
+# Environment: GHDL (default /usr/local/bin/ghdl); JOBS (parallel simulations, default 4); MAIN (the
+# main.vhd under test, default the working tree's); REF (a commit for the reference text, default
+# af35472) or REF_FILE (a file); RUNS (subset, e.g. "q4 q5"); KEEP=1 keeps the build directory.
+# Prints "RESULT: PASS" or "RESULT: FAIL ..."; exit status 0 only on PASS.
+set -u
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
+REPO="$(cd "$HERE/../../../.." && pwd -P)"
+GHDL="${GHDL:-/usr/local/bin/ghdl}"
+JOBS="${JOBS:-4}"
+MAIN="${MAIN:-$REPO/CORE/vhdl/main.vhd}"
+REF="${REF:-af35472}"
+RUNS="${RUNS:-q3 q2 q4 q5 q5r3 q5r4 q6 q7}"
+FLAGS=(--std=08 -frelaxed -fsynopsys)
+RUNOPTS=(--max-stack-alloc=0 --ieee-asserts=disable)
+BUILD="$(mktemp -d "${TMPDIR:-/tmp}/tb_cartquiet.XXXXXX")"
+if [ "${KEEP:-0}" = 1 ]; then echo "build directory: $BUILD"; else trap 'rm -rf "$BUILD"' EXIT; fi
+fail() { echo "RESULT: FAIL $*"; exit 1; }
+RTL="$REPO/CORE/C64_MiSTerMEGA65/rtl"
+if [ -n "${REF_FILE:-}" ]; then
+  cp "$REF_FILE" "$BUILD/main_ref.vhd" || fail "reference file"
+else
+  git -C "$REPO" show "$REF:CORE/vhdl/main.vhd" > "$BUILD/main_ref.vhd" || fail "reference text $REF"
+fi
+python3 -I "$HERE/gen_tb.py" "$MAIN" "$BUILD/main_ref.vhd" "$RTL/fpga64_sid_iec.vhd" "$BUILD" || fail "bench generation"
+cd "$BUILD" || exit 2
+for f in "$RTL/spram.vhd" "$RTL/dprom.vhd" "$REPO/M2M/vhdl/tdp_ram.vhd" "$REPO/M2M/vhdl/2port2clk_ram.vhd" \
+         "$RTL/fpga64_buslogic.vhd" "$RTL/video_vicII_656x.vhd" tb_cartquiet_pkg.vhd fpga64_sid_iec_tb.vhd \
+         port_ref.vhd tb_cartquiet.vhd; do
+  "$GHDL" -a "${FLAGS[@]}" "$f" > analysis.log 2>&1 || { cat analysis.log; fail "ghdl analysis $(basename "$f")"; }
+done
+"$GHDL" -e "${FLAGS[@]}" tb_cartquiet > elab.log 2>&1 || { cat elab.log; fail "elaboration"; }
+run() { # tag
+  local tag="$1" g=()
+  case "$tag" in
+    q2|q3|q4|q5|q6|q7) g=("-gSCEN=$tag") ;;
+    q5r3) g=("-gSCEN=q5" "-gG_BOARD=MEGA65_R3") ;;
+    q5r4) g=("-gSCEN=q5" "-gG_BOARD=MEGA65_R4") ;;
+    *) echo "unknown run $tag"; return ;;
+  esac
+  local t0; t0=$(date +%s)
+  ./tb_cartquiet "${RUNOPTS[@]}" "${g[@]}" > "$tag.log" 2>&1
+  echo "  simulated $tag ($(( $(date +%s) - t0 )) s)"
+}
+echo "simulating (JOBS=$JOBS) ..."
+for r in $RUNS; do
+  while [ "$(jobs -rp | wc -l)" -ge "$JOBS" ]; do sleep 1; done
+  run "$r" &
+done
+wait
+verdict=PASS; failed=""
+for r in $RUNS; do
+  echo "===== $r"
+  sed -E 's/^[^:]*:[0-9]+:[0-9]+:@[0-9a-z.]+:\(report (note|error|failure)\): //' "$r.log" | grep -v "^TABLE" | grep -v "^EDGES" | head -60
+  grep "^EDGES" "$r.log" | sed 's/^EDGES //'
+  if ! grep -q "ALL CHECKS PASSED" "$r.log"; then verdict=FAIL; failed="$failed $r"; fi
+done
+if grep -q "^.*TABLE" q4.log 2>/dev/null; then
+  echo "===== q4 tick tables"
+  sed -E 's/^[^:]*:[0-9]+:[0-9]+:@[0-9a-z.]+:\(report (note|error|failure)\): //' q4.log | grep "^TABLE" | sed 's/^TABLE //'
+fi
+if [ "$verdict" = PASS ]; then echo "RESULT: PASS"; else echo "RESULT: FAIL$failed"; exit 1; fi

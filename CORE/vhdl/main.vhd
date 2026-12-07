@@ -860,15 +860,17 @@ architecture synthesis of main is
 
   -- Cart-port output registration: see comment block at cart_output_pipeline_proc below
   signal   cart_out_a        : unsigned(15 downto 0); -- combinational, includes Ultimax override
-  signal   cart_out_a_q      : unsigned(15 downto 0);
-  signal   cart_out_roml_n_q : std_logic;
-  signal   cart_out_romh_n_q : std_logic;
-  signal   cart_out_io1_n_q  : std_logic;
-  signal   cart_out_io2_n_q  : std_logic;
-  signal   cart_out_rw_q     : std_logic;
+  signal   cart_out_a_q      : unsigned(15 downto 0) := (others => '0'); -- initial values: quiet port
+  signal   cart_out_roml_n_q : std_logic := '1';
+  signal   cart_out_romh_n_q : std_logic := '1';
+  signal   cart_out_io1_n_q  : std_logic := '1';
+  signal   cart_out_io2_n_q  : std_logic := '1';
+  signal   cart_out_rw_q     : std_logic := '1';
   signal   cart_out_d_q      : unsigned( 7 downto 0); -- held copy of the C64's outgoing write byte
   signal   cart_out_sel      : std_logic;             -- combinational: any cart-window access decoded RIGHT NOW
   signal   cart_out_sel_q    : std_logic;             -- registered:    any cart-window access still showing at the pin
+  signal   cart_quiet        : std_logic := '1';      -- the core's sampled reset: quiet port (cart_quiet_proc)
+  signal   cart_quiet_q      : std_logic := '1';      -- cart_quiet one tick later, in phase with the pins
 
   -- Cart-port input registration: see comment block at cart_input_pipeline_proc below
   signal   cart_in_dma_n_q   : std_logic;
@@ -1428,19 +1430,66 @@ begin
   -- cart_dotclk_shape_proc below (issue #259).
   --
   -- PHI2 is NOT registered as it is already generated cart-port-faithful in fpga64_sid_iec.vhd
+  --
+  -- While the C64 is in reset (cart_quiet, see cart_quiet_proc) the registers keep the port quiet:
+  -- the address is $0000, /ROML, /ROMH, /IO1, /IO2 and R/W are high. The gate acts on the inputs of
+  -- the registers, so the pins remain plain register outputs. The data bus is released by
+  -- handle_hardware_expansion_proc (cart_quiet_q), which makes cart_out_sel_q irrelevant meanwhile.
   cart_output_pipeline_proc : process (clk_main_i)
   begin
     if rising_edge(clk_main_i) then
-      cart_out_a_q      <= cart_out_a;            -- includes Ultimax override
-      cart_out_roml_n_q <= cart_out_roml_n;
-      cart_out_romh_n_q <= cart_out_romh_n;
-      cart_out_io1_n_q  <= cart_out_io1_n;
-      cart_out_io2_n_q  <= cart_out_io2_n;
-      cart_out_rw_q     <= not c64_ram_we;
+      if cart_quiet = '1' then
+        cart_out_a_q      <= (others => '0');
+        cart_out_roml_n_q <= '1';
+        cart_out_romh_n_q <= '1';
+        cart_out_io1_n_q  <= '1';
+        cart_out_io2_n_q  <= '1';
+        cart_out_rw_q     <= '1';
+      else
+        cart_out_a_q      <= cart_out_a;          -- includes Ultimax override
+        cart_out_roml_n_q <= cart_out_roml_n;
+        cart_out_romh_n_q <= cart_out_romh_n;
+        cart_out_io1_n_q  <= cart_out_io1_n;
+        cart_out_io2_n_q  <= cart_out_io2_n;
+        cart_out_rw_q     <= not c64_ram_we;
+      end if;
       cart_out_d_q      <= c64_ram_data_o;
       cart_out_sel_q    <= cart_out_sel;
     end if;
   end process cart_output_pipeline_proc;
+
+  -- ---------------------------------------------------------------------------------------------
+  -- A quiet Expansion Port while the C64 is in reset (issue #233, doc/dev-kff2/STATUS.md)
+  --
+  -- In hardware-slot mode, in the C64 cycles in which the core's reset is active, the address lines
+  -- show $0000 (what the CPU half of a reset cycle shows anyway), /ROML, /ROMH, /IO1, /IO2 and R/W
+  -- are high and the data bus is released. PHI2, the dot clock, BA, /RESET, the sensing of the
+  -- cartridge's lines and the handling of /DMA are the same as outside of reset; during a DMA only
+  -- /ROML and /ROMH stay high. Without this rule the VIC-II keeps fetching in reset, so the address
+  -- bus, the data bus direction and, in Ultimax mode, /ROMH switch twice per cycle. The Kung Fu
+  -- Flash 2 holds the C64 in reset until it has measured 100 clean PHI2 periods and does not finish
+  -- that check on such a port; on a quiet port it does. The address is not held at its last value:
+  -- after a reset at READY that is a Kernal address, and a 1541 Ultimate with Kernal replacement
+  -- probes every PHI2-high read of $E000-$FFFF, select or not.
+  --
+  -- cart_quiet is the core's sampled reset: fpga64_sid_iec samples reset_n once per cycle, in the
+  -- tick in which PHI2 falls (CYCLE_CPUF), and cart_quiet_proc samples reset_core_n, the same input,
+  -- in the same tick, in every Expansion Port mode. Both change at the edge into tick 0. cart_quiet
+  -- gates the inputs of the pin-facing registers, so the pins go quiet and come back at the edge into
+  -- tick 1, the edge at which they change from the CPU half of one cycle to the VIC half of the next:
+  -- the last cycle before a reset and the first cycle after it appear on the port as complete as any
+  -- other. cart_quiet_q is one tick later, in phase with the pins, and releases the data bus. Both
+  -- start as '1', like the core's reset, and so do the registers: the port is quiet from the start.
+  -- ---------------------------------------------------------------------------------------------
+  cart_quiet_proc : process (clk_main_i)
+  begin
+    if rising_edge(clk_main_i) then
+      if core_phi2 = '0' and cart_phi2_q = '1' then
+        cart_quiet <= not reset_core_n;
+      end if;
+      cart_quiet_q <= cart_quiet;
+    end if;
+  end process cart_quiet_proc;
 
   -- Cartridge input ports are treated as asynchronuous to clk_main_i and must be registered to avoid metastability.
   -- From UG473 Chapter 1 we have this wonderful paragraph:
@@ -1960,6 +2009,9 @@ begin
           core_dma_we    <= '0';
           cart_data_oe_o <= '0'; -- Leave data bus floating
         end if;
+      elsif cart_quiet_q = '1' then
+        -- The C64 is in reset: the data bus is released like the other lines are quiet (cart_quiet_proc)
+        cart_data_oe_o <= '0';
       elsif (c64_ram_we = '0' and cart_out_sel = '1') or (cart_out_rw_q = '1' and cart_out_sel_q = '1') then
         cart_data_oe_o <= '0';                  -- input (FPGA tri-stated, cart may drive)
         cart_in_data <= cart_in_d_q;

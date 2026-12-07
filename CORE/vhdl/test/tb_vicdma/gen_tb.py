@@ -27,7 +27,7 @@ What is generated (into <outdir>):
   tb_vicdma_g<N>.vhd     Top bench for C_CART_DMA_GRACE_RD_CYCLES = N. Contains, spliced verbatim
                          from main.vhd: the fpga64_sid_iec_inst instance with its port map,
                          cpu_data_in_proc, c64_ram_we_o, cart_out_a, cart_out_sel,
-                         cart_output_pipeline_proc, cart_input_pipeline_proc,
+                         cart_output_pipeline_proc, cart_quiet_proc, cart_input_pipeline_proc,
                          cart_dotclk_shape_proc, cart_dma_ba_proc, handle_hardware_expansion_proc
                          and handle_cores_expansion_port_signals_proc. The signal, constant and
                          port declarations these need are extracted from main.vhd itself, so a
@@ -264,6 +264,7 @@ pieces = [
     ("cart_out_a", statement(main, "  cart_out_a <= ", W)),
     ("cart_out_sel", statement(main, "  cart_out_sel <= ", W)),
     ("cart_output_pipeline_proc", between(main, "  cart_output_pipeline_proc : process (clk_main_i)", "  end process cart_output_pipeline_proc;", W)),
+    ("cart_quiet_proc", between(main, "  cart_quiet_proc : process (clk_main_i)", "  end process cart_quiet_proc;", W)),
     ("cart_input_pipeline_proc", between(main, "  cart_input_pipeline_proc : process (clk_main_i)", "  end process cart_input_pipeline_proc;", W)),
     ("cart_dotclk_shape_proc", between(main, "  cart_dotclk_shape_proc : process (clk_main_i)", "  end process cart_dotclk_shape_proc;", W)),
     ("cart_dma_ba_proc", between(main, "  cart_dma_ba_proc : process (clk_main_i)", "  end process cart_dma_ba_proc;", W)),
