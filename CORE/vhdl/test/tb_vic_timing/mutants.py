@@ -6,8 +6,10 @@ usage: mutants.py [--full] [--only ID,ID,...] [--list]
 Each mutant is one small textual change of the repo VIC-II file
 (CORE/C64_MiSTerMEGA65/rtl/video_vicII_656x.vhd): the revert of one
 functional hunk of the upstream NTSC fix (Videodr0me/C64_MiSTer commit
-10063c5), or a single-line change of the VIC's timing. For every mutant the
-runner calls run.sh with VIC=<mutant>. A mutant is killed if run.sh fails.
+10063c5), or a single-line change of the VIC's timing. First the runner checks
+that the unmutated file passes run.sh. Then, for every mutant, it calls
+run.sh with VIC=<mutant>. A mutant is killed if a VICE check of compare.py or
+a checksum fails; any other failure of run.sh makes the mutant INVALID.
 
 To save time run.sh is called in two stages: first with the scenarios of
 STAGE1 (ONLY=...), and only if they pass with all other scenarios. The verdict
@@ -22,6 +24,7 @@ call), NVC and PYTHON as for run.sh.
 """
 import os
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -148,9 +151,22 @@ def main():
         return 0
     jobs = int(os.environ.get("JOBS", "4"))
     src = open(VIC).read()
-    tmp = tempfile.mkdtemp(prefix="tb_vic_mutants.")
-    rows = []
     t0 = time.time()
+    rc, out = run_sh(VIC, None, jobs)
+    if rc != 0 or not re.search(r"^RESULT: PASS", out, re.M):
+        print(out[-2000:])
+        print("RESULT: FAIL the unmutated VIC-II does not pass run.sh")
+        return 1
+    print("unmutated VIC-II: run.sh passes (%d s)" % (time.time() - t0), flush=True)
+    tmp = tempfile.mkdtemp(prefix="tb_vic_mutants.")
+    try:
+        return run_mutants(src, tmp, only, full, jobs, t0)
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+def run_mutants(src, tmp, only, full, jobs, t0):
+    rows = []
     for (mid, target, desc, old, new, equiv) in MUTANTS:
         if only and mid not in only:
             continue
@@ -173,6 +189,10 @@ def main():
                 break
             if rc != 0:
                 vice, gold = failing(out)
+                if not (vice or gold):
+                    verdict, detail = "INVALID", "run.sh failed without a failing check: " + \
+                        (out.strip().splitlines() or ["no output"])[-1]
+                    break
                 verdict = "killed"
                 names = sorted(set(vice) | set(gold))
                 detail = "stage %d: %s%s" % (k + 1, " ".join(names[:6]), " ..." if len(names) > 6 else "")
@@ -207,6 +227,7 @@ def all_scenarios():
         names += ["%s_m%s" % (std, m) for m in ("00", "01", "06", "08", "80", "81", "ff")]
         names += ["%s_ecm" % std, "%s_wrapdma" % std]
         names += ["%s_late%d" % (std, chk + d) for d in (-2, -1, 0, 1, 2)]
+        names += ["%s_latebad" % std]
     return names
 
 

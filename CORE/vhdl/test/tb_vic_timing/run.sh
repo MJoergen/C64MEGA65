@@ -7,9 +7,9 @@
 #                                                        and for OTHER.vhd, print the differences
 #
 # The regression simulates CORE/C64_MiSTerMEGA65/rtl/video_vicII_656x.vhd alone
-# (tb_vic.vhd) in 28 scenarios, PAL and NTSC: seven sprite masks, extended color
-# mode, sprite DMA across the frame wrap, and a late sprite 0 enable swept over
-# the cycles of the sprite DMA checks. compare.py checks every trace against
+# (tb_vic.vhd) in 30 scenarios, PAL and NTSC: seven sprite masks, extended color
+# mode, sprite DMA across the frame wrap, a late sprite 0 enable swept over the
+# cycles of the sprite DMA checks, and a late sprite 0 enable on a badline. compare.py checks every trace against
 # VICE's cycle tables (vicii-chip-model.c); then the SHA-256 of every trace and
 # pixel dump must match golden.sha256.
 #
@@ -49,6 +49,12 @@ case "${1:-}" in
 esac
 [ -f "$VIC" ] || { echo "RESULT: FAIL no VIC-II file '$VIC'"; exit 2; }
 VIC="$(abspath "$VIC")"
+if [ $MODE = update ] && [ "$VIC" != "$(abspath "$REPO_VIC")" ]; then
+   echo "RESULT: FAIL --update-golden needs the repo VIC-II (unset VIC)"; exit 2
+fi
+if ! command -v "$NVC" > /dev/null 2>&1; then
+   echo "RESULT: FAIL nvc not found ('$NVC'); install nvc 1.21 or later or set NVC"; exit 2
+fi
 
 if [ -n "${KEEP:-}" ]; then
    mkdir -p "$KEEP" || exit 2
@@ -93,6 +99,10 @@ for STD in pal ntsc; do
       if [ $D -lt 0 ]; then E=first; elif [ $D -eq 0 ]; then E=second; else E=none; fi
       echo "${STD}_late$C|-gG_NTSC=$N -gG_SMASK=0 -gG_LATE=$C -gG_FIRST=100 -gG_LAST=122|--std $STD --mask 0 --late $C --expect-start $E"
    done
+   # sprite 0 (Y = 107) enabled in the first check cycle of badline 107: its DMA
+   # starts at the second check, so BA is high in the first check cycle and the
+   # CPU half is not stopped in the cycles right after it
+   echo "${STD}_latebad|-gG_NTSC=$N -gG_SMASK=0 -gG_SPRY=107 -gG_W1_LINE=107 -gG_W1_CYC=$CHK -gG_W1_REG=21 -gG_W1_VAL=1 -gG_FIRST=105 -gG_LAST=110|--std $STD --mask 0 --spry 107 --w1 107,$CHK,21,1"
 done
 } > "$JOBFILE.all"
 if [ -n "${ONLY:-}" ]; then

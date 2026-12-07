@@ -19,7 +19,8 @@ register writes of the scenario, and compares every logged cycle:
   * RC and the idle state in every cycle, VC while the VIC is in display state
     (in idle state VC is not used);
   * the raster IRQ line;
-  * the line length (63 PAL, 65 NTSC) of every logged line.
+  * the line length (63 PAL, 65 NTSC) of every logged line, and that every
+    logged cycle exists in VICE's frame and is logged only once.
 
 VICE semantics that the model follows:
 
@@ -106,10 +107,12 @@ def parse_args(argv):
 # issue #260 (the VIC before the fix behaves the same): on a badline on which
 # sprite 0's DMA is active, the VIC keeps the CPU half of cycles 55 to 57 and
 # reads $3FFF there ("I"), while VICE does no access in these half-cycles.
-# The CPU cannot see it: BA has been low since cycle 12 and stays low. BA and
-# the VIC-half access must still match VICE exactly.
-def accepted_pal_quirk(std, cyc, badline, spr0_dma, got, exp):
-    return (std == "pal" and badline and spr0_dma and 55 <= cyc <= 57 and
+# The CPU cannot see it: BA has been low since cycle 12 and stays low. The
+# rule applies only where BA has been low for at least four cycles in the
+# model (the CPU is stopped; VICE would allow a CPU-half access there), and BA
+# and the VIC-half access must still match VICE exactly.
+def accepted_pal_quirk(std, cyc, badline, spr0_dma, low, got, exp):
+    return (std == "pal" and badline and spr0_dma and 55 <= cyc <= 57 and low >= 4 and
             got[0] == exp[0] and got[1] == exp[1] and got[2] == "I" and exp[2] == "-")
 
 
@@ -268,7 +271,7 @@ class Vice:
                 self.write(r, v)
         irq = "0" if (self.latch and self.d01a & 1) else "1"
         return {"BA": ba, "P1": p1, "P2": p2, "RC": str(self.rc), "IDLE": "1" if self.idle else "0",
-                "IRQ": irq, "VC": str(self.vc), "bad": bad, "spr0": spr0}
+                "IRQ": irq, "VC": str(self.vc), "bad": bad, "spr0": spr0, "low": self.lowcount}
 
 
 def main():
@@ -282,6 +285,7 @@ def main():
     # trace records -> VICE positions (frame, line, cycle)
     recs = {}
     order = []
+    dups = []
     frame = 0
     prev_l = None
     for ln in open(trace):
@@ -296,6 +300,8 @@ def main():
             pos = (frame + 1, 0, 1)
         else:
             pos = (frame, bl, bc)
+        if pos in recs:
+            dups.append(pos)
         recs[pos] = d
         order.append(pos)
     if not order:
@@ -307,17 +313,19 @@ def main():
     vice_mism, accepted, state_mism, irq_mism, len_mism = [], [], [], [], []
     rc_cycles, vc_cycles = set(), set()
     lens = {}
+    visited = set()
     prev = None
     f, l, c = 0, 1, 1
     while (f, l, c) <= last:
         e = model.step(f, l, c)
         d = recs.get((f, l, c))
         if d is not None:
+            visited.add((f, l, c))
             lens[(f, l)] = lens.get((f, l), 0) + 1
             got = (d["BA"], d["P1"], d["P2"])
             exp = (e["BA"], e["P1"], e["P2"])
             if got != exp:
-                if accepted_pal_quirk(std, c, e["bad"], e["spr0"], got, exp):
+                if accepted_pal_quirk(std, c, e["bad"], e["spr0"], e["low"], got, exp):
                     accepted.append((l, c))
                 else:
                     vice_mism.append((l, c, "got BA=%s P1=%-2s P2=%s   VICE BA=%s P1=%-2s P2=%s" % (got + exp)))
@@ -385,6 +393,11 @@ def main():
         fails.append("VC reloads in cycles %s" % sorted(bad_vc))
     if start_fail:
         fails.append("sprite 0 DMA start differs")
+    if dups:
+        fails.append("%d cycles logged twice (first L%d C%d)" % (len(dups), dups[0][1], dups[0][2]))
+    outside = [p for p in order if p not in visited]
+    if outside:
+        fails.append("%d cycles outside VICE's frame (first L%d C%d)" % (len(outside), outside[0][1], outside[0][2]))
     summary = ("VICE diffs %d (+%d accepted)  lines %s  RC in %s  VC reload in %s  IRQ at %s" %
                (len(vice_mism), len(accepted), sorted(set(lens.values())), sorted(rc_cycles),
                 sorted(vc_cycles), ", ".join(irq_falls) or "-"))

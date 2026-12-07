@@ -181,7 +181,7 @@ begin
   done    <= (G_WRAP and frame = 1 and cur_line > G_WLAST) or
              (not G_WRAP and frame = 0 and cur_line > G_LAST) or frame > 1;
 
-  -- CPU register writes (phi1 half of the scheduled cycle, ticks 16..31), frame 0 only
+  -- CPU register writes (CPU half of the scheduled cycle: phi = '1', ticks 16..31), frame 0 only
   process(clk)
     constant INIT : wr_arr := (
       (5, 0, 16#18#, 16#14#),          -- VM=$0400, CB=$1000
@@ -313,7 +313,7 @@ begin
         if ba = '0' then bav := '0'; else bav := '1'; end if;
         if ba_dma = '1' then bdv := '1'; else bdv := '0'; end if;
       end if;
-      if tick = 28 then                          -- CYCLE_CPUC: phi1 RAM access
+      if tick = 28 then                          -- CYCLE_CPUC: CPU-half RAM access
         c1 := cls1(vicAddr, aec);
         m1 := "..";
         if c1(1) = 'S' then m1 := h2(vicAddr(5 downto 0)); end if;
