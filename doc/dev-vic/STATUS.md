@@ -11,7 +11,7 @@ This file records WIP-V6-A29: what changed in the VIC-II and why, what stays as 
 | RTL: submodule `CORE/C64_MiSTerMEGA65` at `1d3585b` (Fix 1, section 1) | done |
 | Version string, `VERSIONS.md`, `doc/inofficial.md`, `tests/README.md`, `doc/ntsc.md`, `AGENTS.md` | done |
 | Bench `CORE/vhdl/test/tb_vic_timing/` (section 5) | done, results in section 8 |
-| Independent reviews (section 9) | done, no defect found |
+| Independent reviews (section 9) | done: no defect in the change; the gaps found in the new bench are closed |
 | Fix 2 (section 4, D2) | not in A29; assessed in `FIX2-ASSESSMENT.md` |
 | Vivado build of R3 and R6 | open |
 | Hardware test (`tests/README.md`, section `Version WIP-V6-A29`) | open |
@@ -68,7 +68,7 @@ NTSC only (`mode6567R8 = '1'`):
 - **N3.** The RC / VCBASE update happens in cycle 58 (state `cycleSpriteBa2`), not in cycle 60.
 - **N4.** In the two idle slots of the 6567R8 (`cycleIdle2`, `cycleCalcSprites`) the idle fetch address is `$3FFF` also in extended color mode (the ECM masking of address bits 10 and 9 is skipped there).
 - **N5.** `baSpriteLast`, which feeds `ba_dma` (the grant of the CPU half to an active DMA master on a badline, `fpga64_sid_iec.vhd`), is sampled in `cycleIdle2` as well as in `cycleRefresh1`. On an NTSC badline that follows sprite 7, `ba_dma` is 1 in cycles 10 to 13 instead of 11 to 13; BA is high in cycles 10 and 11, so the granted BA-low cycles stay 12 and 13. The same statement releases the BA of sprite 7 (register `baSprite37`) in `cycleIdle2`; N1 relies on that.
-- **N6.** Signals derived from the sprite counter move with the schedule: the internal border helper `hBlack` starts one cycle earlier (at `sprite = 2`) and ends half a cycle earlier (`cycleRefresh1` now begins in the CPU half of cycle 10). This changes 4 pixels per line, dots 101 to 104 after the rise of the VIC-II hsync, outside the window that the core shows (dots 112 to 516). Sprite pixels in an open side border can move too (section 6).
+- **N6.** Signals derived from the sprite counter move with the schedule: the internal border helper `hBlack` starts one cycle earlier (at `sprite = 2`) and ends half a cycle earlier (`cycleRefresh1` now begins in the CPU half of cycle 10). This changes 4 pixels per line, dots 101 to 104 after the rise of the VIC-II hsync, outside the window that the core shows (dots 112 to 515). Sprite pixels in an open side border can move too (section 6).
 
 PAL and NTSC:
 
@@ -119,9 +119,9 @@ What does not change:
 On the tree of this branch (macOS, nvc 1.21, GHDL 5.1; no Vivado on that machine):
 
 - **File identity:** `rtl/video_vicII_656x.vhd` has the blob of `10063c5` of the upstream author's fork.
-- **`CORE/vhdl/test/tb_vic_timing/run.sh`:** `RESULT: PASS` in about one minute. 28 scenarios in PAL and NTSC: seven sprite masks over the DMA start and end lines and the frame wrap, extended color mode, a sprite DMA across the frame wrap, the late-enable sweeps. NTSC: no difference to VICE's cycle table in BA and in the accesses of both half-cycles. PAL: only the quirk of section 6. Line lengths 63 and 65, RC update in cycle 58, VC reload in cycle 14, raster IRQ in cycle 1 (line 0: cycle 2). 56 golden checksums of traces and pixel dumps.
-- **`mutants.py` of that bench:** 22 mutants, 21 killed, each by a check against VICE and not only by a checksum; one is equivalent (the sensitivity list entry of Fix 1). About 25 minutes.
-- **`run.sh diff` against the VIC-II of WIP-V6-A28:** PAL is identical in every scenario except the `$D015` write in cycle 55 (B1: BA low in cycles 56 to 59; four visible pixels of the first sprite line change, because the third data byte is now fetched). NTSC shows the schedule of section 3; with a closed border the pixel dumps differ only at dots 101 to 104.
+- **`CORE/vhdl/test/tb_vic_timing/run.sh`:** `RESULT: PASS` in about one minute. 30 scenarios in PAL and NTSC: seven sprite masks over the DMA start and end lines and the frame wrap, extended color mode, a sprite DMA across the frame wrap, the late-enable sweeps, a late enable on a badline. NTSC: no difference to VICE's cycle table in BA and in the accesses of both half-cycles. PAL: only the quirk of section 6. Line lengths 63 and 65, RC update in cycle 58, VC reload in cycle 14, raster IRQ in cycle 1 (line 0: cycle 2). Every logged line is complete and occurs once. 60 golden checksums of traces and pixel dumps.
+- **`mutants.py` of that bench:** 22 mutants, 21 killed, each by a check against VICE and not only by a checksum; one is equivalent (the sensitivity list entry of Fix 1). About 25 minutes. The full run was made with 28 scenarios, before the checks were tightened (section 9, review 3); seven of the mutants were run again afterwards and are killed.
+- **`run.sh diff` against the VIC-II of WIP-V6-A28:** PAL is identical in every scenario except the `$D015` write in cycle 55 (B1: BA low in cycles 56 to 59; four visible pixels of the first sprite line change, because the third data byte is now fetched). NTSC shows the schedule of section 3; with a closed border the pixel dumps differ only at dots 101 to 104, except in the late-enable scenarios with a write in cycle 56 (B1) and in cycle 57 (the write now comes after both checks, so sprite 0 does not start, as in VICE): there the first line of sprite 0 changes (4 and 8 visible pixels).
 - **`CORE/vhdl/test/tb_ntsc/run.sh all`:** `RESULT: PASS`, output identical to WIP-V6-A28 (PAL 382 x 270, NTSC 404 x 250, same offsets).
 - **`CORE/vhdl/test/tb_turbo/run.sh all`:** `RESULT: PASS`. Its check I1 still holds: the per-clock trace of the whole `fpga64_sid_iec` with turbo off equals the trace of the baseline sources, which contain the old VIC-II.
 - **Synthesis view:** `ghdl -a` with all warnings and `ghdl --synth` of the entity give the same four warnings before and after the fix and no latch; nvc analyzes and elaborates without warnings.
@@ -129,7 +129,7 @@ On the tree of this branch (macOS, nvc 1.21, GHDL 5.1; no Vivado on that machine
 
 ## 9. Independent reviews
 
-Two review agents, each on its own clone, with the specification and the commit only, with their own benches and mutants. Neither found a defect in the change.
+Three review agents, each on its own clone, with their own benches and mutants. Two reviewed the change, with the specification and the commit only; the third reviewed the bench and the documents against the sources. None found a defect in the change.
 
 **Review 1: PAL equivalence and the late enable (B1).**
 
@@ -149,4 +149,8 @@ Two review agents, each on its own clone, with the specification and the commit 
 - Mutants: 8, one in every changed hunk, all caught.
 - Finding, recorded in sections 3 and 6: sprite pixels in an open NTSC side border.
 
-The bench folder and the documents were not reviewed independently; the bench is guarded by its mutant runner.
+**Review 3: the bench and the documents.**
+
+- Found correct: the expectations of the bench come from VICE's table file, its clocking equals `fpga64_sid_iec.vhd`, and a lost exit code, a missing log or a crashed simulation leads to a failure. Six own mutants are killed.
+- Findings in the bench, all closed: the rule that accepts the PAL quirk of section 6 was too wide (it now requires that the CPU is stopped); cycles outside VICE's frame and lines logged twice went unnoticed (now a failure); the mutant runner did not run the unmutated file first (it does now, and a mutant without a failing check counts as invalid); `--update-golden` accepted another VIC-II file (now refused). A late enable on a badline was added as a scenario in PAL and NTSC.
+- Findings in the documents, all corrected: the pixel differences of the NTSC late-enable scenarios (section 8), the test item about the open side border and the wording about Super Mario Bros. 64 in `tests/README.md`, the last dot of the visible window.
