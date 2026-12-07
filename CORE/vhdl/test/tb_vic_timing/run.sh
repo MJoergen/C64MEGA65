@@ -162,7 +162,7 @@ if [ $MODE = diff ]; then
             "$BUILD/repo/$name.pix" "$BUILD/other/$name.pix" "$std"; then
          ndiff=$((ndiff + 1))
       fi
-      if [ $vb = FAIL ]; then sed -n '/^   [A-Z]/p; /^   L=/p' "$BUILD/other/$name.log" | sed 's/^/   B: /' | head -12; fi
+      if [ $vb = FAIL ]; then sed -n '/^   [A-Z]/p' "$BUILD/other/$name.log" | sed 's/^/   B: /' | head -12; fi
    done < "$JOBFILE"
    echo "total runtime: $(( $(date +%s) - T0 )) s"
    if [ $ndiff -eq 0 ]; then

@@ -14,6 +14,7 @@ import sys
 
 COLS = ["BA", "BD", "P1", "P2", "RC", "IDLE", "IRQ", "X8", "VC", "M1", "M2"]
 WINDOW = {"pal": (107, 489), "ntsc": (112, 516)}
+PERIOD = {"pal": 63 * 8, "ntsc": 65 * 8}   # pixels from one hsync rise to the next
 
 
 def visible_line(std, line):
@@ -96,12 +97,17 @@ def pix_diff(pa, pb, std):
         owner = []
         for n, s in sa_l:
             owner += [n] * len(s)
-        rise = None
+        # hsync rises; a block may start inside a pulse, so index 0 is never a rise.
+        # Pixels before the first rise are placed one line period before it.
+        rises = [i for i in range(1, len(sa)) if sa[i] == "h" and sa[i - 1] != "h"]
+        rise = rises[0] - PERIOD[std] if rises else None
+        k = 0
         for i in range(len(sa)):
-            if sa[i] == "h" and (i == 0 or sa[i - 1] != "h"):
-                rise = i
+            while k < len(rises) and rises[k] <= i:
+                rise = rises[k]
+                k += 1
             if sa[i] != sb[i]:
-                if rise is None:
+                if rise is None or i < rise:
                     nopos += 1
                     continue
                 dot = i - rise

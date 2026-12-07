@@ -15,7 +15,7 @@ The regression prints one line per scenario and ends with `RESULT: PASS` (exit s
 
 Requirements: nvc 1.21 or later (VHDL-2008; GHDL 5.1 crashes on the external names that the bench uses to look at `RowCounter`, `ColCounter`, `idle` and `rasterX`), python3, bash 3.2 or later. Environment: `NVC` (default: `nvc` in `PATH`, else `/usr/local/bin/nvc`), `PYTHON` (`python3`), `JOBS` (simulations in parallel, default 4), `VIC` (test another VIC-II file instead of the repo file), `ONLY` (space-separated scenario names), `KEEP` (a directory that keeps the traces, pixel dumps and logs; otherwise a temporary directory is used and removed).
 
-Runtime on an 8-core Mac: the regression about 95 s with `JOBS=4` (175 s with `JOBS=2`); a scenario with a frame wrap simulates a whole frame and takes about 12 s, a late-enable scenario 5 s. `diff` takes twice as long. `mutants.py` about 15 minutes with `JOBS=2`.
+Runtime with `JOBS=2`: the regression 54 s on an idle Mac (175 s while other simulations ran), `diff` about twice as long, `mutants.py` 23 minutes (on the busy machine). A scenario with a frame wrap simulates a whole frame (about 12 s), a late-enable scenario a third of one (about 5 s); with more `JOBS` the regression gets faster in proportion.
 
 ## Trace columns
 
@@ -76,6 +76,8 @@ Known differences to VICE that these scenarios do not reach: the sprite Y-expans
 ## Mutants
 
 `mutants.py` applies one textual change at a time to the repo VIC-II file and runs `run.sh` with `VIC` pointing to the mutant: the reverts of the functional hunks of the upstream NTSC fix (Videodr0me/C64_MiSTer commit `10063c5`) and single-line changes of cycle constants, BA conditions, the RC update, the raster line end and the idle fetch address, in PAL and NTSC. Every mutant must make `run.sh` fail; a mutant that cannot change the simulation is marked equivalent, with the reason. The runner calls `run.sh` first with six scenarios and only if they pass with the others (same verdict as a full run, `--full` runs all at once), prints a table and ends with `RESULT: PASS` only if every other mutant is killed. `--list` lists the mutants, `--only F1,T3` runs some of them.
+
+With the VIC-II of WIP-V6-A29 all 22 mutants are killed except F3, which only removes `mode6567R8` from a sensitivity list (equivalent). Every killed mutant fails a VICE check, not only the checksums. Two of them show why the single-sprite masks are needed: a late BA of sprite 1 (T5) is only caught with `$06`, a late BA of sprite 3 (T6) only with `$08`; with all sprites on, the BA of the neighboring sprites covers the change.
 
 ## Files
 
