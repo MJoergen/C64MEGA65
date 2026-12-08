@@ -5,6 +5,22 @@ Before releasing a new version we strive to run all regression tests described
 here. Since running through all the [demos](demos.md) takes some serious
 effort, it might be that we are not always doing it.
 
+Version WIP-V6-A24X4 - TBD
+--------------------------
+
+@TODO: Fix for the Idun cartridge of issue #259, on top of WIP-V6-A24X3. Up to WIP-V6-A24X3 the address and the select lines (/ROML, /ROMH, /IO1, /IO2) of a CPU access left the FPGA at the same clock edge, so a few nanoseconds of routing, different in every build, decided which of them a cartridge saw first; the Idun then answered ROM reads with two of its handlers at once (BASIC with 30719 bytes free instead of the cartridge, freezes). Now a select is asserted one clock tick (about 32 ns) after the address, as the PLA of a real C64 does it, and released as before; nothing else on the port changes. The price is one tick of margin for cartridges that time their bus access from the falling PHI2 edge (Kung Fu Flash 1 and 2), so they are tested right after the Idun. Record: `doc/dev-idun/README.md`. Everything listed under WIP-V6-A24X3 applies unchanged; in addition:
+
+* @TODO Idun on R6 (and on R3/R3A if available), PAL and NTSC: 20 resets with the cartridge's button and 5 starts of the core: the cartridge starts every time (WIP-V6-A24X2: one start in ten, WIP-V6-A24X3: none). The reload of its ROM by NMI works. A longer session with file transfers runs without a freeze.
+* @TODO Kung Fu Flash 2 on R6, NTSC first, then PAL, with its PHI2 offset at 0 (its diagnostic screen shows any other value in yellow): the launcher (browse, start a PRG, mount a D64 and load from it), an EasyFlash CRT, a normal 8K or 16K CRT, an Ultimax CRT, a Magic Desk or Ocean CRT, a freezer CRT (Action Replay, Final Cartridge III or Super Snapshot) including a freeze, its REU emulation; once more on a warm machine. A regression would show as sporadic wrong bytes (garbage in the launcher, corrupted loads, crashes), not as a cartridge that does not start. To measure the margin, store negative PHI2 offsets step by step in its diagnostic tool and note the first one that fails, on WIP-V6-A24X3 and on this version (about 9 counts apart are expected; if both fail at the same offset, the release of the read data is what limits it, which this version does not change).
+* @TODO Kung Fu Flash 1 on R3/R3A and on R6: the same list, NTSC first.
+* @TODO Genuine 1764/1750: the round-5 disk (`doc/fix-issue-259/tests/round5/reu-tests5.d64`), `17-START` of the C128 core's test disk and the CMD `REUTEST` report what they reported on WIP-V6-A24X3. The REU's registers are now selected through an /IO2 that is one tick shorter and falls at a rising edge of the port's dot clock (before: one tick ahead of it).
+* @TODO EasyFlash 1 and EasyFlash 3 on R3/R3A and R6: start EasyFlash images with bank switching (Eye of the Beholder, Sam's Journey with saving to the flash), flash an image with EasyProg, the EasyFlash 3's menu, slots and buttons.
+* @TODO Plain ROM cartridges, 8K, 16K and Ultimax (for example Jupiter Lander, Radar Rat Race, Pinball Spectacular): they start, and Ultimax games show their graphics without stray pixels (the VIC-II fetches them from the cartridge with a /ROMH that falls one tick later).
+* @TODO TeensyROM+ and SideKick64: menu, a CRT, a PRG by DMA, the REU emulation, and one Ultimax game each in PAL and NTSC.
+* @TODO 1541 Ultimate II+: cartridge images, its REU, its freezer, a PRG loaded by DMA.
+* @TODO Cartridges with discrete logic: Action Replay or Retro Replay, Final Cartridge III, Super Snapshot (freeze, fastloader, monitor), Epyx FastLoad (stays active through several loads), a Magic Desk or Ocean game, Simons' BASIC, a GeoRAM or NeoRAM under GEOS.
+* @TODO Cartridges with I/O chips or logic that is not public: IDE64, SwiftLink or Link232-WiFi, a MIDI interface, a SID expansion at `$DE00` or `$DF00`, the CP/M cartridge, GMod2 games with saving, Turbo Chameleon, BackBit.
+
 Version WIP-V6-A24X3 - TBD
 --------------------------
 
