@@ -235,6 +235,7 @@ The complete list with the regression items is the section `Version WIP-V6-A24X4
 
 - `tools/pasm_dis.py`: disassembler for Propeller 1 firmware images, used for the facts in "How the Idun reads the bus".
 - `tools/mutants_cartsel.py`: the mutants of the rule (see "Verification").
+- `tools/kff_margins.py`: the arithmetic behind the Kung Fu Flash figures of "Cartridge by cartridge" (the constants of the firmware, the delays of the board, the real machines).
 - `tools/pad_skew.tcl`: reports the clock-to-pad times of the port pins of a routed Vivado checkpoint. Written without access to Vivado and never run.
 - `tester_peek_test/`: the BASIC program for a failing build (`idunpeek.bas`, `idunpeek.prg`, `idunpeek.d64`).
 
