@@ -866,6 +866,10 @@ architecture synthesis of main is
   signal   cart_out_io1_n_q  : std_logic := '1';
   signal   cart_out_io2_n_q  : std_logic := '1';
   signal   cart_out_rw_q     : std_logic := '1';
+  signal   cart_pin_roml_n_q : std_logic := '1';      -- the four selects as they go to the pins: asserted one tick
+  signal   cart_pin_romh_n_q : std_logic := '1';      -- after their registered decode cart_out_*_n_q, released with
+  signal   cart_pin_io1_n_q  : std_logic := '1';      -- it (see comment block at cart_output_pipeline_proc)
+  signal   cart_pin_io2_n_q  : std_logic := '1';
   signal   cart_out_d_q      : unsigned( 7 downto 0); -- held copy of the C64's outgoing write byte
   signal   cart_out_sel      : std_logic;             -- combinational: any cart-window access decoded RIGHT NOW
   signal   cart_out_sel_q    : std_logic;             -- registered:    any cart-window access still showing at the pin
@@ -1404,8 +1408,9 @@ begin
                 else c64_ram_addr_o;
 
   -- Live (combinational) and registered (one-cycle-held) "is the current access targeting
-  -- the cart"? The live view leads the cart pins by one clk_main_i tick; the registered
-  -- view is in phase with what the cartridge physically sees on /ROML, /ROMH, /IO1, /IO2.
+  -- the cart"? The live view leads the address and R/W pins by one clk_main_i tick; the
+  -- registered view is in phase with them and with the release of /ROML, /ROMH, /IO1, /IO2
+  -- (these four are asserted one tick later, see cart_output_pipeline_proc).
   -- The data-direction envelope below uses both: live opens the window for early release /
   -- early write-data setup, registered holds the window closed through the pin tail.
   cart_out_sel <= '1' when cart_out_roml_n   = '0' or cart_out_romh_n   = '0' or
@@ -1418,8 +1423,39 @@ begin
   -- ROML, ROMH, IO1, IO2, and R/W and would corrupt edge-triggered cart sampling.
   --
   -- We register the six pin-facing signals here through a single flip-flop stage, which
-  -- filters out the transient values and presents only stable, post-settling values at the
-  -- cart pin (cart_out_a_q, cart_out_roml_n_q, cart_out_romh_n_q, cart_out_io1_n_q, cart_out_io2_n_q, cart_out_rw_q).
+  -- filters out the transient values and keeps only stable, post-settling values
+  -- (cart_out_a_q, cart_out_roml_n_q, cart_out_romh_n_q, cart_out_io1_n_q, cart_out_io2_n_q, cart_out_rw_q).
+  --
+  -- Address before select (issue #259, doc/dev-idun/README.md): the address and R/W go to the pins
+  -- from this stage, but /ROML, /ROMH, /IO1 and /IO2 go there from a second register each
+  -- (cart_pin_roml_n_q, cart_pin_romh_n_q, cart_pin_io1_n_q, cart_pin_io2_n_q), which samples the
+  -- decode ORed with its registered copy: it falls one tick after the registered copy and rises
+  -- with it. So the select of a CPU access is asserted one clk_main_i tick after the address and
+  -- R/W of that access reach the pins (the edge at which PHI2 rises), and it is released at the
+  -- edge at which they change again. A decode that is low for a single tick does not reach the
+  -- pin. On a real C64 the PLA and the I/O decoder derive the selects from the address, which is
+  -- therefore valid 25 to 40 ns before /ROML and /ROMH and longer before /IO1 and /IO2. If address
+  -- and selects leave the FPGA at the same clock edge instead, a few nanoseconds of routing and
+  -- driver delay, different for every line and every build, decide which of them a cartridge sees
+  -- first, and a cartridge that reacts to a select at once may still see the address of the bus
+  -- phase before: the Idun cartridge then answered a ROM read with two of its handlers at the same
+  -- time. One tick (31.7 ns in PAL, 30.6 ns in NTSC) is several times what these differences are
+  -- expected to be (a few nanoseconds; they were not measured on a build). PHI2, the address, R/W,
+  -- the write data, the data bus direction, the sample points of the read data and the release of
+  -- the selects are not affected by this rule.
+  --
+  -- The price is one tick of every time that starts at a select. In particular a cartridge that
+  -- times its bus access from the falling edge of PHI2 (Kung Fu Flash) finds the select of a CPU
+  -- access 19 instead of 18 ticks after that edge, which is still earlier than measured on real C64s but
+  -- leaves such a cartridge less margin than before: do not delay the selects any further.
+  --
+  -- /ROMH of a VIC-II fetch in Ultimax mode is delayed in the same way, but there the rule is not
+  -- exact: the address of the fetch reaches the pins one tick after the bus has switched to the
+  -- VIC-II, and in the tick before the pins show the VIC-II's address of the cycle before. If that
+  -- address selects ROMH as well (the usual case), /ROMH falls at the edge at which the address of
+  -- the fetch appears (without the second register: one tick ahead of it), otherwise one tick
+  -- after it. A VIC-II fetch from ROMH that is followed by a CPU access of ROMH keeps /ROMH low
+  -- across the change of the address.
   --
   -- We also register cart_out_d_q, a one-cycle-delayed copy of the C64's outgoing write byte,
   -- to hold valid write data during the registered tail of a cart write.
@@ -1445,6 +1481,10 @@ begin
         cart_out_io1_n_q  <= '1';
         cart_out_io2_n_q  <= '1';
         cart_out_rw_q     <= '1';
+        cart_pin_roml_n_q <= '1';
+        cart_pin_romh_n_q <= '1';
+        cart_pin_io1_n_q  <= '1';
+        cart_pin_io2_n_q  <= '1';
       else
         cart_out_a_q      <= cart_out_a;          -- includes Ultimax override
         cart_out_roml_n_q <= cart_out_roml_n;
@@ -1452,6 +1492,10 @@ begin
         cart_out_io1_n_q  <= cart_out_io1_n;
         cart_out_io2_n_q  <= cart_out_io2_n;
         cart_out_rw_q     <= not c64_ram_we;
+        cart_pin_roml_n_q <= cart_out_roml_n or cart_out_roml_n_q;  -- falls one tick after cart_out_roml_n_q, rises with it
+        cart_pin_romh_n_q <= cart_out_romh_n or cart_out_romh_n_q;
+        cart_pin_io1_n_q  <= cart_out_io1_n  or cart_out_io1_n_q;
+        cart_pin_io2_n_q  <= cart_out_io2_n  or cart_out_io2_n_q;
       end if;
       cart_out_d_q      <= c64_ram_data_o;
       cart_out_sel_q    <= cart_out_sel;
@@ -1900,14 +1944,16 @@ begin
       cart_ba_o       <= core_ba;
 
       -- ...but use registered versions of address, ROML, ROMH, IO1, IO2 and RW to avoid glitches.
+      -- ROML, ROMH, IO1 and IO2 come from registers of their own (cart_pin_*_n_q), so that the select
+      -- of a CPU access is asserted one tick after its address.
       --
       -- See comment block before cart_output_pipeline_proc to understand the separation
       -- of unregistered and registered signals here.
       cart_a_o        <= cart_out_a_q;      -- Ultimax override is baked in via cart_out_a
-      cart_roml_o     <= cart_out_roml_n_q;
-      cart_romh_o     <= cart_out_romh_n_q;
-      cart_io1_o      <= cart_out_io1_n_q;
-      cart_io2_o      <= cart_out_io2_n_q;
+      cart_roml_o     <= cart_pin_roml_n_q;
+      cart_romh_o     <= cart_pin_romh_n_q;
+      cart_io1_o      <= cart_pin_io1_n_q;
+      cart_io2_o      <= cart_pin_io2_n_q;
       cart_rw_o       <= cart_out_rw_q;
 
       -- Connect physical input lines (use registered signals to avoid metastability)
@@ -1925,13 +1971,14 @@ begin
       --
       -- Envelope on the level-shifter direction (cart_data_oe_o) AND on the outgoing
       -- write data (cart_d_o): the live decode opens the cart-read / cart-write window
-      -- one clk_main_i tick before the cart pins (/ROML, /ROMH, /IO1, /IO2, R/W, A0..A15)
-      -- update, and the registered decode keeps it open for one tick after the pins
-      -- update again. That gives the cart "release early" / "drive early" at the leading
-      -- edge of an access (a small bus-settle margin before /ROML asserts) and "hold
-      -- late" at the trailing edge (no FPGA-vs-cart contention while /ROML still shows
-      -- asserted at the connector). Also kills combinational-glitch propagation onto
-      -- F_DATA_DIR for the same reason the strobe pipeline kills it onto the strobes.
+      -- one clk_main_i tick before the cart pins R/W and A0..A15 update and two ticks
+      -- before /ROML, /ROMH, /IO1 or /IO2 is asserted, and the registered decode keeps
+      -- it open until the pins update again (the edge into tick 1, at which the selects
+      -- rise). That gives the cart "release early" / "drive early" at the leading edge
+      -- of an access (a bus-settle margin before /ROML asserts) and "hold late" at the
+      -- trailing edge (the FPGA drives the data bus again only at the edge at which
+      -- /ROML rises). Also kills combinational-glitch propagation onto F_DATA_DIR for
+      -- the same reason the strobe pipeline kills it onto the strobes.
 
       if cart_in_dma_n_q = '0' then
         -- When changing to DMA mode, we first set the FPGA pins to input (tristate)

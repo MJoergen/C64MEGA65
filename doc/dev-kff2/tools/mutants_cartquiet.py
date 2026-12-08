@@ -4,12 +4,24 @@
 usage: mutants_cartquiet.py [name ...]
 
 Each mutant is CORE/vhdl/main.vhd with one small change in cart_quiet_proc, in the gated registers of
-cart_output_pipeline_proc or in the data-bus release of handle_hardware_expansion_proc (text
+cart_output_pipeline_proc (including the pin registers of the select rule of issue #259, cart_pin_*_n_q)
+or in the data-bus release of handle_hardware_expansion_proc (text
 substitutions; a substitution that no longer finds its text stops the run). The bench
 CORE/vhdl/test/tb_cartquiet/run.sh runs on every mutant, first with the short scenarios q4 q5 q6
 q5r3 q7; a mutant that passes them is run again with q2 (about five minutes on an idle machine). A
 mutant must fail the bench. Prints one line per mutant with the scenarios that rejected it and the
-first failing check, and "survivors: none" at the end; exit status 0 only if no mutant passes.
+first failing check, and "survivors: none" at the end; exit status 0 only if no mutant other than the
+documented equivalents below passes.
+
+Equivalent mutants (EQUIV): pinroml, pinio1 and pinio2 (the pin register of /ROML, /IO1 or /IO2 of the
+select rule of issue #259 not gated). The gated cart_out_*_n_q holds '1' from the second tick of a quiet
+window on, so such a pin register can differ from the gated one only in the first tick of the window,
+where it takes the combinational decode of tick 0 ORed with cart_out_*_n_q. cart_quiet changes only at
+the edge into tick 0, so that first tick is always tick 1, and in tick 0 the core's cpuHasBus is '0'
+(fpga64_sid_iec.vhd); fpga64_buslogic.vhd sets cs_romL, cs_ioE and cs_ioF only while cpuHasBus is '1',
+also for the address of a /DMA master. So the decode of tick 0 is never /ROML, /IO1 or /IO2, and the
+mutated register equals the gated one in every tick. /ROMH differs (the VIC-II decodes Ultimax ROMH in
+tick 0): pinromh is rejected.
 
 Environment: GHDL (default /usr/local/bin/ghdl), JOBS (mutants in parallel, default 3), SIMJOBS
 (simulations in parallel per mutant, default 2), TMPDIR. Nothing in the repository is changed.
@@ -53,7 +65,7 @@ M = {
  "io2":       ("/IO2 not gated",
                [("        cart_out_io2_n_q  <= '1';\n", "        cart_out_io2_n_q  <= cart_out_io2_n;\n")]),
  "rw":        ("R/W not gated",
-               [("        cart_out_rw_q     <= '1';\n      else", "        cart_out_rw_q     <= not c64_ram_we;\n      else")]),
+               [("        cart_out_rw_q     <= '1';\n        cart_pin_roml_n_q <= '1';", "        cart_out_rw_q     <= not c64_ram_we;\n        cart_pin_roml_n_q <= '1';")]),
  "nodata":    ("data bus not released in reset",
                [(OVR, OVR.replace("elsif cart_quiet_q = '1' then", "elsif false then"))]),
  "dataearly": ("data bus released one tick early (with cart_quiet)",
@@ -67,6 +79,19 @@ M = {
                [("  signal   cart_out_romh_n_q : std_logic := '1';", "  signal   cart_out_romh_n_q : std_logic := '0';")]),
  "dmagate":   ("registers not gated while /DMA is low",
                [(GATE, GATE.replace("cart_quiet = '1'", "cart_quiet = '1' and cart_in_dma_n_q = '1'"))]),
+ # the pin registers of the select rule (issue #259): the selects reach the pins through them
+ "pinroml":   ("/ROML pin register not gated (the select rule also in reset)",
+               [("        cart_pin_roml_n_q <= '1';\n", "        cart_pin_roml_n_q <= cart_out_roml_n or cart_out_roml_n_q;\n")]),
+ "pinromh":   ("/ROMH pin register not gated (the select rule also in reset)",
+               [("        cart_pin_romh_n_q <= '1';\n", "        cart_pin_romh_n_q <= cart_out_romh_n or cart_out_romh_n_q;\n")]),
+ "pinio1":    ("/IO1 pin register not gated (the select rule also in reset)",
+               [("        cart_pin_io1_n_q  <= '1';\n", "        cart_pin_io1_n_q  <= cart_out_io1_n  or cart_out_io1_n_q;\n")]),
+ "pinio2":    ("/IO2 pin register not gated (the select rule also in reset)",
+               [("        cart_pin_io2_n_q  <= '1';\n", "        cart_pin_io2_n_q  <= cart_out_io2_n  or cart_out_io2_n_q;\n")]),
+ "pinhold":   ("pin registers hold their value in reset instead of going quiet",
+               [("        cart_pin_roml_n_q <= '1';\n        cart_pin_romh_n_q <= '1';\n        cart_pin_io1_n_q  <= '1';\n        cart_pin_io2_n_q  <= '1';\n", "")]),
+ "pininit":   ("/ROMH pin register starts as '0'",
+               [("  signal   cart_pin_romh_n_q : std_logic := '1';", "  signal   cart_pin_romh_n_q : std_logic := '0';")]),
 }
 
 
@@ -101,6 +126,9 @@ def one(n, src, work):
     return n, True, f"killed by {stage}: {rejected}; first: {first[:110]}  ({desc})"
 
 
+EQUIV = {"pinroml", "pinio1", "pinio2"}
+
+
 def main():
     names = sys.argv[1:] or list(M)
     unknown = [n for n in names if n not in M]
@@ -113,11 +141,15 @@ def main():
         with ThreadPoolExecutor(max_workers=JOBS) as ex:
             for n, killed, msg in ex.map(lambda x: one(x, src, work), names):
                 print(f"{n:10s} {msg}", flush=True)
-                if killed is not True:
+                if n in EQUIV and killed is False:
+                    print(f"{'':10s} EQUIVALENT (see the header)", flush=True)
+                elif n in EQUIV and killed is True:
+                    print(f"{'':10s} rejected although documented as equivalent: check the argument in the header", flush=True)
+                elif killed is not True:
                     surv.append(n)
     finally:
         shutil.rmtree(work, ignore_errors=True)
-    print("survivors:", " ".join(surv) if surv else "none")
+    print("survivors:", " ".join(surv) if surv else "none", "(documented equivalents:", " ".join(sorted(EQUIV)) + ")")
     sys.exit(1 if surv else 0)
 
 

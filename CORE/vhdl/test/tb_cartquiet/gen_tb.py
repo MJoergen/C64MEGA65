@@ -232,10 +232,23 @@ tb_p_cycle      <= sysCycleDef'pos(sysCycle);
 tb_p_cpu_pc     <= tb_cpu_pc;
 tb_p_cpuHasBus  <= cpuHasBus;
 tb_p_dma_active <= dma_active;
+tb_p_enableCpu  <= enableCpu;
+tb_p_enableVic  <= enableVic;
 '''
 k = red.rindex("end architecture;")
 red = red[:k] + STUBS + "\n" + red[k:]
 open(os.path.join(out, "fpga64_sid_iec_tb.vhd"), "w").write(red)
+
+# the VIC-II: power-up '0' for registers without an initial value (FPGA GSR, as in
+# doc/dev-cartport-timing/sim/bench/gen_tr.py); otherwise the refresh counter, and with it the address of
+# every refresh cycle, stays 'X' in simulation
+vic = open(os.path.join(os.path.dirname(sid_p), "video_vicII_656x.vhd")).read()
+va = find(vic, "architecture rtl of video_vicii_656x is", "video_vicII_656x.vhd")
+vb = vic.index("\nbegin\n", va)
+vreg = re.sub(r'^(\s*)signal\s+(\w+)(\s*):\s*(std_logic|unsigned\([^)]*\)|std_logic_vector\([^)]*\))\s*;',
+              lambda m: m.group(1) + f"signal {m.group(2)}{m.group(3)}: {m.group(4)} := " + ("'0'" if m.group(4).lower() == 'std_logic' else "(others => '0')") + "; -- [tb_cartquiet] power-up value",
+              vic[va:vb], flags=re.M | re.I)
+open(os.path.join(out, "video_vicII_656x_tb.vhd"), "w").write(vic[:va] + vreg + vic[vb:])
 
 # ------------------------------------------------------------------------------------------------
 # 2. main.vhd: splice the processes, extract their declarations
@@ -303,6 +316,30 @@ fports = parse_ports(between(sid, "entity fpga64_sid_iec is", "end fpga64_sid_ie
 R = "reference main.vhd"
 rpieces = pieces_of(ref, R, False)
 rspliced = "\n\n".join(f"  -- ===== spliced from the reference main.vhd: {n} =====\n{t}" for n, t in rpieces)
+# The select rule of issue #259 (selects asserted one tick after the address) applied to the reference:
+# the four select pins of handle_hardware_expansion_proc are driven from the registered decode ORed with
+# its copy one tick older, below the unchanged overrides of that process. In a reference with the quiet
+# port (cart_quiet_proc) that is the exact relation new(t) = old(t) or old(t - 1); in a reference without
+# it the older copy is taken as quiet ('1') while the bench's quiet window (tb_rel_w) was open one tick
+# before, because there the registers of the text under test are quiet and those of the reference are not.
+REF_QUIET = QUIET_PIECE[1] in ref
+SELS = ("roml", "romh", "io1", "io2")
+# SELF=1 (tb_cartsel): the reference is the text under test itself; no transform, the comparisons are
+# self-consistency only and the verdict rests on the reference-free checks of selchk
+SELF = os.environ.get("SELF", "0") == "1"
+for x in (() if SELF else SELS):
+    old = f"      cart_{x}_o{' ' * (9 - len(x))}<= cart_out_{x}_n_q;\n"
+    if rspliced.count(old) != 1:
+        die(f"select pin assignment {old.strip()!r} not found exactly once in the reference handle_hardware_expansion_proc")
+    rspliced = rspliced.replace(old, old.replace(f"cart_out_{x}_n_q;", f"cart_out_{x}_n_q or tb_rel_{x}_n_d;  -- [tb_cartquiet] select rule of #259"))
+if not SELF:
+  rspliced += "\n\n  -- ===== [tb_cartquiet] the registered decode one tick older, for the select rule of issue #259 =====\n" \
+            "  tb_rel_proc : process (clk_main_i)\n  begin\n    if rising_edge(clk_main_i) then\n" + \
+            "".join(f"      tb_rel_{x}_n_d <= cart_out_{x}_n_q or tb_rel_w;\n" for x in SELS) + \
+            "    end if;\n  end process tb_rel_proc;\n"
+for x in SELS:
+    if f"cart_pin_{x}_n_q" not in uut:
+        die(f"the main.vhd under test has no cart_pin_{x}_n_q: this bench expects the select rule of issue #259")
 rdecl, rports = arch_info(ref, R)
 rdrv = driven(rspliced)
 rneed = closure(idents(rspliced), rdecl, rports)
@@ -426,6 +463,11 @@ for n in rout:
         continue
     outs.append((name, plain_type(typ, 'port_ref output ' + name)))
     rports_txt.append(f"    tbo_{name} : out {plain_type(typ, 'port_ref output ' + name)}")
+# the select rule: its input (the bench's quiet window) and the expected values of the pin registers under test
+rports_txt.append("    tb_rel_w : in std_logic")
+for x in SELS:
+    rlines.append(f"  signal tb_rel_{x}_n_d : std_logic := '1';")
+    rports_txt.append(f"    tbo_rel_{x} : out std_logic")
 # signals that port_ref drives as ports of main must not be declared twice
 PORT_REF = '''library ieee;
   use ieee.std_logic_1164.all;
@@ -449,7 +491,8 @@ begin
 @OUTS@
 end architecture;
 '''.replace("@PORTS@", ";\n".join(rports_txt)).replace("@DECLS@", "\n".join(rlines)).replace("@SPLICED@", rspliced) \
-   .replace("@OUTS@", "\n".join(f"  tbo_{n} <= {n};" for n, _ in outs))
+   .replace("@OUTS@", "\n".join(f"  tbo_{n} <= {n};" for n, _ in outs) + "\n" +
+            "\n".join((f"  tbo_rel_{x} <= cart_pin_{x}_n_q;" if SELF else f"  tbo_rel_{x} <= cart_out_{x}_n_q or tb_rel_{x}_n_d;") for x in SELS))
 open(os.path.join(out, "port_ref.vhd"), "w").write(PORT_REF)
 
 if os.environ.get("TB_DEBUG"):
@@ -507,7 +550,7 @@ package tb_cartquiet_pkg is
   constant C_TB_CPU_LOOP : natural := @LOOP@;
 
   -- read-only probes, assigned inside fpga64_sid_iec_tb.vhd
-  signal tb_p_reset, tb_p_cpuHasBus, tb_p_dma_active : std_logic;
+  signal tb_p_reset, tb_p_cpuHasBus, tb_p_dma_active, tb_p_enableCpu, tb_p_enableVic : std_logic;
   signal tb_p_cycle      : natural;              -- sysCycle'pos: 0 = CYCLE_EXT0 .. 31 = CYCLE_CPUF
   signal tb_p_cpu_pc     : natural;
   signal tb_p_debugX     : unsigned(9 downto 0);
@@ -539,6 +582,14 @@ for name, size in (("chargen", 4096), ("chargenj", 4096), ("std_C64GS", 16384), 
 WIN = {'cart_a_o', 'cart_roml_o', 'cart_romh_o', 'cart_io1_o', 'cart_io2_o', 'cart_rw_o', 'cart_d_o', 'cart_data_oe_o',
        'cart_out_a_q', 'cart_out_roml_n_q', 'cart_out_romh_n_q', 'cart_out_io1_n_q', 'cart_out_io2_n_q', 'cart_out_rw_q',
        'cart_in_data', 'c64_ram_data', 'core_io_data'}
+# DIFF=1: differential mode against a reference WITH the quiet port (e.g. REF=a513108): no exception
+# inside the quiet window, every output of the reference processes and the four pin registers are
+# compared in every tick (the reference with the select rule applied, see tb_rel_proc).
+DIFF = os.environ.get("DIFF", "0") == "1"
+if DIFF:
+    if not REF_QUIET:
+        die("DIFF=1 needs a reference text with the quiet port (cart_quiet_proc), e.g. REF=a513108")
+    WIN = set()
 onames = [n for n, _ in outs]
 for n in WIN:
     if n not in onames:
@@ -546,8 +597,10 @@ for n in WIN:
 for n in ('cart_phi2_o', 'cart_dotclock_o', 'cart_ba_o', 'cart_reset_o', 'cart_reset_oe_o', 'reset_core_n'):
     if n not in onames or n in WIN:
         die(f"{n} must be compared in every tick")
-b_decls = "\n".join(f"  signal b_{n} : {t};" for n, t in outs)
-ref_map = ",\n".join([f"      {n} => {n}" for n in rin] + [f"      tbo_{n} => b_{n}" for n, _ in outs])
+b_decls = "\n".join(f"  signal b_{n} : {t};" for n, t in outs) + "\n" + "\n".join(f"  signal b_rel_{x} : std_logic;" for x in SELS) + \
+          "\n  signal tb_rel_w : std_logic;"
+ref_map = ",\n".join([f"      {n} => {n}" for n in rin] + [f"      tbo_{n} => b_{n}" for n, _ in outs] +
+                     ["      tb_rel_w => tb_rel_w"] + [f"      tbo_rel_{x} => b_rel_{x}" for x in SELS])
 cmp_always, cmp_live = [], []
 def ne(x, y, t):
     """inequality as identity of the values ('X' equals 'X'): numeric_std's "=" is false on metavalues"""
@@ -589,6 +642,9 @@ architecture sim of tb_cartquiet is
 @BDECLS@
 
   -- ===== bench =====
+  constant DIFF_MODE         : boolean := @DIFFMODE@;          -- DIFF=1 of gen_tb.py: no exception inside the quiet window
+  constant SEL_VERDICT       : boolean := @SELVERDICT@;        -- selchk counts for the verdict (tb_cartsel: SELF=1), else it only reports
+  constant SEL_ACHG          : boolean := @SELACHG@;           -- SEL_ACHG=1 of gen_tb.py: selchk S2 for a pin rule that also waits for a stable address
   signal tb_done             : boolean := false;
   signal tb_mode             : natural range 0 to 3 := 3;   -- 0 no cartridge, 1 8K, 2 16K, 3 Ultimax
   signal tb_dma_n            : std_logic := '1';             -- /DMA of a DMA master (drives nothing else)
@@ -613,6 +669,7 @@ architecture sim of tb_cartquiet is
   signal tb_kff_fetch_ok     : boolean := false;
   signal tb_ram_qa, tb_ramb_q : std_logic_vector(7 downto 0);
   signal tb_rst_core         : std_logic := '0';             -- 1 while the core is in reset (for the stimulus)
+  signal tb_sel_fails        : natural := 0;                 -- failures of selchk (select rule of issue #259)
 
   function h(v : unsigned) return string is begin return to_hstring(v); end;
   function b(s : std_logic) return string is begin return std_logic'image(s)(2 to 2); end;
@@ -670,6 +727,7 @@ begin
   cart_reset_i <= '1' when is_r3r4 else
                   '0' when (cart_reset_oe_o = '1' and cart_reset_o = '0') or tb_cart_reset_n = '0' or tb_kff_reset_n = '0' else '1';
   tb_rst_core  <= tb_p_reset;
+  tb_rel_w     <= @RELW@;   -- the select rule in the reference: see tb_rel_proc in port_ref.vhd
 
   tb_dm_proc : process (clk_main_i)
     type t_areas is array (0 to 4) of unsigned(15 downto 0);
@@ -753,6 +811,16 @@ CHECKER = r"""  -- ===== checks, once per tick (falling edge: all values of the 
     variable pos : natural;
     variable hw : boolean;
     variable l : line;
+    -- select rule of issue #259
+    variable pin_mis, reg_w : natural := 0;
+    variable dma_live, grace_live, sense_live, sensedec_live, recharge_live, ntsc_live, sim_live : natural := 0;
+    variable sel_now, sel_prev, sel_reg, sel_pin : std_logic_vector(0 to 3) := (others => '1');
+    type t_selpos is array (0 to 3, 0 to 31) of natural;
+    variable sel_fall, sel_rise : t_selpos := (others => (others => 0));
+    type t_sel4 is array (0 to 3) of natural;
+    variable sel_held : t_sel4 := (others => 0);
+    type t_selnames is array (0 to 3) of string(1 to 5);
+    constant SELNAMES : t_selnames := ("/ROML", "/ROMH", "/IO1 ", "/IO2 ");
     procedure fail(msg : string) is
     begin
       fails := fails + 1;
@@ -769,7 +837,8 @@ CHECKER = r"""  -- ===== checks, once per tick (falling edge: all values of the 
     wait for 1 ns;
     pos := 0;
     if cart_out_roml_n_q /= '1' or cart_out_romh_n_q /= '1' or cart_out_io1_n_q /= '1' or cart_out_io2_n_q /= '1' or cart_out_rw_q /= '1' or
-       std_logic_vector(cart_out_a_q) /= x"0000" then
+       std_logic_vector(cart_out_a_q) /= x"0000" or
+       cart_pin_roml_n_q /= '1' or cart_pin_romh_n_q /= '1' or cart_pin_io1_n_q /= '1' or cart_pin_io2_n_q /= '1' then
       fail("pin registers do not start as the quiet port");
     end if;
     loop
@@ -778,6 +847,9 @@ CHECKER = r"""  -- ===== checks, once per tick (falling edge: all values of the 
       ticks := ticks + 1;
       pos := tb_p_cycle;
       hw := c64_exp_port_mode_i(0) = '0';
+      sel_now := cart_roml_o & cart_romh_o & (cart_io1_o or not cart_ctrl_oe_o) & (cart_io2_o or not cart_ctrl_oe_o);
+      sel_reg := cart_out_roml_n_q & cart_out_romh_n_q & cart_out_io1_n_q & cart_out_io2_n_q;
+      sel_pin := cart_pin_roml_n_q & cart_pin_romh_n_q & cart_pin_io1_n_q & cart_pin_io2_n_q;
       -- port cycle bookkeeping (the reference pins: what the port shows without the rule)
       if pos = 1 then
         if first_live and tb_rst_d = '0' then
@@ -858,6 +930,39 @@ CHECKER = r"""  -- ===== checks, once per tick (falling edge: all values of the 
           probe_b := probe_b + 1;
         end if;
       end if;
+      -- the select rule of issue #259: each pin register equals the registered decode ORed with its copy one
+      -- tick older (b_rel_*, computed from the reference); inside the quiet window all registers in front of
+      -- the pins hold the quiet values
+      if tb_rst_d = '0' or DIFF_MODE then
+        if cart_pin_roml_n_q /= b_rel_roml then pin_mis := pin_mis + 1; if pin_mis <= 3 then fail("cart_pin_roml_n_q breaks the select rule"); end if; end if;
+        if cart_pin_romh_n_q /= b_rel_romh then pin_mis := pin_mis + 1; if pin_mis <= 3 then fail("cart_pin_romh_n_q breaks the select rule"); end if; end if;
+        if cart_pin_io1_n_q  /= b_rel_io1  then pin_mis := pin_mis + 1; if pin_mis <= 3 then fail("cart_pin_io1_n_q breaks the select rule"); end if; end if;
+        if cart_pin_io2_n_q  /= b_rel_io2  then pin_mis := pin_mis + 1; if pin_mis <= 3 then fail("cart_pin_io2_n_q breaks the select rule"); end if; end if;
+      end if;
+      if tb_rst_d = '1' then
+        if cart_out_roml_n_q /= '1' or cart_out_romh_n_q /= '1' or cart_out_io1_n_q /= '1' or cart_out_io2_n_q /= '1' or
+           cart_out_rw_q /= '1' or std_logic_vector(cart_out_a_q) /= x"0000" or
+           cart_pin_roml_n_q /= '1' or cart_pin_romh_n_q /= '1' or cart_pin_io1_n_q /= '1' or cart_pin_io2_n_q /= '1' then
+          reg_w := reg_w + 1;
+          if reg_w <= 3 then fail("a register in front of the pins is not quiet inside the window"); end if;
+        end if;
+      end if;
+      -- select edges on the pins (as the FPGA drives them), by tick, and ticks in which the rule holds a select back
+      for i in 0 to 3 loop
+        if sel_now(i) = '0' and sel_prev(i) = '1' then sel_fall(i, pos) := sel_fall(i, pos) + 1; end if;
+        if sel_now(i) = '1' and sel_prev(i) = '0' then sel_rise(i, pos) := sel_rise(i, pos) + 1; end if;
+        if sel_reg(i) = '0' and sel_pin(i) = '1' then sel_held(i) := sel_held(i) + 1; end if;
+      end loop;
+      sel_prev := sel_now;
+      if cart_in_dma_n_q = '0' and tb_rst_d = '0' then
+        dma_live := dma_live + 1;
+        if core_dma_grace = '1' then grace_live := grace_live + 1; end if;
+        if core_dma_sense_cyc = '1' then sense_live := sense_live + 1; end if;
+        if core_dma_sense_dec = '1' then sensedec_live := sensedec_live + 1; end if;
+        if cart_ba_drive_high = '1' then recharge_live := recharge_live + 1; end if;
+      end if;
+      if c64_ntsc_i = '1' and tb_rst_d = '0' then ntsc_live := ntsc_live + 1; end if;
+      if c64_exp_port_mode_i(0) = '1' and tb_rst_d = '0' then sim_live := sim_live + 1; end if;
       -- comparisons
 @ALWAYS@
       if tb_rst_d = '0' then
@@ -883,6 +988,7 @@ CHECKER = r"""  -- ===== checks, once per tick (falling edge: all values of the 
       end if;
       prev_w := tb_rst_d; prev_rcn := reset_core_n; prev_dma := cart_in_dma_n_q; prev_mode := c64_exp_port_mode_i(0);
     end loop;
+    wait for 1 ns;                    -- selchk has delivered tb_sel_fails
     -- summary
     report "STAT ticks " & integer'image(ticks) & ", live " & integer'image(live_ticks) & ", quiet " & integer'image(quiet_ticks) &
            ", /DMA inside the window " & integer'image(dma_w_ticks) & ", ""Simulate cartridge"" inside the window " & integer'image(sim_w_ticks);
@@ -910,6 +1016,22 @@ CHECKER = r"""  -- ===== checks, once per tick (falling edge: all values of the 
     for i in 0 to K_N - 1 loop write(l, string'(" ") & KNAMES(i) & "=" ); write(l, exit_k(i)); end loop;
     writeline(output, l);
     report "STAT data bus fights: under test " & integer'image(fights_n) & ", reference " & integer'image(fights_b);
+    report "STAT select rule (#259): ticks compared " & integer'image(ticks) & ", pin registers breaking the rule " & integer'image(pin_mis) &
+           ", window ticks with a register not quiet " & integer'image(reg_w);
+    report "STAT live ticks with /DMA low " & integer'image(dma_live) & ": grace " & integer'image(grace_live) & ", sense cycle " & integer'image(sense_live) &
+           ", sense decided " & integer'image(sensedec_live) & ", BA driven high " & integer'image(recharge_live) &
+           "; live NTSC ticks " & integer'image(ntsc_live) & ", live ""Simulate cartridge"" ticks " & integer'image(sim_live);
+    for i in 0 to 3 loop
+      write(l, string'("STAT ") & SELNAMES(i) & string'(" falls by tick:"));
+      for p in 0 to 31 loop write(l, string'(" ")); write(l, sel_fall(i, p)); end loop;
+      writeline(output, l);
+      write(l, string'("STAT ") & SELNAMES(i) & string'(" rises by tick:"));
+      for p in 0 to 31 loop write(l, string'(" ")); write(l, sel_rise(i, p)); end loop;
+      writeline(output, l);
+      write(l, string'("STAT ") & SELNAMES(i) & string'(" ticks held back by the rule (decode low, pin register high): "));
+      write(l, sel_held(i));
+      writeline(output, l);
+    end loop;
     -- coverage the scenario must reach
     if entries = 0 then fail("no quiet window at all"); end if;
     if SCEN = "q2" then
@@ -941,6 +1063,14 @@ CHECKER = r"""  -- ===== checks, once per tick (falling edge: all values of the 
         fail("q5: " & integer'image(entries) & " quiet windows, " & integer'image(entries_ef3) & " of them EF3 resets (expected 7 + at least one)");
       end if;
     end if;
+    if SCEN = "q8" then
+      if grace_live = 0 or sense_live = 0 or sensedec_live = 0 or recharge_live = 0 then fail("q8 coverage: a DMA corner (grace, sense, BA recharge) is missing"); end if;
+      if ntsc_live = 0 or sim_live = 0 then fail("q8 coverage: no live NTSC or no live ""Simulate cartridge"" ticks"); end if;
+      for i in 0 to 3 loop
+        if sel_fall(i, 18) = 0 then fail("q8 coverage: no " & SELNAMES(i) & " of a CPU access"); end if;
+      end loop;
+      if sel_fall(1, 3) = 0 then fail("q8 coverage: no /ROMH of an Ultimax VIC fetch"); end if;
+    end if;
     if SCEN = "q4" then
       if not tb_kff_released then fail("Q4: the Kung Fu Flash 2 model never saw 100 quiet PHI2 periods, /RESET stays low"); end if;
       if not tb_kff_fetch_ok then fail("Q4: no complete Ultimax read of the reset vector at $FFFC via /ROMH"); end if;
@@ -948,10 +1078,10 @@ CHECKER = r"""  -- ===== checks, once per tick (falling edge: all values of the 
     for k in 0 to @NOUTS@ - 1 loop
       if mis_cnt(k) > 0 then report "STAT mismatching ticks of output " & integer'image(k) & ": " & integer'image(mis_cnt(k)); end if;
     end loop;
-    if fails = 0 then
+    if fails = 0 and tb_sel_fails = 0 then
       report "ALL CHECKS PASSED";
     else
-      report "CHECKS FAILED: " & integer'image(fails) severity error;
+      report "CHECKS FAILED: " & integer'image(fails) & ", select rule (selchk): " & integer'image(tb_sel_fails) severity error;
     end if;
     wait;
   end process;
@@ -965,7 +1095,8 @@ KFF = r'''  -- ===== Q4: the start of a Kung Fu Flash 2 as far as it concerns th
   -- period and restarts the count. This guards the property "quiet port in reset"; it does not prove
   -- the electrical mechanism. After 100 quiet periods the model releases /RESET and the C64 must
   -- fetch the reset vector from the cartridge: an Ultimax read of $FFFC via /ROMH, complete on the
-  -- pins (edge 17 to edge 1', R/W high, data bus released by the FPGA).
+  -- pins (address from edge 17; /ROMH from edge 18 (issue #259), or already low from the VIC-II fetch
+  -- before it (the usual case in Ultimax mode); to edge 1'; R/W high, data bus released by the FPGA).
   kff : process
     variable lines, prev_lines : std_logic_vector(34 downto 0) := (others => 'X');
     variable dirty : boolean := true;
@@ -973,6 +1104,7 @@ KFF = r'''  -- ===== Q4: the start of a Kung Fu Flash 2 as far as it concerns th
     variable cnt, best, periods : natural := 0;
     variable run, run_pos : natural := 0;
     variable run_bad : boolean := false;
+    variable romh_prev, run_cont : std_logic := '1';   -- /ROMH in the tick before; /ROMH low before the run (continued)
   begin
     if SCEN /= "q4" then wait; end if;
     tb_kff_reset_n <= '0';
@@ -997,18 +1129,21 @@ KFF = r'''  -- ===== Q4: the start of a Kung Fu Flash 2 as far as it concerns th
       prev_phi := cart_phi2_o;
       if tb_kff_released and not tb_kff_fetch_ok then
         if cart_romh_o = '0' and tb_net_a = x"FFFC" and tb_net_rw = '1' then
-          if run = 0 then run_pos := tb_p_cycle; run_bad := false; end if;
+          if run = 0 then run_pos := tb_p_cycle; run_bad := false; run_cont := not romh_prev; end if;
           run := run + 1;
           if cart_data_oe_o /= '0' or cart_roml_o /= '1' or cart_io1_o /= '1' or cart_io2_o /= '1' then run_bad := true; end if;
         elsif run > 0 then
           report "KFF2 model: reset vector fetch $FFFC with /ROMH low for " & integer'image(run) & " ticks from tick " &
-                 integer'image(run_pos) & " (expected 16 ticks from tick 17, PHI2 rise)";
-          if run = 16 and run_pos = 17 and not run_bad then
+                 integer'image(run_pos) & ", /ROMH low before: " & std_logic'image(run_cont) &
+                 " (expected 15 ticks from tick 18, one tick after the PHI2 rise and the address (issue #259), or 16 ticks from" &
+                 " tick 17 when /ROMH of the VIC fetch before it continues)";
+          if ((run = 15 and run_pos = 18 and run_cont = '0') or (run = 16 and run_pos = 17 and run_cont = '1')) and not run_bad then
             tb_kff_fetch_ok <= true;
           end if;
           run := 0;
         end if;
       end if;
+      romh_prev := cart_romh_o;
     end loop;
     report "KFF2 model: PHI2 periods seen " & integer'image(periods) & ", longest run of quiet periods while /RESET was held " & integer'image(best);
     wait;
@@ -1120,6 +1255,263 @@ EDGES = r'''  -- ===== q6 (report): port lines that switch at the PHI2 edges whi
     for s in 1 to 2 loop
       if ncyc(s) > 0 then pr(s, 0, "under test"); pr(s, 1, "reference "); end if;
     end loop;
+    wait;
+  end process;
+'''
+
+SELCHK = r'''  -- ===== the select rule of issue #259 on the pins, checked without the reference =====
+  -- The checks S1 to S5 are described in CORE/vhdl/test/tb_cartsel/run.sh. They count for the verdict in
+  -- tb_cartsel (SELF=1); in tb_cartquiet they are printed only (SEL lines).
+  selchk : process
+    type t_h is array (0 to 1, 0 to 31) of natural;
+    type t_hs is array (0 to 1, 0 to 3, 0 to 31) of natural;
+    type t_hl is array (0 to 1, 0 to 3, 0 to 40) of natural;
+    type t_ev is array (0 to 3, 0 to 1, 0 to 31) of natural;
+    type t_n4 is array (0 to 3) of natural;
+    type t_b4 is array (0 to 3) of unsigned(7 downto 0);
+    type t_ring is array (0 to 31) of std_logic_vector(8 downto 0);
+    type t_names is array (0 to 3) of string(1 to 5);
+    constant NAMES : t_names := ("/ROML", "/ROMH", "/IO1 ", "/IO2 ");
+    variable phr, phf, ach, rwch, ecpu, evic : t_h := (others => (others => 0));
+    variable wds, wdsv : t_h := (others => (others => 0));
+    variable sfall, srise : t_hs := (others => (others => (others => 0)));
+    variable slen : t_hl := (others => (others => (others => 0)));
+    variable ev : t_ev := (others => (others => (others => 0)));
+    variable dmafall : t_n4 := (others => 0);
+    variable wrel0 : t_n4 := (others => 0);
+    variable nomap : t_n4 := (others => 0);          -- falls after a decode change without an access change (map switched by /GAME, /EXROM)
+    variable s1pos : t_h := (others => (others => 0)); -- S1 failures by tick (row 0)
+    variable qfa, seen : std_logic_vector(0 to 3) := (others => '0');
+    variable dmap : boolean := false;
+    variable mapchg : natural := 0;                  -- ticks since the model cartridge switched the memory map (counts down)
+    variable mode_p : natural := 3;
+    variable s1stale, s1map : natural := 0;
+    variable qpp : std_logic_vector(0 to 3) := (others => '1');   -- registered decode two ticks ago
+    type t_coin is array (0 to 2, 0 to 10) of natural;            -- kind of fall (0 CPU, 1 VIC /ROMH, 2 /DMA), line
+    variable coin : t_coin := (others => (others => 0));
+    variable nfall : t_n4 := (others => 0);                        -- falls per kind (index 0 to 2)
+    variable pulses : t_n4 := (others => 0);                       -- one-tick pulses of the registered decode
+    variable kd : natural;
+    variable dotc, dotcp, bap, rstp, rst_i : std_logic := '1';
+    variable dn, dnp : unsigned(7 downto 0) := x"00";
+    type t_lnames is array (0 to 10) of string(1 to 10);
+    constant LNAMES : t_lnames := ("address   ", "R/W       ", "data(net) ", "data dir  ", "PHI2      ", "dot clock ",
+                                   "BA        ", "/RESET    ", "other sel ", "/DMA      ", "/GAME,EXRM");
+    variable gp, ep, dmanp : std_logic := '1';
+    variable runlen : t_n4 := (others => 0);
+    variable wbyte : t_b4 := (others => x"00");
+    variable ring : t_ring := (others => (others => '0'));
+    variable s, sp, q, qp, d, dp : std_logic_vector(0 to 3) := (others => '1');
+    variable a, ap : unsigned(15 downto 0) := x"0000";
+    variable aq, aqp : unsigned(15 downto 0) := x"0000";   -- cart_out_a_q now and one tick ago
+    variable rwq, rwqp : std_logic := '1';                  -- cart_out_rw_q now and one tick ago
+    variable achg : std_logic;
+    variable dd, ddp : unsigned(7 downto 0) := x"00";
+    variable rw, rwp, phi, phip, doe, doep : std_logic := '1';
+    variable hw, hwp, dma : boolean := false;
+    variable pos, std, k, wr : natural := 0;
+    variable fails, nticks : natural := 0;
+    variable l : line;
+    type t_tr is array (0 to 7) of string(1 to 60);
+    variable tr : t_tr := (others => (others => ' '));
+    variable trw : natural := 0;
+    type t_kind is array (1 to 4) of natural;
+    variable kfails : t_kind := (others => 0);
+    procedure sfail(msg : string; i : natural) is
+      variable k : natural := 1;
+    begin
+      fails := fails + 1;
+      if msg(1 to 2) = "S1" then k := 1; elsif msg(1 to 2) = "S2" then k := 2; elsif msg(1 to 2) = "S3" then k := 3; else k := 4; end if;
+      kfails(k) := kfails(k) + 1;
+      if kfails(k) <= 6 then
+        report "FAIL: SEL " & msg & " (" & NAMES(i) & ", tick pos " & integer'image(pos) & ", " & time'image(now) & ")" severity error;
+        for j in 7 downto 0 loop report "SELTRACE " & tr((trw - 1 - j) mod 8); end loop;
+      end if;
+    end;
+    procedure hist(name : string; row : natural; h : t_h) is
+    begin
+      write(l, string'("SELTAB ") & name & ":");
+      for p in 0 to 31 loop if h(row, p) > 0 then write(l, string'(" ") & integer'image(p) & "x" & integer'image(h(row, p))); end if; end loop;
+      writeline(output, l);
+    end;
+  begin
+    loop
+      wait until falling_edge(clk_main_i);
+      exit when tb_done;
+      pos := tb_p_cycle;
+      std := 0; if c64_ntsc_i = '1' then std := 1; end if;
+      hw  := c64_exp_port_mode_i(0) = '0';
+      dma := cart_in_dma_n_q = '0';
+      s := cart_roml_o & cart_romh_o & cart_io1_o & cart_io2_o;
+      d := cart_roml_oe_o & cart_romh_oe_o & cart_ctrl_oe_o & cart_ctrl_oe_o;
+      q := cart_out_roml_n_q & cart_out_romh_n_q & cart_out_io1_n_q & cart_out_io2_n_q;
+      a := tb_net_a; rw := tb_net_rw; phi := cart_phi2_o; doe := cart_data_oe_o; dd := cart_d_o;
+      aq := cart_out_a_q; rwq := cart_out_rw_q;
+      dotc := cart_dotclock_o; dn := tb_net_d; rst_i := cart_reset_i;
+      for j in 0 to 3 loop
+        if q(j) = '1' and qp(j) = '0' and qpp(j) = '1' then pulses(j) := pulses(j) + 1; end if;
+      end loop;
+      tr(trw mod 8) := (others => ' ');
+      tr(trw mod 8)(1 to 50) := (integer'image(pos / 10) & integer'image(pos mod 10)) & " A=" & to_hstring(a) & " W=" & std_logic'image(rw)(2) &
+        " LHIJ=" & std_logic'image(s(0))(2) & std_logic'image(s(1))(2) & std_logic'image(s(2))(2) & std_logic'image(s(3))(2) &
+        " qLHIJ=" & std_logic'image(q(0))(2) & std_logic'image(q(1))(2) & std_logic'image(q(2))(2) & std_logic'image(q(3))(2) &
+        " oe=" & std_logic'image(doe)(2) & " D=" & to_hstring(dd) & " dma=" & std_logic'image(cart_in_dma_n_q)(2);
+      trw := trw + 1;
+      achg := '0';
+      if SEL_ACHG and (std_logic_vector(aq) /= std_logic_vector(aqp) or rwq /= rwqp) then achg := '1'; end if;
+      if tb_mode /= mode_p then mapchg := 64; elsif mapchg > 0 then mapchg := mapchg - 1; end if;
+      mode_p := tb_mode;
+      if hw and hwp then
+        nticks := nticks + 1;
+        if phi = '1' and phip = '0' then phr(std, pos) := phr(std, pos) + 1; end if;
+        if phi = '0' and phip = '1' then phf(std, pos) := phf(std, pos) + 1; end if;
+        if tb_p_enableCpu = '1' then ecpu(std, pos) := ecpu(std, pos) + 1; end if;
+        if tb_p_enableVic = '1' then evic(std, pos) := evic(std, pos) + 1; end if;
+        if not dma and tb_rst_d = '0' then
+          if cart_addr_oe_o = '1' and std_logic_vector(a) /= std_logic_vector(ap) then ach(std, pos) := ach(std, pos) + 1; end if;
+          if cart_ctrl_oe_o = '1' and rw /= rwp then rwch(std, pos) := rwch(std, pos) + 1; end if;
+        end if;
+        for i in 0 to 3 loop
+          -- the registered decode falls: with an access change (address or R/W registered at the same edge) or without
+          if q(i) = '0' and qp(i) = '1' then
+            if std_logic_vector(aq) /= std_logic_vector(aqp) or rwq /= rwqp then qfa(i) := '1'; else qfa(i) := '0'; end if;
+          end if;
+          -- S2
+          if d(i) = '1' then
+            if i >= 2 and dma then
+              if s(i) /= '1' then sfail("S2: driven low while /DMA is low", i); end if;
+            elsif s(i) /= (q(i) or qp(i) or achg) then
+              sfail("S2: pin /= registered decode or its value one tick older", i);
+            end if;
+          end if;
+          if d(i) = '1' and dp(i) = '1' then
+            if s(i) = '0' and sp(i) = '1' then
+              -- the port lines that change at the edge of this fall
+              if dma or dmap then kd := 2; elsif i = 1 and pos >= 1 and pos <= 16 then kd := 1; else kd := 0; end if;
+              if tb_rst_d = '0' and mapchg = 0 and (kd = 2 or qfa(i) = '1') then
+                nfall(kd) := nfall(kd) + 1;
+                if std_logic_vector(a) /= std_logic_vector(ap) then coin(kd, 0) := coin(kd, 0) + 1; end if;
+                if rw /= rwp then coin(kd, 1) := coin(kd, 1) + 1; end if;
+                if std_logic_vector(dn) /= std_logic_vector(dnp) then coin(kd, 2) := coin(kd, 2) + 1; end if;
+                if doe /= doep then coin(kd, 3) := coin(kd, 3) + 1; end if;
+                if phi /= phip then coin(kd, 4) := coin(kd, 4) + 1; end if;
+                if dotc /= dotcp then coin(kd, 5) := coin(kd, 5) + 1; end if;
+                if cart_ba_i /= bap then coin(kd, 6) := coin(kd, 6) + 1; end if;
+                if rst_i /= rstp then coin(kd, 7) := coin(kd, 7) + 1; end if;
+                for j in 0 to 3 loop if j /= i and s(j) /= sp(j) then coin(kd, 8) := coin(kd, 8) + 1; exit; end if; end loop;
+                if cart_dma_i /= dmanp then coin(kd, 9) := coin(kd, 9) + 1; end if;
+                if cart_game_i /= gp or cart_exrom_i /= ep then coin(kd, 10) := coin(kd, 10) + 1; end if;
+              end if;
+              -- S1 (not in the tick in which a /DMA begins or ends: the address on the port changes its source there)
+              if dma = dmap and (std_logic_vector(a) /= std_logic_vector(ap) or rw /= rwp) then
+                s1pos(0, pos) := s1pos(0, pos) + 1;
+                if mapchg > 0 then
+                  s1map := s1map + 1;   -- the model cartridge switched the memory map (/GAME, /EXROM) in the last 64 ticks
+                elsif i = 1 and pos = 2 and qp(i) = '0' and not dma then
+                  -- the documented exception: /ROMH of a VIC-II fetch in the PHI2-low half falls at the edge at which the
+                  -- fetch address replaces the stale VIC address of tick 1 (that address decoded to ROMH as well)
+                  s1stale := s1stale + 1;
+                elsif qp(i) = '0' then
+                  sfail("S1: falls at an edge at which the address or R/W changes (registered decode low one tick before, for the previous address)", i);
+                else
+                  sfail("S1: falls at an edge at which the address or R/W changes", i);
+                end if;
+              end if;
+              if dma or dmap then
+                dmafall(i) := dmafall(i) + 1;
+              elsif qfa(i) = '1' and mapchg = 0 then
+                sfall(std, i, pos) := sfall(std, i, pos) + 1;
+              end if;
+              -- S4 at the fall: a fall caused by an access, outside /DMA (also in the tick before)
+              seen(i) := qfa(i);
+              if qfa(i) = '0' and not dma then nomap(i) := nomap(i) + 1; end if;
+              if not dma and not dmap and qfa(i) = '1' and tb_rst_d = '0' then
+                if rw = '1' and (doe /= '0' or doep /= '0') then sfail("S4: data bus not released from the tick before the fall of a read", i); end if;
+                if rw = '0' then
+                  if doe /= '1' or doep /= '1' or std_logic_vector(dd) /= std_logic_vector(ddp) then sfail("S4: write data not driven from the tick before the fall", i); end if;
+                  -- start of the write data: earliest tick of the run of the same driven byte up to now
+                  k := 0;
+                  while k < 31 and ring((wr - 1 - k) mod 32)(8) = '1' and unsigned(ring((wr - 1 - k) mod 32)(7 downto 0)) = dd loop k := k + 1; end loop;
+                  wds(std, (pos + 32 - k) mod 32) := wds(std, (pos + 32 - k) mod 32) + 1;
+                end if;
+              end if;
+              wbyte(i) := dd;
+            end if;
+            -- S3
+            if s(i) = '0' and sp(i) = '0' and (std_logic_vector(a) /= std_logic_vector(ap) or rw /= rwp) then
+              if dma then ev(i, 1, pos) := ev(i, 1, pos) + 1; else ev(i, 0, pos) := ev(i, 0, pos) + 1; end if;
+              if rw = '0' and rwp = '1' then wbyte(i) := dd; end if;   -- a select that continues from a read into a write
+              if not (i >= 2 and dma) and (q(i) /= '0' or qp(i) /= '0') then sfail("S3: address or R/W changes under a low select that the base did not show", i); end if;
+            end if;
+            -- S4 while low (a select whose fall was seen as the start of an access)
+            if s(i) = '0' and sp(i) = '0' and not dma and not dmap and seen(i) = '1' and tb_rst_d = '0' then
+              if rw = '1' and doe /= '0' then sfail("S4: data bus driven by the FPGA under a read select", i); end if;
+              if rw = '0' and (doe /= '1' or std_logic_vector(dd) /= std_logic_vector(wbyte(i))) then
+                if pos = 0 and c64_ram_we = '0' and cart_out_sel = '1' then
+                  wrel0(i) := wrel0(i) + 1;   -- the live decode of the next VIC-II fetch from the cartridge turns the bus at tick 0 (as on the base)
+                else
+                  sfail("S4: write data not held under the select", i);
+                end if;
+              end if;
+            end if;
+            if s(i) = '1' and sp(i) = '0' and not dma and not dmap and mapchg = 0 then
+              srise(std, i, pos) := srise(std, i, pos) + 1;
+              slen(std, i, minimum(runlen(i), 40)) := slen(std, i, minimum(runlen(i), 40)) + 1;
+            end if;
+          end if;
+          if s(i) = '0' and d(i) = '1' then runlen(i) := runlen(i) + 1; else runlen(i) := 0; seen(i) := '0'; end if;
+          if dma then seen(i) := '0'; end if;
+        end loop;
+      end if;
+      ring(wr mod 32) := doe & std_logic_vector(dd); wr := wr + 1;
+      dotcp := dotc; dnp := dn; bap := cart_ba_i; rstp := rst_i; dmanp := cart_dma_i; gp := cart_game_i; ep := cart_exrom_i; qpp := qp;
+      dmap := dma; sp := s; qp := q; dp := d; ap := a; rwp := rw; phip := phi; doep := doe; ddp := dd; hwp := hw; aqp := aq; rwqp := rwq;
+    end loop;
+    -- the tick table
+    for t in 0 to 1 loop
+      if phr(t, 17) + phr(t, 16) + phr(t, 18) > 0 then
+        if t = 0 then report "SELTAB ===== PAL (tick = edge into the tick; counts in x) ====="; else report "SELTAB ===== NTSC ====="; end if;
+        hist("PHI2 rises", t, phr); hist("PHI2 falls", t, phf);
+        hist("address changes (FPGA drives, no /DMA)", t, ach); hist("R/W changes (FPGA drives, no /DMA)", t, rwch);
+        hist("write data under a select: driven from", t, wds);
+        hist("core CPU enable (data taken at the end of this tick)", t, ecpu); hist("core VIC enable", t, evic);
+        for i in 0 to 3 loop
+          write(l, string'("SELTAB ") & NAMES(i) & " falls:");
+          for p in 0 to 31 loop if sfall(t, i, p) > 0 then write(l, string'(" ") & integer'image(p) & "x" & integer'image(sfall(t, i, p))); end if; end loop;
+          write(l, string'(" | rises:"));
+          for p in 0 to 31 loop if srise(t, i, p) > 0 then write(l, string'(" ") & integer'image(p) & "x" & integer'image(srise(t, i, p))); end if; end loop;
+          write(l, string'(" | low for n ticks:"));
+          for p in 0 to 40 loop if slen(t, i, p) > 0 then write(l, string'(" ") & integer'image(p) & "x" & integer'image(slen(t, i, p))); end if; end loop;
+          writeline(output, l);
+        end loop;
+      end if;
+    end loop;
+    for i in 0 to 3 loop
+      write(l, string'("SEL S3 ") & NAMES(i) & ": address or R/W changes under a low select, no /DMA by tick:");
+      for p in 0 to 31 loop if ev(i, 0, p) > 0 then write(l, string'(" ") & integer'image(p) & "x" & integer'image(ev(i, 0, p))); end if; end loop;
+      write(l, string'(" | /DMA low:"));
+      for p in 0 to 31 loop if ev(i, 1, p) > 0 then write(l, string'(" ") & integer'image(p) & "x" & integer'image(ev(i, 1, p))); end if; end loop;
+      write(l, string'(" | falls while /DMA is low: ") & integer'image(dmafall(i)));
+      write(l, string'(" | write data released at tick 0 under a low select for the next VIC fetch from the cartridge: ") & integer'image(wrel0(i)));
+      write(l, string'(" | falls after a map change without an access change: ") & integer'image(nomap(i)));
+      writeline(output, l);
+    end loop;
+    write(l, string'("SEL S1 failures by tick:"));
+    for p in 0 to 31 loop if s1pos(0, p) > 0 then write(l, string'(" ") & integer'image(p) & "x" & integer'image(s1pos(0, p))); end if; end loop;
+    writeline(output, l);
+    report "SEL exception: /ROMH of a VIC fetch falling at the edge into tick 2 together with the stale-to-fetch address change: " & integer'image(s1stale);
+    report "SEL falls at an address or R/W change within 64 ticks after the model cartridge switched the memory map (/GAME, /EXROM; not judged): " & integer'image(s1map);
+    report "SEL one-tick pulses of the registered decode (never on a pin, S2): /ROML " & integer'image(pulses(0)) & ", /ROMH " & integer'image(pulses(1)) &
+           ", /IO1 " & integer'image(pulses(2)) & ", /IO2 " & integer'image(pulses(3));
+    for k in 0 to 2 loop
+      if k = 0 then write(l, string'("SEL coincidences at the select falls of CPU accesses (")); elsif k = 1 then write(l, string'("SEL coincidences at the /ROMH falls of VIC fetches (")); else write(l, string'("SEL coincidences at select falls with /DMA low (")); end if;
+      write(l, integer'image(nfall(k)) & string'(" falls), lines changing at the same edge:"));
+      for j in 0 to 10 loop write(l, string'(" ") & LNAMES(j) & "=" & integer'image(coin(k, j))); end loop;
+      writeline(output, l);
+    end loop;
+    report "SEL ticks checked " & integer'image(nticks) & ", failures " & integer'image(fails) & " (S1 " & integer'image(kfails(1)) &
+           ", S2 " & integer'image(kfails(2)) & ", S3 " & integer'image(kfails(3)) & ", S4 " & integer'image(kfails(4)) & ")";
+    if SEL_VERDICT then tb_sel_fails <= fails; end if;
     wait;
   end process;
 '''
@@ -1291,6 +1683,36 @@ STIM = r'''  -- ===== stimulus =====
       tb_src <= 2; c64_ntsc_i <= '0'; tick(300); prevent_reset <= '1'; tick(2000); prevent_reset <= '0'; cyc(100); tb_src <= 3;
       cyc(300);
       if is_r3r4 then cyc(3000); end if;                       -- EF3 reset requests of the CPU program
+
+    elsif SCEN = "q8" then
+      -- live operation (issue #259, select rule): every memory map with badlines and sprite stalls, /DMA bursts
+      -- of 1 to 40 cycles from every tick of a cycle, /DMA right after a CPU write to $DFxx (a REU command) from
+      -- tick 31, 0, 1, 2 and 3, "Simulate cartridge" switched on and off outside a reset; first PAL, then NTSC
+      for ph in 0 to 1 loop
+        if ph = 1 then
+          tb_src <= 2; c64_ntsc_i <= '1'; cyc(100); tb_src <= 3;   -- mode reset (1024 ticks), PAL -> NTSC
+          cyc(20);
+        end if;
+        for m in 0 to 3 loop
+          tb_mode <= (m + 3) mod 4; cyc(600);
+          for q in 0 to 31 loop
+            wait_pos(q); tb_dma_n <= '0'; tick(32 * (1 + (q * 7 + m * 3) mod 40) + (q mod 5)); tb_dma_n <= '1';
+            cyc(3 + (q * 3) mod 11);
+          end loop;
+          for k in 0 to 4 loop
+            loop
+              wait_pos(20);
+              exit when c64_ram_addr_o(15 downto 8) = x"DF" and c64_ram_we = '1' and tb_p_cpuHasBus = '1';
+            end loop;
+            wait_pos((31 + k) mod 32); tb_dma_n <= '0'; tick(32 * (2 + k * 9) + k); tb_dma_n <= '1';
+            cyc(5 + k);
+          end loop;
+        end loop;
+        tb_mode <= 3; cyc(100);
+        wait_pos(7 + ph * 13); c64_exp_port_mode_i <= "0001"; cyc(200);
+        wait_pos(23 - ph * 9); c64_exp_port_mode_i <= "0000"; cyc(300);
+      end loop;
+      tb_src <= 2; c64_ntsc_i <= '0'; cyc(100); tb_src <= 3; cyc(200);
     end if;
     tb_done <= true;
     wait;
@@ -1321,7 +1743,9 @@ STIM = r'''  -- ===== stimulus =====
 '''
 
 TB = TB.replace("@DECLS@", udecls).replace("@BDECLS@", b_decls).replace("@SPLICED@", uspliced).replace("@REFMAP@", ref_map) \
-       .replace("@CHECKER@", CHECKER).replace("@KFF@", KFF + "\n" + EDGES).replace("@STIM@", STIM)
+       .replace("@CHECKER@", CHECKER).replace("@KFF@", KFF + "\n" + EDGES + "\n" + SELCHK).replace("@STIM@", STIM) \
+       .replace("@DIFFMODE@", "true" if DIFF else "false").replace("@SELACHG@", "true" if os.environ.get("SEL_ACHG", "0") == "1" else "false") \
+       .replace("@SELVERDICT@", "true" if SELF else "false").replace("@RELW@", "'0'" if REF_QUIET else "tb_rst_d")
 open(os.path.join(out, "tb_cartquiet.vhd"), "w").write(TB)
 
 print(f"gen_tb.py: fpga64_sid_iec: cpu/sid/cia1/cia2 and the RGB LUT replaced by stubs, power-up '0' for {len(inits)} registers")

@@ -13,8 +13,9 @@ TRAP, STAT), <tag>.trc (one line per C64 cycle: 32-tick masks of the port lines,
       cycle (the read is held), no CPU cycle while the core serves a DMA cycle; interrupts are taken
       where the 6502 rule (IRQ low and I clear at the end of the second-to-last cycle of an
       instruction) says, and nowhere else
-  P1  /IO2 at the pins: low exactly in ticks 17..31 (+ tick 0 of the next cycle) of the cycles in
-      which the CPU completes an access to $DFxx, and in no other tick; register 0 read condition
+  P1  /IO2 at the pins: low exactly in ticks 18..31 (+ tick 0 of the next cycle) of the cycles in
+      which the CPU completes an access to $DFxx (one tick after the address, issue #259), and in no
+      other tick; register 0 read condition
       (/IO2 low, R/W high, A4..A0 = 0) exactly in the two status reads of the iteration
   P2  the interrupt routine runs exactly once per part and stores $D0 (part 1) and $F0 (part 2)
   P3  the REC's register writes are the CPU's writes, in order, none hidden; every REC access is
@@ -639,7 +640,7 @@ def analyze(tag):
         # ---------- port: /IO2 and the register 0 read condition ----------
         cpu_df = g is not None and complete and addr >> 8 == 0xDF
         io2_low = ~m_io2 & FULL
-        want = rng(17, 31) if cpu_df else 0
+        want = rng(18, 31) if cpu_df else 0            # asserted one tick after the address (issue #259)
         if prev is not None and prev['cpu_df']:
             want |= 1
         if io2_low != want:
@@ -647,7 +648,7 @@ def analyze(tag):
                         f" (CPU {'completes' if complete else 'stalled' if en else 'off'} ${addr:04X} {'W' if we else 'R'})")
         if rec is not None and io2_low & rng(17, 31):
             rec['io2cyc'] += 1
-        want0 = rng(17, 31) if (cpu_df and not we and addr & 0x1F == 0) else 0
+        want0 = rng(18, 31) if (cpu_df and not we and addr & 0x1F == 0) else 0
         if prev is not None and prev['rd0cyc']:
             want0 |= 1
         if m_rd0 != want0:

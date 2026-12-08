@@ -25,15 +25,32 @@
 #          the Expansion Port mode switched inside a reset): quick, for the mutant runner
 #   q6     report: a cartridge holds the C64 in reset (Ultimax, then /GAME and /EXROM high); prints for
 #          the code under test and the reference how many port lines change at and next to the PHI2 edges
+#   q8     live operation without resets (issue #259): every memory map, /DMA bursts from every tick of a
+#          cycle and right after CPU writes to $DFxx, "Simulate cartridge" switched outside a reset, PAL
+#          and NTSC
 #
 # Checks in every tick of every run (see the checker process): outside the quiet window every port output
 # and every signal of the spliced processes equals the reference; inside it PHI2, dot clock, BA, /RESET,
-# the enables and all internal signals but the silenced ones equal the reference and the port is quiet.
-# The window must be the core's sampled reset, one tick late, from tick 1 to tick 1.
+# the enables and all internal signals but the silenced ones equal the reference and the port is quiet,
+# and so are all registers in front of the pins. The window must be the core's sampled reset, one tick
+# late, from tick 1 to tick 1.
+# The select rule of issue #259 (/ROML, /ROMH, /IO1, /IO2 asserted one tick after the address) is part of
+# the expectation: the reference's four select pins are driven from its registered decode ORed with the
+# same decode one tick older (taken as quiet where the window was open one tick before), below the
+# unchanged overrides of handle_hardware_expansion_proc, and the pin registers under test
+# (cart_pin_*_n_q) must equal that value. The main.vhd under test must have them.
+#
+# DIFF=1 with REF=a513108 (a reference that has the quiet port) is the differential proof of the select
+# rule: no exception inside the quiet window, every output of the reference processes and the four pin
+# registers are compared in every tick against the reference with exactly new(t) = old(t) or old(t-1)
+# applied to the four select pins. Like every check of this bench it samples once per clk_main_i tick: it
+# cannot tell a select that falls one tick after the address from one that falls half a tick after it
+# (CORE/vhdl/test/tb_idun checks that property).
 #
 # Environment: GHDL (default /usr/local/bin/ghdl); JOBS (parallel simulations, default 4); MAIN (the
 # main.vhd under test, default the working tree's); REF (a commit for the reference text, default
-# af35472) or REF_FILE (a file); RUNS (subset, e.g. "q4 q5"); KEEP=1 keeps the build directory.
+# af35472) or REF_FILE (a file); DIFF=1 (see above); RUNS (subset, e.g. "q4 q5"); KEEP=1 keeps the build
+# directory.
 # Prints "RESULT: PASS" or "RESULT: FAIL ..."; exit status 0 only on PASS.
 set -u
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
@@ -42,7 +59,7 @@ GHDL="${GHDL:-/usr/local/bin/ghdl}"
 JOBS="${JOBS:-4}"
 MAIN="${MAIN:-$REPO/CORE/vhdl/main.vhd}"
 REF="${REF:-af35472}"
-RUNS="${RUNS:-q3 q2 q4 q5 q5r3 q5r4 q6 q7}"
+RUNS="${RUNS:-q3 q2 q4 q5 q5r3 q5r4 q6 q7 q8}"
 FLAGS=(--std=08 -frelaxed -fsynopsys)
 RUNOPTS=(--max-stack-alloc=0 --ieee-asserts=disable)
 BUILD="$(mktemp -d "${TMPDIR:-/tmp}/tb_cartquiet.XXXXXX")"
@@ -57,7 +74,7 @@ fi
 python3 -I "$HERE/gen_tb.py" "$MAIN" "$BUILD/main_ref.vhd" "$RTL/fpga64_sid_iec.vhd" "$BUILD" || fail "bench generation"
 cd "$BUILD" || exit 2
 for f in "$RTL/spram.vhd" "$RTL/dprom.vhd" "$REPO/M2M/vhdl/tdp_ram.vhd" "$REPO/M2M/vhdl/2port2clk_ram.vhd" \
-         "$RTL/fpga64_buslogic.vhd" "$RTL/video_vicII_656x.vhd" tb_cartquiet_pkg.vhd fpga64_sid_iec_tb.vhd \
+         "$RTL/fpga64_buslogic.vhd" video_vicII_656x_tb.vhd tb_cartquiet_pkg.vhd fpga64_sid_iec_tb.vhd \
          port_ref.vhd tb_cartquiet.vhd; do
   "$GHDL" -a "${FLAGS[@]}" "$f" > analysis.log 2>&1 || { cat analysis.log; fail "ghdl analysis $(basename "$f")"; }
 done
@@ -65,7 +82,7 @@ done
 run() { # tag
   local tag="$1" g=()
   case "$tag" in
-    q2|q3|q4|q5|q6|q7) g=("-gSCEN=$tag") ;;
+    q2|q3|q4|q5|q6|q7|q8) g=("-gSCEN=$tag") ;;
     q5r3) g=("-gSCEN=q5" "-gG_BOARD=MEGA65_R3") ;;
     q5r4) g=("-gSCEN=q5" "-gG_BOARD=MEGA65_R4") ;;
     *) echo "unknown run $tag"; return ;;
