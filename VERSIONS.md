@@ -209,6 +209,11 @@ Version 6 - MONTH DAY, 2026
   lower amount of glitches.
   (GitHub issue https://github.com/MJoergen/C64MEGA65/issues/206)
 
+* The Kung Fu Flash 2 (KFF2) works seamlessly on these machines, just as you
+  would expect it: No workarounds are needed. Learn more about the KFF2 and
+  about what applies to older machines at https://c64.mega65.org
+  (GitHub issue https://github.com/MJoergen/C64MEGA65/issues/233)
+
 ## Bugfixes
 
 * Fixed a silent disk image corruption that could occur when the file browser
