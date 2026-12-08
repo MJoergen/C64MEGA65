@@ -16,6 +16,17 @@ works with Joe3f00ff's genuine 1764 (section 1e, 6e). Open before the merge into
 hardware round for A24X3, the user's go. The checklist below is the one that led into round 5; it
 is kept as written.**
 
+**State on 2026-12-08: WIP-V6-A24X4 changes the port for every cartridge, the REU included.
+/ROML, /ROMH, /IO1 and /IO2 of a CPU access are asserted one tick after the address (the fix for
+the Idun cartridge, whose regression was reported in this issue; record `doc/dev-idun/README.md`).
+For the REC this means: /IO2 of an access to its registers at `$DF00` falls at the edge into tick
+18 instead of 17 (low for 15 ticks instead of 16), and that edge is also a rising edge of the
+port's dot clock (before: one tick ahead of it). Everything from the PHI2 fall of a register
+write to the start of the DMA, and the DMA itself, is unchanged: `tb_vicdma` passes as it is and
+`tb_recirq` in its four modes with its expectation for /IO2 moved to ticks 18 to 31. Simulated
+only. The hardware round planned for WIP-V6-A24X3 (section 7e) should be run with
+WIP-V6-A24X4.**
+
 **Resume checklist for the next session, once Joe3f00ff has posted his round-5 results:**
 
 1. Read this file completely, then `PROTOCOL-round5.md` (what he was asked to run) and section 7d

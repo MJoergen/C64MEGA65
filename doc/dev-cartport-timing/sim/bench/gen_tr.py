@@ -278,6 +278,7 @@ for b in BENCH:
         die(f"{b} is driven by spliced code and by the bench")
 
 TIE = {'pause_i': "'0'", 'c64_rom_i': '"01"',
+       'cart_quiet': "'0'", 'cart_quiet_q': "'0'",  # the quiet port in reset (cart_quiet_proc) is not spliced: live port
        'c64_exp_port_mode_i': '"0000"', 'cia1_pa_in': 'x"FF"', 'cia1_pb_in': 'x"FF"', 'hard_reset_n': "'1'",
        'cold_start_done': "'1'", 'reset_core_int_n': "'1'", 'restore_key_n': "'1'", 'rrnet_mk3_enabled': "'0'",
        'c64_cia_ver_i': "'0'", 'c64rom_we_i': "'0'", 'c64_clk_sd_i': "'0'", 'cartridge_loading_i': "'0'",

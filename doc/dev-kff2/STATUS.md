@@ -4,9 +4,9 @@ Branch `reu1764`, version WIP-V6-A24X3. The Kung Fu Flash 2 (KFF2, firmware gith
 
 ## Status
 
-- Candidate fix, built and verified in simulation: a quiet Expansion Port while the C64 is in reset (`CORE/vhdl/main.vhd`, `cart_quiet_proc`). Not proven on hardware, not yet tested on hardware.
+- The fix: a quiet Expansion Port while the C64 is in reset (`CORE/vhdl/main.vhd`, `cart_quiet_proc`). Verified in simulation, built with Vivado for R3 and R6, and confirmed on hardware: with WIP-V6-A24X3 the KFF2 starts and works on an R6 (issue #233, 2026-12-07).
 - Likely cause (not proven): since WIP-V6-A12 the address, the selects and R/W change on the port in the very clock edge in which PHI2 rises; in reset, with the VIC-II still fetching, that happens in every cycle of the KFF2's PHI2 check (see "Port timing by version").
-- The change makes the port static in reset. Live cycles are unchanged, i.e. they keep the timing of WIP-V6-A12 and later.
+- The change makes the port static in reset. Live cycles are unchanged by it, i.e. they keep the timing of WIP-V6-A12 and later; WIP-V6-A24X4 then moves the falling edge of the four selects one tick behind the address (issue #259, `doc/dev-idun/README.md`).
 
 ## The problem and the evidence
 
@@ -246,8 +246,8 @@ Every case below runs in the bench against the base commit's text; "identical" m
 ## What is not proven
 
 - **The electrical mechanism.** The KFF2 model of the bench encodes a hypothesis: any change of a port line other than PHI2, the dot clock and BA within a PHI2 period spoils that period. With that hypothesis the base commit never lets the KFF2 start and the change lets it start after 100 periods. Whether the real cause is ground bounce or crosstalk of the many lines that switch in the edge of the PHI2 rise (A15 is the pin next to PHI2), the Ultimax /ROMH strobes, or something else that the quiet port also removes, is not known. The bench guards the property "quiet port in reset"; it does not prove the mechanism.
-- **No hardware test yet.** The change is verified in simulation only and has not been synthesized with Vivado yet.
-- **The live cycles stay as they are.** The quiet port removes every simultaneous switching during the KFF2's checks, which the KFF2 runs while it holds the C64 in reset (at its power-up and before it starts a CRT). Outside of reset the port is unchanged, i.e. every CPU half still switches at the PHI2 rise as since WIP-V6-A12; no measurement of PHI2 in the KFF2's diagnostic mode exists for these versions. Whether this coincidence disturbs a KFF2 while the C64 runs (field report: on A16 with an extender the menu and PRGs worked, most CRTs and the cartridge's reset button did not) is not known.
+- **What the hardware test covers so far.** Built with Vivado 2022.2 for R3 and R6 on 2026-12-07 (on both boards the 21 pin-facing registers form one control set with `cart_quiet` as synchronous set). On an R6 the KFF2 starts and works with WIP-V6-A24X3, and a TeensyROM+ still works (issue #233). The EasyFlash 3, the 1541 Ultimate's Kernal replacement and the other items of the protocol below have not been reported.
+- **The live cycles stay as they are.** The quiet port removes every simultaneous switching during the KFF2's checks, which the KFF2 runs while it holds the C64 in reset (at its power-up and before it starts a CRT). Outside of reset the quiet port changes nothing, i.e. every CPU half still switches the address and R/W at the PHI2 rise as since WIP-V6-A12 (since WIP-V6-A24X4 the selects follow one tick later, issue #259); no measurement of PHI2 in the KFF2's diagnostic mode exists for these versions. Whether this coincidence disturbs a KFF2 while the C64 runs (field report: on A16 with an extender the menu and PRGs worked, most CRTs and the cartridge's reset button did not) is not known.
 - **"PHI2 first" again** (PHI2 rising one tick before the CPU half reaches the pins, as up to WIP-V6-A11): its two possible forms and the requirements that constrain them (TeensyROM, Idun, issues #220, #222, #227, the 1764 REU work of issue #259) are described in section 4 of the history analysis (the simulation scripts are in `doc/dev-kff2/tools/history/`). It is NOT implemented.
 
 ## Plan B (not implemented)
