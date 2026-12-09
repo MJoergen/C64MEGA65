@@ -1,7 +1,7 @@
 Commodore 64 for MEGA65 aka C64MEGA65
 =====================================
 
-done in 2025 by
+done in 2026 by
     * MJoergen   github.com/MJoergen
     * sy2002     github.com/sy2002     www.sy2002.de
 
@@ -51,6 +51,9 @@ Thanks to Mikey351AU for finding and fixing in 2026 a bug that had been in our
 FAT32 library since 2016. This makes reading SD cards more robust: no more
 sporadic "Error code: 2704" on MEGA65-formatted cards and fewer errors on
 PC-formatted cards.
+
+Thanks to Videodr0me for making NTSC sprite timing is cycle-exact, which for
+example leads to a smooth status bar in River Raid.
 
 C64MEGA65:
 ----------
