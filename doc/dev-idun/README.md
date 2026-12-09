@@ -1,12 +1,12 @@
 # The Idun cartridge and the order of address and selects on the Expansion Port (issue #259)
 
-Branch `reu1764`, version WIP-V6-A24X4. The Idun cartridge (a Raspberry Pi with a Propeller P8X32A microcontroller on the Expansion Port, github.com/idun-project) worked with WIP-V6-A9X2, A9X3 and A16X1 and fails with WIP-V6-A24X2 and A24X3 on a MEGA65 R6. This record describes the cause, the change that removes it (a select line is asserted one clock tick after the address), what was done to keep every other cartridge unaffected, and what remains to be confirmed on hardware.
+Branch `reu1764`, version WIP-V6-A24X4. The Idun cartridge (a Raspberry Pi with a Propeller P8X32A microcontroller on the Expansion Port, github.com/idun-project) worked with WIP-V6-A9X2, A9X3 and A16X1 and fails with WIP-V6-A24X2 and A24X3 on a MEGA65 R6. This record describes the cause, the change that removes it (a select line is asserted one clock tick after the address), what was done to keep every other cartridge unaffected, and what has been confirmed on hardware.
 
 ## Status
 
 - The cause is a property of the port since WIP-V6-A9X2, not one of the REU or Kung Fu Flash 2 changes of this branch: the address and the four selects (/ROML, /ROMH, /IO1, /IO2) left the FPGA at the same clock edge, and which of them a cartridge saw first was decided by a few nanoseconds of routing, different for every build. The mechanism is proven in simulation with a model of the cartridge that follows its firmware. The routing delays of the failing builds were not measured.
 - WIP-V6-A24X4 asserts a select one `clk_main_i` tick (31.7 ns in PAL, 30.6 ns in NTSC) after its address and releases it as before. Nothing else on the port changes.
-- Verified in simulation. Not built with Vivado and not tested on hardware at the time of writing.
+- Verified in simulation and confirmed on hardware for the Idun: its author tested WIP-V6-A24X4 extensively on an R6 in PAL and NTSC, and the cartridge worked as expected in all tests (issue #259, 2026-12-08). The retests of the other cartridges are not complete (see "What is not proven").
 
 ## The report
 
@@ -209,11 +209,11 @@ Not covered by any bench: delays in nanoseconds between the FPGA and the connect
 
 ## What is not proven
 
-- **Hardware.** The change is verified in simulation only. It has not been built with Vivado and no cartridge has run with it.
+- **Hardware, other cartridges.** On hardware only the Idun has run with the change so far (R6, PAL and NTSC). The Kung Fu Flash 2, the TeensyROM+, the genuine REUs and the other cartridges of the test list have not been reported yet.
 - **The Kung Fu Flash margin.** It rests on the microcontroller's own latency between its timer and its pin read, which is not in the firmware source. The estimate comes from the cartridge's documented behavior on real machines. A Kung Fu Flash 2 has never been run in NTSC on this core in any version.
 - **The delays between FPGA and connector.** The port's outputs are fabric flip-flops with a LUT in front of the pad and no output timing constraints. The rule makes the order of address and select independent of these delays as long as they differ by less than a tick; that they do is an expectation (clock-to-pad times of a few nanoseconds), not a measurement of a build.
 - **Cartridges whose logic is not public** (GMod2, Retro Replay, IDE64, the CP/M cartridge, BackBit, Turbo Chameleon): covered only by the general argument that every select-related time stays on the generous side of a real C64.
-- **The cause of the Idun's failure on the tester's machine** is proven as a mechanism in simulation, not by a measurement on that machine (see "What is not known about the cause").
+- **The cause of the Idun's failure on the tester's machine** is proven as a mechanism in simulation and supported by the fact that the rule cured it on that machine; the delays themselves were not measured (see "What is not known about the cause").
 
 ## Hardware test
 

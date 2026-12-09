@@ -23,8 +23,9 @@ For the REC this means: /IO2 of an access to its registers at `$DF00` falls at t
 18 instead of 17 (low for 15 ticks instead of 16), and that edge is also a rising edge of the
 port's dot clock (before: one tick ahead of it). Everything from the PHI2 fall of a register
 write to the start of the DMA, and the DMA itself, is unchanged: `tb_vicdma` passes as it is and
-`tb_recirq` in its four modes with its expectation for /IO2 moved to ticks 18 to 31. Simulated
-only. The hardware round planned for WIP-V6-A24X3 (section 7e) should be run with
+`tb_recirq` in its four modes with its expectation for /IO2 moved to ticks 18 to 31. The Idun
+is confirmed on hardware with it (R6, PAL and NTSC); a genuine REU has not run with it yet. The
+hardware round planned for WIP-V6-A24X3 (section 7e) should be run with
 WIP-V6-A24X4.**
 
 **Resume checklist for the next session, once Joe3f00ff has posted his round-5 results:**
