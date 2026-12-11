@@ -22,8 +22,8 @@
 -- delivers them; each one is ANDed into the CIA input of its bit. joy_1_*_n_o and joy_2_*_n_o are the
 -- lines that the C64 pulls low (GitHub issue #98): bits 0 to 4 of CIA1 port B (C64 port 1) and port A
 -- (C64 port 2), "data register or not direction register", so a line is '0' exactly while its bit is
--- an output with a 0, apart from the guard for power-up and reset (see below). They are
--- combinational; debouncer.vhd registers them.
+-- an output with a 0, apart from the guard for power-up (see below). They are combinational;
+-- debouncer.vhd registers them.
 --
 -- MiSTer2MEGA65 done by sy2002 and MJoergen in 2022 and licensed under GPL v3
 ---------------------------------------------------------------------------------------------------------
@@ -198,10 +198,8 @@ signal left_shift_n  : std_logic;
 signal right_shift_n : std_logic;
 
 -- Joystick outputs (GitHub issue #98): joy_out_seen is '1' from the first clock edge at which the CIA
--- showed bits 0 to 4 of both ports at '1' and is never cleared; joy_out_on is '1' while the outputs
--- follow the CIA
+-- showed bits 0 to 4 of both ports at '1' and is never cleared; from then on the outputs follow the CIA
 signal joy_out_seen  : std_logic := '0';
-signal joy_out_on    : std_logic;
 
 begin
 
@@ -210,9 +208,10 @@ begin
    --
    -- joy_1_*_n_o are bits 0 to 4 of CIA1 port B (C64 port 1), joy_2_*_n_o those
    -- of port A (C64 port 2): up, down, left, right, fire. They stay '1' until the
-   -- CIA has shown all ten bits at '1' once (its output registers are 0 after
-   -- configuration) and while reset_i is '1' (they keep their value for up to two
-   -- C64 cycles into a reset).
+   -- CIA has shown all ten bits at '1' once: its output registers are 0 after
+   -- the configuration of the FPGA until its first clock enable. A reset needs no
+   -- guard: it clears the registers of the CIA, and the outputs follow, so that a
+   -- line that a program held low is released once, as on a real C64.
    ------------------------------------------------------------------------------
 
    joy_out_guard_proc : process (clk_main_i)
@@ -224,18 +223,16 @@ begin
       end if;
    end process joy_out_guard_proc;
 
-   joy_out_on      <= joy_out_seen and not reset_i;
-
-   joy_1_up_n_o    <= cia1_pbo_i(0) when joy_out_on = '1' else '1';
-   joy_1_down_n_o  <= cia1_pbo_i(1) when joy_out_on = '1' else '1';
-   joy_1_left_n_o  <= cia1_pbo_i(2) when joy_out_on = '1' else '1';
-   joy_1_right_n_o <= cia1_pbo_i(3) when joy_out_on = '1' else '1';
-   joy_1_fire_n_o  <= cia1_pbo_i(4) when joy_out_on = '1' else '1';
-   joy_2_up_n_o    <= cia1_pao_i(0) when joy_out_on = '1' else '1';
-   joy_2_down_n_o  <= cia1_pao_i(1) when joy_out_on = '1' else '1';
-   joy_2_left_n_o  <= cia1_pao_i(2) when joy_out_on = '1' else '1';
-   joy_2_right_n_o <= cia1_pao_i(3) when joy_out_on = '1' else '1';
-   joy_2_fire_n_o  <= cia1_pao_i(4) when joy_out_on = '1' else '1';
+   joy_1_up_n_o    <= cia1_pbo_i(0) when joy_out_seen = '1' else '1';
+   joy_1_down_n_o  <= cia1_pbo_i(1) when joy_out_seen = '1' else '1';
+   joy_1_left_n_o  <= cia1_pbo_i(2) when joy_out_seen = '1' else '1';
+   joy_1_right_n_o <= cia1_pbo_i(3) when joy_out_seen = '1' else '1';
+   joy_1_fire_n_o  <= cia1_pbo_i(4) when joy_out_seen = '1' else '1';
+   joy_2_up_n_o    <= cia1_pao_i(0) when joy_out_seen = '1' else '1';
+   joy_2_down_n_o  <= cia1_pao_i(1) when joy_out_seen = '1' else '1';
+   joy_2_left_n_o  <= cia1_pao_i(2) when joy_out_seen = '1' else '1';
+   joy_2_right_n_o <= cia1_pao_i(3) when joy_out_seen = '1' else '1';
+   joy_2_fire_n_o  <= cia1_pao_i(4) when joy_out_seen = '1' else '1';
 
    restore_n   <= key_pressed_n(m65_restore);
 
