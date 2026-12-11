@@ -99,7 +99,12 @@ MUTANTS = [
     ("mask_start_one_short", "debouncer", TC, EDG,
      [(MASK, "      masked(i) <= '1' when guard_cnt(i) /= 0 else '0';")]),
     ("mask_end_one_short", "debouncer", TC, EDG, [(LOAD, "               guard_cnt(i) <= G_GUARD - 1;")]),
-    ("mask_end_one_short_g1", "debouncer", TC, EDG + " -gG_GUARD=1", [(LOAD, "               guard_cnt(i) <= G_GUARD - 1;")]),
+    ("mask_end_one_short_g1", "debouncer", TC, EDG + " -gG_GUARD=1 -gG_DEFAULT=false", [(LOAD, "               guard_cnt(i) <= G_GUARD - 1;")]),
+    # the value that ships: the default of G_GUARD in the entity (framework.vhd maps none)
+    ("guard_default_64", "debouncer", TC, EDG,
+     [("   G_GUARD            : in natural := 96", "   G_GUARD            : in natural := 64")]),
+    ("guard_default_0", "debouncer", TC, EDG,
+     [("   G_GUARD            : in natural := 96", "   G_GUARD            : in natural := 0")]),
     ("mask_per_socket", "debouncer", TC, INP,
      [(MASK, "      masked(i) <= '1' when pull_n(5 * (i / 5) + 4 downto 5 * (i / 5)) /= \"11111\" or guard_cnt(i) /= 0 else '0';"),
       (CNT_IF, "            if pull_n(5 * (i / 5) + 4 downto 5 * (i / 5)) /= \"11111\" then\n               guard_cnt(i) <= G_GUARD;")]),

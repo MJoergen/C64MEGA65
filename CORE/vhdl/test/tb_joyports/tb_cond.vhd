@@ -1,7 +1,8 @@
 ----------------------------------------------------------------------------------
 -- Bi-directional joystick ports (GitHub issue #98): the conditioning alone (M2M/vhdl/debouncer.vhd)
 --
--- DUT: debouncer (generic G_GUARD). Beside it:
+-- DUT: debouncer, without a mapping of G_GUARD (the default of its entity, as in framework.vhd) while
+-- G_DEFAULT is true, with G_GUARD of the bench otherwise. Beside it:
 --   ref    debouncer_ref, the entity of commit 8398d05 (renamed by run.sh), with the same inputs
 --   model  sections 4.1 and 4.2 of doc/dev-joyports/SPEC.md, written from the text: the expected
 --          pull of every line (m_pull), the synchronizer (m_live), the mask as "pull is '0' in this
@@ -59,7 +60,9 @@ entity tb_cond is
    generic (
       G_PART     : string   := "inputs";
       G_SEED     : positive := 1;
-      G_GUARD    : natural  := 96;
+      G_GUARD    : natural  := 96;         -- the mask of the model (and of the DUT if G_DEFAULT is false)
+      G_DEFAULT  : boolean  := true;       -- true: the DUT without a mapping of G_GUARD, with the default of its
+                                           -- entity as in framework.vhd; G_GUARD has to be 96, the value that ships
       G_CLK_HZ   : positive := 31_527_778;     -- clock of the bench
       G_FREQ     : positive := 31_527_778;     -- CLK_FREQ of the debouncers (times of the 1 ms filter and the mice)
       G_CYCLES   : positive := 400_000;        -- length of the random parts in clock cycles
@@ -173,24 +176,58 @@ begin
    -- DUT and ref
    ------------------------------------------------------------------------------
 
-   dut : entity work.debouncer
-      generic map (CLK_FREQ => G_FREQ, G_GUARD => G_GUARD)
-      port map (
-         clk => clk, reset_n => reset_n, flip_joys_i => flip, joy_1_on => on1, joy_2_on => on2,
-         joy_1_up_n => pins(0), joy_1_down_n => pins(1), joy_1_left_n => pins(2),
-         joy_1_right_n => pins(3), joy_1_fire_n => pins(4),
-         dbnce_joy1_up_n => d1(0), dbnce_joy1_down_n => d1(1), dbnce_joy1_left_n => d1(2),
-         dbnce_joy1_right_n => d1(3), dbnce_joy1_fire_n => d1(4),
-         joy_2_up_n => pins(5), joy_2_down_n => pins(6), joy_2_left_n => pins(7),
-         joy_2_right_n => pins(8), joy_2_fire_n => pins(9),
-         dbnce_joy2_up_n => d2(0), dbnce_joy2_down_n => d2(1), dbnce_joy2_left_n => d2(2),
-         dbnce_joy2_right_n => d2(3), dbnce_joy2_fire_n => d2(4),
-         c64_pull_1_n_i => c64p1, c64_pull_2_n_i => c64p2,
-         sock_pull_1_n_o => sp1, sock_pull_2_n_o => sp2,
-         amiga_i => amiga, amiga_rclick_i => rclick_sw, mega_key_n_i => mega_n,
-         pot1_x_i => pots_in(0), pot1_y_i => pots_in(1), pot2_x_i => pots_in(2), pot2_y_i => pots_in(3),
-         pot1_x_o => dpots(0), pot1_y_o => dpots(1), pot2_x_o => dpots(2), pot2_y_o => dpots(3)
-      );
+   -- the DUT with the default of G_GUARD of its entity (as framework.vhd instantiates it), or with G_GUARD
+   gen_dut_default : if G_DEFAULT generate
+      dut : entity work.debouncer
+         generic map (CLK_FREQ => G_FREQ)
+         port map (
+            clk => clk, reset_n => reset_n, flip_joys_i => flip, joy_1_on => on1, joy_2_on => on2,
+            joy_1_up_n => pins(0), joy_1_down_n => pins(1), joy_1_left_n => pins(2),
+            joy_1_right_n => pins(3), joy_1_fire_n => pins(4),
+            dbnce_joy1_up_n => d1(0), dbnce_joy1_down_n => d1(1), dbnce_joy1_left_n => d1(2),
+            dbnce_joy1_right_n => d1(3), dbnce_joy1_fire_n => d1(4),
+            joy_2_up_n => pins(5), joy_2_down_n => pins(6), joy_2_left_n => pins(7),
+            joy_2_right_n => pins(8), joy_2_fire_n => pins(9),
+            dbnce_joy2_up_n => d2(0), dbnce_joy2_down_n => d2(1), dbnce_joy2_left_n => d2(2),
+            dbnce_joy2_right_n => d2(3), dbnce_joy2_fire_n => d2(4),
+            c64_pull_1_n_i => c64p1, c64_pull_2_n_i => c64p2,
+            sock_pull_1_n_o => sp1, sock_pull_2_n_o => sp2,
+            amiga_i => amiga, amiga_rclick_i => rclick_sw, mega_key_n_i => mega_n,
+            pot1_x_i => pots_in(0), pot1_y_i => pots_in(1), pot2_x_i => pots_in(2), pot2_y_i => pots_in(3),
+            pot1_x_o => dpots(0), pot1_y_o => dpots(1), pot2_x_o => dpots(2), pot2_y_o => dpots(3)
+         );
+   end generate gen_dut_default;
+
+   gen_dut_mapped : if not G_DEFAULT generate
+      dut : entity work.debouncer
+         generic map (CLK_FREQ => G_FREQ, G_GUARD => G_GUARD)
+         port map (
+            clk => clk, reset_n => reset_n, flip_joys_i => flip, joy_1_on => on1, joy_2_on => on2,
+            joy_1_up_n => pins(0), joy_1_down_n => pins(1), joy_1_left_n => pins(2),
+            joy_1_right_n => pins(3), joy_1_fire_n => pins(4),
+            dbnce_joy1_up_n => d1(0), dbnce_joy1_down_n => d1(1), dbnce_joy1_left_n => d1(2),
+            dbnce_joy1_right_n => d1(3), dbnce_joy1_fire_n => d1(4),
+            joy_2_up_n => pins(5), joy_2_down_n => pins(6), joy_2_left_n => pins(7),
+            joy_2_right_n => pins(8), joy_2_fire_n => pins(9),
+            dbnce_joy2_up_n => d2(0), dbnce_joy2_down_n => d2(1), dbnce_joy2_left_n => d2(2),
+            dbnce_joy2_right_n => d2(3), dbnce_joy2_fire_n => d2(4),
+            c64_pull_1_n_i => c64p1, c64_pull_2_n_i => c64p2,
+            sock_pull_1_n_o => sp1, sock_pull_2_n_o => sp2,
+            amiga_i => amiga, amiga_rclick_i => rclick_sw, mega_key_n_i => mega_n,
+            pot1_x_i => pots_in(0), pot1_y_i => pots_in(1), pot2_x_i => pots_in(2), pot2_y_i => pots_in(3),
+            pot1_x_o => dpots(0), pot1_y_o => dpots(1), pot2_x_o => dpots(2), pot2_y_o => dpots(3)
+         );
+   end generate gen_dut_mapped;
+
+   guard_arg_proc : process
+   begin
+      if G_DEFAULT and G_GUARD /= 96 then
+         report "TB_ERROR: G_DEFAULT true needs G_GUARD 96, the value that ships; -gG_DEFAULT=false sweeps G_GUARD" severity error;
+         report "TB: RESULT FAIL" severity note;
+         stop;
+      end if;
+      wait;
+   end process guard_arg_proc;
 
    ref : entity work.debouncer_ref
       generic map (CLK_FREQ => G_FREQ)

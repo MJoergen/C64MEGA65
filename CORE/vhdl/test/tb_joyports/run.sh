@@ -205,8 +205,8 @@ if want cond; then
    job cond_outputs_1     run "$M" tb_cond "-gG_PART=outputs -gG_SEED=1 -gG_CYCLES=$NC"
    job cond_inputs_1      run "$M" tb_cond "-gG_PART=inputs -gG_SEED=1 -gG_CYCLES=$NC"
    job cond_edges_96      run "$M" tb_cond "-gG_PART=edges -gG_SEED=1"
-   job cond_edges_1       run "$M" tb_cond "-gG_PART=edges -gG_SEED=2 -gG_GUARD=1"
-   job cond_edges_150     run "$M" tb_cond "-gG_PART=edges -gG_SEED=3 -gG_GUARD=150"
+   job cond_edges_1       run "$M" tb_cond "-gG_PART=edges -gG_SEED=2 -gG_GUARD=1 -gG_DEFAULT=false"
+   job cond_edges_150     run "$M" tb_cond "-gG_PART=edges -gG_SEED=3 -gG_GUARD=150 -gG_DEFAULT=false"
    job cond_echo_96       run "$M" tb_cond "-gG_PART=echo -gG_SEED=1 -gG_CYCLES=$NC"
    job cond_powerup_1     run "$M" tb_cond "-gG_PART=powerup -gG_SEED=1"
    job cond_powerup_2     run "$M" tb_cond "-gG_PART=powerup -gG_SEED=2"
@@ -216,10 +216,10 @@ if want cond; then
       job cond_identity_pal  run "$M" tb_cond "-gG_PART=identity -gG_SEED=3 -gG_CYCLES=$((NI * 4))"
       job cond_outputs_2     run "$M" tb_cond "-gG_PART=outputs -gG_SEED=2 -gG_CYCLES=$NC"
       job cond_inputs_2      run "$M" tb_cond "-gG_PART=inputs -gG_SEED=2 -gG_CYCLES=$NC"
-      job cond_inputs_g1     run "$M" tb_cond "-gG_PART=inputs -gG_SEED=3 -gG_CYCLES=$NC -gG_GUARD=1"
-      job cond_inputs_g150   run "$M" tb_cond "-gG_PART=inputs -gG_SEED=4 -gG_CYCLES=$NC -gG_GUARD=150"
+      job cond_inputs_g1     run "$M" tb_cond "-gG_PART=inputs -gG_SEED=3 -gG_CYCLES=$NC -gG_GUARD=1 -gG_DEFAULT=false"
+      job cond_inputs_g150   run "$M" tb_cond "-gG_PART=inputs -gG_SEED=4 -gG_CYCLES=$NC -gG_GUARD=150 -gG_DEFAULT=false"
       job cond_edges_96b     run "$M" tb_cond "-gG_PART=edges -gG_SEED=4"
-      job cond_echo_10       run "$M" tb_cond "-gG_PART=echo -gG_SEED=2 -gG_CYCLES=$NC -gG_GUARD=10"
+      job cond_echo_10       run "$M" tb_cond "-gG_PART=echo -gG_SEED=2 -gG_CYCLES=$NC -gG_GUARD=10 -gG_DEFAULT=false"
    fi
 fi
 if want keyb; then

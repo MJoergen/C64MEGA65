@@ -56,7 +56,8 @@
 --             the longest rise time of a released line that the read still sees as high (a sweep);
 --             the read 2 cycles after the write (turbo) gets the value from before the pull-down
 --
--- G_CLK_HZ is the clock of the bench (the PAL core clock by default; NTSC 32,727,273). G_KBCHECK false
+-- G_CLK_HZ is the clock of the bench (the PAL core clock by default; NTSC 32,727,273). The debouncer has
+-- no mapping of G_GUARD: it runs with the default of its entity, as in framework.vhd. G_KBCHECK false
 -- leaves out the check of the outputs of keyboard.vhd in every cycle, so that a mutant of the guard has
 -- to be found by the checks of the pins alone.
 --
@@ -74,7 +75,6 @@ entity tb_chain is
       G_PART     : string   := "snes";
       G_SEED     : positive := 1;
       G_CLK_HZ   : positive := 31_527_778;
-      G_GUARD    : natural  := 96;
       G_FLIP     : natural  := 0;          -- port switcher: 0 off, 1 on
       G_PORT     : natural  := 2;          -- the C64 port of a device on one port
       G_VARIANT  : natural  := 0;          -- multijoy: 0 original, 1 Protovision
@@ -304,7 +304,7 @@ begin
    ------------------------------------------------------------------------------
 
    deb : entity work.debouncer
-      generic map (CLK_FREQ => 31_527_778, G_GUARD => G_GUARD)
+      generic map (CLK_FREQ => 31_527_778)                  -- G_GUARD: the default of the entity, as in framework.vhd
       port map (
          clk => clk, reset_n => '1', flip_joys_i => C_FLIP, joy_1_on => '1', joy_2_on => '1',
          joy_1_up_n => lvl(0), joy_1_down_n => lvl(1), joy_1_left_n => lvl(2),
@@ -1385,7 +1385,7 @@ begin
          note("TB: STA $DC00 then LDA $DC00: pa_out changes " & integer'image(d_pa) & " clock cycles after the edge that " &
               "takes the write; the CIA samples the read " & integer'image(d_smp) & " clock cycles (" & nsec(d_smp) &
               ") after the change of pa_out; the register has released the pin for " & integer'image(d_pin) &
-              " clock cycles; the mask (G_GUARD " & integer'image(G_GUARD) & ") ended " & integer'image(d_pin - G_GUARD) &
+              " clock cycles; the mask (96 cycles) ended " & integer'image(d_pin - 96) &
               " clock cycles before the sample; the pin had " & integer'image(d_pin - 2) & " clock cycles (" &
               nsec(d_pin - 2) & ") to rise before the first synchronizer stage took the value that the CIA reads");
          if d_pa /= 3 or d_smp /= 125 or d_pin /= 124 then

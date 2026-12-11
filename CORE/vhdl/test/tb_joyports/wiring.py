@@ -303,7 +303,7 @@ def count(code, name):
     return len(re.findall(rf"\b{name}\b", code, re.I))
 
 
-def static_checks(tree):
+def static_checks(tree, base):
     errs, notes = [], []
     # keyboard.vhd
     kc = strip_comments(tree["keyboard"])
@@ -394,6 +394,36 @@ def static_checks(tree):
         notes.append("framework.vhd: c64_pull_<p>_n_i(k) <= main_joy<p>_<line>_n_i, sock_pull_<p>_n_o(k) => "
                      "joy_<p>_<line>_n_o for up, down, left, right, fire at k = 0 .. 4; each of the twenty names "
                      "only in its port and this association")
+    # the associations of i_joy_debouncer in the base commit are all still there and unchanged; the only
+    # new ones are the bits of the four new ports
+    _, dbb = block(base["framework"], "i_joy_debouncer")
+    norm = lambda a: (a[0], a[1], " ".join(a[2].lower().split()))
+    ba = collections.Counter(norm(a) for a in assocs(dbb)) if dbb else collections.Counter()
+    na = collections.Counter(norm(a) for a in da)
+    new_ports = ("c64_pull_1_n_i", "c64_pull_2_n_i", "sock_pull_1_n_o", "sock_pull_2_n_o")
+    bad = []
+    if not ba:
+        bad.append("i_joy_debouncer not found in the base commit")
+    for f, r, a in sorted((ba - na).elements(), key=str):
+        bad.append(f"the association {f}{'(' + r + ')' if r else ''} => {a} of the base commit is missing or changed")
+    for f, r, a in sorted((na - ba).elements(), key=str):
+        if f not in new_ports or r is None:
+            bad.append(f"new association {f}{'(' + r + ')' if r else ''} => {a}: only the bits of the four new ports may be added")
+    for x in bad:
+        errs.append(f"framework.vhd: {x}")
+    if not bad:
+        notes.append(f"framework.vhd: the {sum(ba.values())} associations of i_joy_debouncer of the base commit (clock, "
+                     f"reset, port switcher, on/off, pins, lines to the core, Amiga settings, MEGA key, paddles, "
+                     f"CLK_FREQ) are unchanged; the {sum((na - ba).values())} new ones are the bits of the four new ports")
+    # the value of G_GUARD that ships: not mapped by framework.vhd (or 96), the default of the entity 96
+    g = actual(da, "g_guard")
+    if g is not None and g != "96":
+        errs.append(f"framework.vhd: i_joy_debouncer maps G_GUARD => {g}, expected no mapping or 96")
+    if not re.search(r"^\s*G_GUARD\s*:\s*in\s+natural\s*:=\s*96\s*;?\s*$", strip_comments(tree["debouncer"]), re.M | re.I):
+        errs.append("debouncer.vhd: the default of G_GUARD is not 96")
+    elif g is None or g == "96":
+        notes.append("framework.vhd maps no G_GUARD" + (" other than 96" if g else "") + "; the default of G_GUARD in "
+                     "debouncer.vhd is 96 (the value that ships)")
     # async_reg
     dcode = strip_comments(tree["debouncer"])
     if not (re.search(r'attribute\s+async_reg\s+of\s+pins_d\s*:\s*signal\s+is\s+"true"\s*;', dcode, re.I) and
@@ -407,7 +437,7 @@ def static_checks(tree):
 def run_checks(tree, base, ghdl, build):
     g = Ghdl(ghdl, build)
     e1, n1 = ghdl_checks(tree, base, g)
-    e2, n2 = static_checks(tree)
+    e2, n2 = static_checks(tree, base)
     return e1, e2, n1 + n2
 
 
@@ -449,6 +479,11 @@ def mutants():
         ("keyboard_output_twice", "keyboard", [("   joy_2_fire_n_o  <= cia1_pao_i(4) when joy_out_seen = '1' else '1';",
                                                 "   joy_2_fire_n_o  <= cia1_pao_i(4) when joy_out_seen = '1' else '1';\n   joy_2_fire_n_o  <= '1';")]),
         ("async_reg_missing", "debouncer", [('attribute async_reg of live_n : signal is "true";', "")]),
+        ("fw_debouncer_reset_tied", F, [("         reset_n              => not main_rst_i,", "         reset_n              => '1',")]),
+        ("fw_debouncer_joy2_on_tied", F, [("         joy_2_on             => main_csr_joy2_on,", "         joy_2_on             => '1',")]),
+        ("fw_debouncer_guard_mapped", F, [("         CLK_FREQ             => CORE_CLK_SPEED\n",
+                                           "         CLK_FREQ             => CORE_CLK_SPEED,\n         G_GUARD              => 64\n")]),
+        ("guard_default_64", "debouncer", [("   G_GUARD            : in natural := 96", "   G_GUARD            : in natural := 64")]),
     ]
     return ms
 
