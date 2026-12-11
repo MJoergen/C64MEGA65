@@ -44,11 +44,11 @@
 --   outputs at '1'.
 --
 -- G_PART = "identity": amiga_i = "00", random activity on all inputs, also on amiga_rclick_i,
--- mega_key_n_i and the lines that the core pulls low.
+-- mega_key_n_i and the lines that the core pulls low, with resets during bursts of pulls.
 -- G_PART = "modes": all 32 combinations of flip_joys_i, amiga_i(0), amiga_i(1), joy_1_on and
 -- joy_2_on, switched while everything runs; amiga_rclick_i = "00" while mega_key_n_i and the
--- lines that the core pulls low change at random. Both parts fail if the coverage of the model of
--- issue #98 stays below the floors C_CV_*.
+-- lines that the core pulls low change at random, with resets during bursts of pulls. Both parts
+-- fail if the coverage of the model of issue #98 stays below the floors C_CV_*.
 -- G_PART = "rule": G_EPISODES episodes with random settings, of four kinds in turn: a press of
 -- socket 0, a press of socket 1, presses of both sockets a few clock cycles apart (both orders of
 -- pressing and of releasing), and one socket held for a whole press of the other (each socket in
@@ -102,16 +102,19 @@ architecture sim of tb_amiga_ports is
    constant C_MIN_COV  : natural := 4;
    constant C_BG       : boolean := G_PART = "identity" or G_PART = "modes"; -- random key in the background
    -- parts identity and modes: the coverage of the model of issue #98 has to reach these numbers of
-   -- comparisons (cv_pulled, cv_masked, cv_amiga, cv_off)
+   -- comparisons (cv_pulled, cv_masked, cv_amiga, cv_off, cv_reset)
    constant C_CV_PULLED : natural := 10000;
    constant C_CV_MASKED : natural := 1000;
    constant C_CV_AMIGA  : natural := 10000;
    constant C_CV_OFF    : natural := 10000;
+   constant C_CV_RESET  : natural := 1000;
 
    signal clk        : std_logic := '0';
    signal running    : boolean   := true;
 
-   signal reset_n    : std_logic := '1';
+   signal reset_n    : std_logic := '1';                  -- reset_st and reset_pl, for all instances
+   signal reset_st   : std_logic := '1';                  -- the resets of the process stim
+   signal reset_pl   : std_logic := '1';                  -- the resets during bursts of pulls
    signal flip       : std_logic := '0';
    signal on1        : std_logic := '1';
    signal on2        : std_logic := '1';
@@ -195,11 +198,14 @@ architecture sim of tb_amiga_ports is
    signal id2_checks  : natural := 0;
    -- coverage of the model of issue #98, in comparisons: a socket in C64 mode with a pin pulled low;
    -- a masked line of a socket in C64 mode whose held value differs from the synchronized pin; a
-   -- socket in Amiga mode, and a socket whose C64 port is off, while the core pulls on that port
+   -- socket in Amiga mode, and a socket whose C64 port is off, while the core pulls on that port; a
+   -- socket in C64 mode whose port is on, while the core pulls on that port and reset_n is '0'
    signal cv_pulled   : natural := 0;
    signal cv_masked   : natural := 0;
    signal cv_amiga    : natural := 0;
    signal cv_off      : natural := 0;
+   signal cv_reset    : natural := 0;
+   signal n_rst_pl    : natural := 0;       -- resets during bursts of pulls
    signal rc_checks   : natural := 0;
    signal lc_checks   : natural := 0;
    signal btn_changes : natural := 0;
@@ -248,6 +254,8 @@ architecture sim of tb_amiga_ports is
 begin
 
    clk <= not clk after C_HALF when running;
+
+   reset_n <= reset_st and reset_pl;
 
    key       <= key_bg    when C_BG else key_st;
    rclick    <= rclick_bg when C_BG else rclick_st;
@@ -522,6 +530,7 @@ begin
       variable nmk   : natural := 0;
       variable nam   : natural := 0;
       variable noff  : natural := 0;
+      variable nrs   : natural := 0;
    begin
       wait on clk, dut_j, prev_j, sk, dut_px, dut_py, prev_px, prev_py, mr_x, mr_y, mr_right,
               mr_middle, flip, on1, on2, amiga, rclick, key, pin_x, pin_y, reset_n, mq, pr_rc,
@@ -650,6 +659,9 @@ begin
             elsif not on_p and amiga(s) = '0' then
                noff := noff + 1;
             end if;
+            if reset_n = '0' and on_p and amiga(s) = '0' then
+               nrs := nrs + 1;
+            end if;
          end if;
       end loop;
       n := n + 1;
@@ -662,6 +674,7 @@ begin
       cv_masked  <= nmk;
       cv_amiga   <= nam;
       cv_off     <= noff;
+      cv_reset   <= nrs;
    end process checker;
 
    ---------------------------------------------------------------------------------------------
@@ -935,15 +948,20 @@ begin
 
    -- the lines that the core pulls low, outside of the parts rule and directed (issue #98): after a
    -- pause of 0.1 to 2 ms a burst of 1 to 30 changes of random lines of one C64 port, each held for
-   -- 1 to 8 clock cycles (40 %), 9 to 200 (40 %) or 201 to 5000 (20 %), then all five released. The
-   -- bits come from registers of the core clock domain: they change right after a rising edge.
+   -- 1 to 8 clock cycles (40 %), 9 to 200 (40 %) or 201 to 5000 (20 %), then all five released. In
+   -- 30 % of the bursts a reset of 3 to 1600 clock cycles (reset_pl) begins at a random change of
+   -- the burst; it ends early when the burst ends. The bits and the reset come from registers of the
+   -- core clock domain: they change right after a rising edge.
    pulls : process
-      variable r : rng_t := rng_init(400 + G_SEED);
-      variable q : real;
-      variable p : integer;
-      variable k : integer;
-      variable n : integer;
-      variable w : integer;
+      variable r   : rng_t := rng_init(400 + G_SEED);
+      variable q   : real;
+      variable p   : integer;
+      variable k   : integer;
+      variable n   : integer;
+      variable w   : integer;
+      variable ri  : integer;          -- the change of the burst at which a reset begins, 0: none
+      variable rl  : integer := 0;     -- clock cycles left of the reset
+      variable nrp : natural := 0;
    begin
       if not C_BG then
          wait;
@@ -954,9 +972,20 @@ begin
          wait until rising_edge(clk);
          rand_int(r, 0, 1, p);
          rand_int(r, 1, 30, n);
+         rand(r, q);
+         ri := 0;
+         if q < 0.3 then
+            rand_int(r, 1, n, ri);
+         end if;
          for i in 1 to n loop
             rand_int(r, 0, 4, k);
             c64p(p)(k) <= not c64p(p)(k);
+            if i = ri then
+               reset_pl <= '0';
+               rand_int(r, 3, 1600, rl);
+               nrp := nrp + 1;
+               n_rst_pl <= nrp;
+            end if;
             rand(r, q);
             if q < 0.4 then
                rand_int(r, 1, 8, w);
@@ -967,9 +996,17 @@ begin
             end if;
             for j in 1 to w loop
                wait until rising_edge(clk);
+               if rl > 0 then
+                  rl := rl - 1;
+                  if rl = 0 then
+                     reset_pl <= '1';
+                  end if;
+               end if;
             end loop;
          end loop;
-         c64p(p) <= "11111";
+         c64p(p)  <= "11111";
+         reset_pl <= '1';
+         rl       := 0;
       end loop;
    end process pulls;
 
@@ -1212,10 +1249,10 @@ begin
             elsif qq < 0.84 then
                on2 <= not on2;
             elsif qq < 0.85 and allow_reset then
-               reset_n <= '0';
+               reset_st <= '0';
                rand_int(r, 2, 50, mm);
                wait for mm * C_PERIOD;
-               reset_n <= '1';
+               reset_st <= '1';
                nrst := nrst + 1;
             end if;
          end loop;
@@ -1352,7 +1389,7 @@ begin
          expect(s, '0', '1', "right click before the reset");
          wait for 0.2 * C_MS;
          wait until falling_edge(clk);
-         reset_n <= '0';
+         reset_st <= '0';
          wait for 3 * C_PERIOD;
          expect(s, '1', '1', "during the reset: no press");
          if release_key then
@@ -1360,7 +1397,7 @@ begin
          end if;
          wait for 10 * C_PERIOD;
          wait until falling_edge(clk);
-         reset_n <= '1';
+         reset_st <= '1';
          te(s) := now + C_DB_LAT;
          wait for 0.5 * C_MS;
          expect(s, '1', '1', "after the reset, before the debouncer reports the held button again");
@@ -1406,15 +1443,16 @@ begin
             elsif q < 0.95 then
                on2 <= not on2;
             else
-               reset_n <= '0';
+               reset_st <= '0';
                rand_real(r, 0.1, 50.0, q);
                wait for q * 1 us;
-               reset_n <= '1';
+               reset_st <= '1';
                nrst := nrst + 1;
             end if;
          end loop;
          report "TB: 300 ms of random lines, " & integer'image(nsw) & " port switches, on/off changes, " &
-                integer'image(nrst) & " resets, random amiga_rclick_i, mega_key_n_i and lines pulled by the core: " &
+                integer'image(nrst) & " resets, random amiga_rclick_i, mega_key_n_i and lines pulled by the core with " &
+                "resets during their bursts: " &
                 "the ten joystick outputs were those of the model of the sockets in C64 mode, the pin outputs " &
                 "those of the model of their register, and the paddle outputs equal to the paddle inputs at " &
                 "every event" severity note;
@@ -1875,7 +1913,9 @@ begin
       report "TB: issue #98, comparisons with a socket in C64 mode pulled low: " & integer'image(cv_pulled) &
              "; with a masked line whose held value differs from the pin: " & integer'image(cv_masked) &
              "; with the core pulling on the port of a socket in Amiga mode: " & integer'image(cv_amiga) &
-             ", on a port that is off: " & integer'image(cv_off) severity note;
+             ", on a port that is off: " & integer'image(cv_off) & ", on the port of a socket in C64 mode during " &
+             "a reset: " & integer'image(cv_reset) & " (" & integer'image(n_rst_pl) & " resets during bursts of pulls)"
+             severity note;
       report "TB: the shortest time that f stayed '1' before a fall: socket 0 " & to_string(min_gap(0), 1 ns) &
              ", socket 1 " & to_string(min_gap(1), 1 ns) & " (" & integer'image(C_DB + 2) & " clock cycles: " &
              to_string((C_DB + 2) * C_PERIOD, 1 ns) & ")" severity note;
@@ -1886,8 +1926,9 @@ begin
          ((G_PART = "rule" or G_PART = "directed") and (rc_checks < 1000 or lc_checks < 1000)) then
          tb_error("the bench did not exercise its checks");
       end if;
-      if (G_PART = "identity" and (cv_pulled < C_CV_PULLED or cv_masked < C_CV_MASKED)) or
-         (G_PART = "modes" and (cv_pulled < C_CV_PULLED or cv_amiga < C_CV_AMIGA or cv_off < C_CV_OFF)) then
+      if (G_PART = "identity" and (cv_pulled < C_CV_PULLED or cv_masked < C_CV_MASKED or cv_reset < C_CV_RESET)) or
+         (G_PART = "modes" and (cv_pulled < C_CV_PULLED or cv_amiga < C_CV_AMIGA or cv_off < C_CV_OFF or
+                                cv_reset < C_CV_RESET)) then
          tb_error("the bench did not exercise the checks of issue #98");
       end if;
       nerr := errcnt.value;
