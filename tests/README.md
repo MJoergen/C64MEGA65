@@ -5,6 +5,79 @@ Before releasing a new version we strive to run all regression tests described
 here. Since running through all the [demos](demos.md) takes some serious
 effort, it might be that we are not always doing it.
 
+Version WIP-V6-A30 - TBD
+------------------------
+
+@TODO: Test the bi-directional joystick ports of issue #98. On R4, R5 and R6 the C64 now pulls a line of a joystick port low whenever its bit of CIA 1 is an output that holds a 0, as a real C64 does; devices that the C64 drives through the port need that. On all boards, R3 included, the 1 ms filter of the joystick lines is gone: the C64 sees the lines as a real one does, 1 ms earlier and with the bounce of the contacts. There is no menu item. A port whose mouse setting is `Amiga` is never pulled low and behaves as in WIP-V6-A29. The change is simulated and not yet tested on any hardware. Everything of WIP-V6-A29 below still applies.
+
+The test program for the devices is Joyride 1.8 (https://github.com/T-Pau/Joyride/releases/tag/release-1.8): mount `joyride.d64` on drive 8, `LOAD"*",8` and `RUN`. It runs in PAL only (`Model`, the default). F1 and F2 switch between its views; F2, F4 and F6 are F1, F3 and F5 with Shift, as on a C64. It ignores the keyboard while a line of port 2 is low. Its "port 1" and "port 2" are the ports of the C64: the MEGA65's ports 1 and 2 while `Flip joystick ports` is off.
+
+Bi-directional devices, on R6 (and on R4 or R5 if somebody has one):
+
+* @TODO SNES pad on the "Trap Them" adapter in port 2: in the main view of Joyride press F6 until the window of port 2 says "trap them" (twice after a fresh start). A drawing of a SNES pad appears; every button and every direction of the pad inverts its symbol for as long as it is held, also several at once, and nothing flickers while the pad is untouched. Then the pad in port 1, with F4 instead of F6. If the drawing does not appear at all, note the pad (Joyride only accepts pads that answer like an original one) and try another one if at hand.
+* @TODO The same with `Flip joystick ports` on: the pad in the MEGA65's port 1 is found as port 2, and the other way round.
+* @TODO The keypad (Atari CX21 / CX50 or the reproduction "Keyboard Controller") in port 1, with the paddle setting and the mouse setting of that port at `C64`: in Joyride press F2 and then F3 until the window says "atari cx21/cx50" (five times after a fresh start). Each of the twelve keys is highlighted while it is held, and no other key lights up with it.
+* @TODO The game Trap Them 64 (https://csdb.dk/release/?id=194740) with the pad, if at hand: it can be played with the pad.
+* @TODO Every further bi-directional device at hand (Protopad, MultiJoy, Ninja SNES Pad, Inception, a SmartMouse with its clock, a NEOS mouse): Joyride shows it as on a real C64. Note the device, the port and what Joyride shows.
+* @TODO On R3 or R3A the same devices stay dead (the board cannot pull the lines low), and nothing else misbehaves while they are plugged in.
+
+Without any special device, with a multimeter (or an LED with a resistor of about 1 kOhm from pin 7 to the line), on R6, and on R4 or R5 if somebody has one (their schematics are not public). Seen from outside with the row of five pins on top, that row has the pins 1 to 5 from left to right and the row of four pins the pins 6 to 9; pin 8 is ground and pin 7 is +5 V (take care not to short it to ground). The program holds one line of a C64 port low for about five seconds; the keyboard is dead meanwhile. Enter the port (1 or 2) and the value of the line: 1 for up (pin 1), 2 for down (pin 2), 4 for left (pin 3), 8 for right (pin 4), 16 for fire (pin 6), for example `2,1`.
+
+```
+10 INPUT "PORT,VALUE";P,V
+20 POKE 56333,127
+30 IF P=2 THEN POKE 56320,255-V
+40 IF P=1 THEN POKE 56321,255-V:POKE 56323,31
+50 FOR I=1 TO 5000:NEXT
+60 POKE 56323,0:POKE 56320,127:POKE 56333,129
+```
+
+* @TODO Measured between pin 8 and the pin of the line, on the MEGA65's port with the number that was entered: about 5 V before and after, and below 0.5 V during the five seconds (the LED is lit during the five seconds). The other four pins of that port and all pins of the other port stay at about 5 V. All five lines of both ports.
+* @TODO With `Flip joystick ports` on, port 1 of the program is the MEGA65's port 2 and the other way round.
+* @TODO With the mouse setting `Amiga` for the port, its pins stay at about 5 V. With the on-screen menu opened within the five seconds, the pin returns to about 5 V for as long as the menu is open.
+* @TODO With a short press of the reset button within the five seconds, the pin returns to about 5 V at once and stays there.
+* @TODO On R3 or R3A all pins stay at about 5 V.
+
+Without any device and without an instrument, on every board: how fast a released line is high again. The program pulls the five lines of a C64 port low, releases them and reads them as early as a C64 can, 4 µs later, 200 times, and counts the reads in which a line was still low. Its machine code was checked by disassembly only, not run on a C64 or in an emulator. No key may be held while it counts.
+
+```
+10 FOR I=0 TO 42:READ B:POKE 49152+I,B:S=S+B*(I+1):NEXT
+20 IF S<>125737 THEN PRINT "TYPING ERROR IN THE DATA LINES":END
+30 INPUT "PORT (1 OR 2)";P:IF P<>1 AND P<>2 THEN 30
+40 R=2-P:D=0:IF P=2 THEN D=255
+50 POKE 49156,2+R:POKE 49165,R:POKE 49170,R:POKE 49173,R
+60 POKE 49186,D:POKE 49188,2+R
+70 T=0:FOR I=0 TO 42:T=T+PEEK(49152+I)*(I+1):NEXT
+80 IF T<>S-8828*R THEN PRINT "TYPING ERROR IN LINES 40 TO 60":END
+90 SYS 49152:PRINT "LOW READS:";PEEK(49408);"OF 200":GOTO 30
+100 DATA 120,169,255,141,2,220,160,0,162,200,169,0,141,0,220,169,127
+110 DATA 141,0,220,173,0,220,41,31,201,31,240,1,200,202,208,233,169,255
+120 DATA 141,2,220,140,0,193,88,96
+```
+
+* @TODO With nothing in the port, and with a joystick in the port that is not touched: `LOW READS: 0 OF 200`, for port 1 and port 2, on R3 or R3A and on R6. With a direction or fire held it is 200.
+* @TODO The same with the CPU turbo on (Caps Lock): 0 again. Here the read comes while the core still hides the line from the C64.
+* @TODO If a number other than 0 or 200 shows up, note the board, the port, the turbo setting and what was plugged in (also the length of its cable): then a line rises more slowly than the core assumes.
+* @TODO In Joyride, with nothing in the port and then with an untouched joystick: press F6 until the window of port 2 says "protopad" (three times after a fresh start), and F4 for port 1. No pad is drawn. Joyride pulls the lines low and reads them 10 µs after the release here; a pad that appears would be the echo of the core's own pull-down.
+
+Everything that was there before, on R3 or R3A and on R6, because the filter is gone on all boards:
+
+* @TODO Joysticks in both ports with several games that use port 2 and some that use port 1: directions and fire react as in WIP-V6-A29, nothing sticks, no direction and no fire appears that was not pressed. In menus that step once per movement of the stick, note whether a single movement is taken twice more often than in WIP-V6-A29 (the bounce of the contacts reaches the C64 now, as on a real one). Note the joysticks used.
+* @TODO `tests/input-devices/inputmon.prg`: with the joysticks untouched both ports show `LINES 0`; every direction and fire shows its value on its port; with `Flip joystick ports` on the two ports are exchanged.
+* @TODO The keyboard with a joystick in each port, untouched: typing in BASIC and in a program with its own keyboard routine works as before, no character appears by itself. Then the same with the CPU turbo switched on.
+* @TODO A game that is played with the joystick in port 2 with the CPU turbo switched on: no direction and no fire appears that was not pressed.
+* @TODO A 1351 mouse or a compatible adapter in GEOS or in Joyride ("mouse"): pointer and both buttons as before, in port 1 and in port 2.
+* @TODO Commodore paddles, and Atari CX30 paddles with the setting `Atari CX30`: values and buttons as in WIP-V6-A29, in both ports, and the values do not jitter more than there.
+* @TODO An Amiga mouse with the setting `Amiga`, in both ports, with and without `MEGA+left = right`: everything as in WIP-V6-A29 (this path did not change), and the keyboard stays undisturbed with the mouse in port 1.
+* @TODO Open and close the on-screen menu while a game is played with the joystick, also with the stick held: afterwards nothing sticks.
+* @TODO A joystick in port 2, not touched, while a hardware cartridge is busy (a game from an EasyFlash 3 or a Kung Fu Flash, a 1541 Ultimate loading): no direction and no fire appears in the game or in `inputmon.prg`. On R5 and R6 the lines of port 2 share a level shifter with lines of the cartridge port.
+* @TODO Only if somebody has a light pen or a light gun and a CRT at the VGA output in 15 kHz mode: with the filter gone, the pulse of the pen reaches the VIC-II for the first time. Report what happens; nothing is promised here.
+
+Vivado build:
+
+* @TODO Timing is met on all four boards. The synthesis log reports no latch and no new critical warning for `debouncer.vhd`, `keyboard.vhd` and `framework.vhd`, and no net without a driver in them. The number of flip-flops is slightly lower than in WIP-V6-A29 (eight debouncers of the joystick lines are gone).
+* @TODO Optional: the twenty synchronizer flip-flops of `debouncer.vhd` (`pins_d` and `live_n` of `i_joy_debouncer`) carry `ASYNC_REG` in the implemented design.
+
 Version WIP-V6-A29 - TBD
 ------------------------
 
