@@ -91,7 +91,8 @@ guide are the authority; upstream wiki text is background at best.
 │   │   │                  original/HDMI flicker-free), glitch-free BUFGCTRL tree
 │   │   ├── config.vhd     OSM/help/welcome text + OPTM_GROUPS menu structure
 │   │   ├── globals.vhd    Constants: clock speeds, device IDs, vdrives, ROMs
-│   │   ├── keyboard.vhd   MEGA65 keyboard → C64 CIA matrix (replaces MiSTer PS/2)
+│   │   ├── keyboard.vhd   MEGA65 keyboard → C64 CIA matrix (replaces MiSTer PS/2);
+│   │   │                  joystick lines into CIA 1, lines that the C64 pulls low
 │   │   ├── cartridge*.vhd, crt_loader/parser/cacher.vhd, sw_cartridge_*.vhd
 │   │   │                  Software cartridge (.crt) handling — MEGA65-specific
 │   │   │                  bank cache in BRAM (HyperRAM is too slow for direct exec)
@@ -134,9 +135,12 @@ guide are the authority; upstream wiki text is background at best.
 │   │   │                  talks to MiSTer-style sd_lba/sd_buff/img_mounted iface)
 │   │   ├── tdp_ram.vhd, 2port2clk_ram*.vhd  shared dual-port RAM building blocks
 │   │   ├── cdc_*.vhd, debounce.vhd, hdmi_flicker_free.vhd, axi_fifo*.vhd
-│   │   ├── debouncer.vhd   conditioning of the two joystick ports: 1 ms
-│   │   │                  debouncing, Amiga mice (with the right click by
-│   │   │                  MEGA key + left button), port switcher, on/off
+│   │   ├── debouncer.vhd   conditioning of the two joystick ports in both
+│   │   │                  directions: synchronizer of the lines, the pin
+│   │   │                  outputs of the lines that the C64 pulls low and the
+│   │   │                  mask of that pull-down, Amiga mice (with the right
+│   │   │                  click by MEGA key + left button), port switcher,
+│   │   │                  on/off (section 3.9)
 │   │   ├── amiga_mouse.vhd Amiga mouse of one socket as a 1351: quadrature
 │   │   │                  decoder on the raw pins (section 3.9)
 │   │   ├── av_pipeline/   ← video pipeline (read this dir for any video issue):
@@ -448,13 +452,29 @@ caches to SD are handled by the Shell.
 
 ### 3.9 Joystick ports: joysticks, paddles, mice
 
-`doc/dev-input/SPEC.md` is the description; this is the map.
+`doc/dev-input/SPEC.md` (mice and paddles) and `doc/dev-joyports/SPEC.md` (the
+digital lines in both directions) are the descriptions; this is the map.
 
-- **Digital lines** (up, down, left, right, fire of both ports): raw pins into
-  `M2M/vhdl/debouncer.vhd` in the core clock domain: 1 ms debouncing, the port
-  switcher ("Flip joystick ports") and the on/off switches of the Shell, then
-  `keyboard.vhd` merges them into the ports of CIA 1. The core never drives
-  these lines.
+- **Digital lines, in** (up, down, left, right, fire of both ports): raw pins
+  into `M2M/vhdl/debouncer.vhd` in the core clock domain: for a socket in C64
+  mode a synchronizer of two flip-flops and no filter, as on a real C64 (the
+  left button of a socket in Amiga mode keeps a 1 ms debouncer); then the port
+  switcher ("Flip joystick ports") and the on/off switches of the Shell, and
+  `keyboard.vhd` merges them into the ports of CIA 1.
+- **Digital lines, out** (issue #98): the C64 pulls a line low exactly while
+  its bit of CIA 1 is an output with a 0, as a real C64 does (C64 port 1 is
+  port B, C64 port 2 is port A). `keyboard.vhd` delivers bits 0 to 4 of
+  `pb_out` and `pa_out` (`'1'` until the CIA has shown all ten bits high once
+  after power-up; a reset needs no guard: it clears the registers of the CIA,
+  and the outputs follow at most 65 clock cycles after its start);
+  `debouncer.vhd` registers them through the port switcher into the output
+  enables of the open-drain drivers of the board (`fa_*_n_o`, `fb_*_n_o` in the
+  board files of R4 to R6; R3 has no drivers and leaves them open), released
+  for a socket in Amiga mode, for a port that the Shell switched off and while
+  its `reset_n` is active (the core reset, `main_rst_i` of `framework.vhd`).
+  The board reads its own pull-down back: `debouncer.vhd` masks a line while it
+  pulls it and for `G_GUARD` (96) clock cycles after the release and shows the
+  value from before, which no program at 1 MHz can see. No setting, always on.
 - **Paddle pins** (pins 9 and 5 of both ports): the board has a capacitor, a
   discharge transistor and a comparator per pin. `mouse_input.vhdl`
   (QNICE clock, instantiated in `qnice_wrapper.vhd`) measures the charge time
@@ -1293,8 +1313,8 @@ the numbers are in the README or the header of each runner):
 
 | Tier | Wall time | Suites | Rule |
 |---|---|---|---|
-| 1 | up to about 2 min | every firmware test except the two below, `bankdepth_test.py`, `make_rom.sh`, the FAT32 tests of QNICE (`M2M/QNICE/test_programs/fat32_*.py`); `tb_hdmi_raw_menu`, `tb_capslock`, `tb_stereo_mix`, `tb_shortcuts`, `tb_drive_led`, `tb_crt_eject`, `tb_ntsc`, `tb_vic_timing`; `tb_physical_1581_mfm_decoder`, `tb_physical_1581_diag`, `tb_fdc1772_physical.sv +only26` | run freely when the scope matches |
-| 2 | 2 to 15 min | `strrom_sim_test.py`, `crt_unload_test.py`; `tb_crt_cacher`, `tb_hdmi_raw_clock`, `tb_hdmi_raw_wiring` (`all`), the `quick` sets of `tb_hdmi_genlock` and `tb_hdmi_raw`, `tb_turbo`, `tb_paddles`; single jobs of the 1581 regression; `mutants_diag.py` (about 10 min), `run_flux_benches.sh` (12 to 25 min), `tb_fdc1772_physical.sv +only25`, `tb_fdc1772_image_golden.sv`, the genuine-ROM proofs `run_257_proofs.py`, `run_proofs.py` and `run_write_proofs.py` (a few minutes each) | only when the change is in the scope of the suite |
+| 1 | up to about 2 min | every firmware test except the two below, `bankdepth_test.py`, `make_rom.sh`, the FAT32 tests of QNICE (`M2M/QNICE/test_programs/fat32_*.py`); `tb_hdmi_raw_menu`, `tb_capslock`, `tb_stereo_mix`, `tb_shortcuts`, `tb_drive_led`, `tb_crt_eject`, `tb_ntsc`, `tb_vic_timing`; `tb_physical_1581_mfm_decoder`, `tb_physical_1581_diag`, `tb_fdc1772_physical.sv +only26`; `tb_joyports --quick --no-mutants` (48 s at 6 jobs) | run freely when the scope matches |
+| 2 | 2 to 15 min | `strrom_sim_test.py`, `crt_unload_test.py`; `tb_crt_cacher`, `tb_hdmi_raw_clock`, `tb_hdmi_raw_wiring` (`all`), the `quick` sets of `tb_hdmi_genlock` and `tb_hdmi_raw`, `tb_turbo`, `tb_paddles`, `tb_joyports` (`--quick` 171 s, complete 263 s at 6 jobs); single jobs of the 1581 regression; `mutants_diag.py` (about 10 min), `run_flux_benches.sh` (12 to 25 min), `tb_fdc1772_physical.sv +only25`, `tb_fdc1772_image_golden.sv`, the genuine-ROM proofs `run_257_proofs.py`, `run_proofs.py` and `run_write_proofs.py` (a few minutes each) | only when the change is in the scope of the suite |
 | 3 | 30 min to hours | `tb_vic_timing/mutants.py` (about 25 min), `tb_amiga_mouse all`, `tb_hdmi_genlock all`, `tb_hdmi_raw full`, `tb_hdmi_raw_wiring mutants`, the whole 1581 regression (`doc/dev-fdd/tools/README.md`), `run_tb_media_contract.sh` (31 mutants, about 40 min), `mutants_mfm_decoder.py` (about 70 min), `mutants_fdc1772.py` (about 47 min), `tb_fdc1772_physical.sv` complete (16 to 33 min; with `+long` more than an hour), the ROM matrix `doc/dev-fdd/tools/part_e/mfcwt_74/run_matrix.sh` (1.2 core hours) | once, at the end of a change to the subject of the bench itself; iterate with the quick set or single jobs; tell the user before you start one |
 
 **Scope** (what a change has to touch for a suite to be worth running):
@@ -1313,7 +1333,7 @@ the numbers are in the README or the header of each runner):
 | audio (`audio_*_proc` in `main.vhd`, `stereo_mix_decode_proc`) | `tb_stereo_mix` |
 | keyboard shortcuts in VHDL (`keyboard.vhd`, `m2m_keyb.vhd`) | `tb_shortcuts`, `tb_capslock` |
 | drive LED (`c1581_error_led.vhd`, `drive_led_*` in `main.vhd`) | `tb_drive_led` |
-| joystick ports (`amiga_mouse.vhd`, `debouncer.vhd`, `mega_key_n_o`) | `tb_amiga_mouse` (quick parts while iterating) |
+| joystick ports (`amiga_mouse.vhd`, `debouncer.vhd`, `mega_key_n_o`, the joystick outputs of `keyboard.vhd`) | `tb_joyports` (`--quick --no-mutants` while iterating), `tb_amiga_mouse` (quick parts while iterating) |
 | paddles (`mouse_input.vhdl`, the paddle path in `qnice_wrapper.vhd` and `framework.vhd`) | `tb_paddles` |
 | internal 1581 (`physical_1581/`, the `phys_mode` parts of `fdc1772.v`) | the single jobs of the regression that cover the changed unit; for the decoder `tb_physical_1581_mfm_decoder` (tier 1), `run_flux_benches.sh` on the recorded flux of `doc/dev-fdd/tools/part_e/format_stop` (tier 2) and `mutants_mfm_decoder.py` (tier 3); for READY `run_tb_media_contract.sh` (tier 3) and, for a change of the rule, the ROM matrix `run_matrix.sh` (tier 3); for the `phys_mode` parts of `fdc1772.v` `tb_fdc1772_physical.sv` (`+only25` tier 2, `+only26` tier 1, complete tier 3), `tb_fdc1772_image_golden.sv` (tier 2), `mutants_fdc1772.py` (tier 3) and the genuine-ROM proofs `run_proofs.py` and `run_write_proofs.py` (tier 2); for the diagnostic device `tb_physical_1581_diag` (tier 1) and `mutants_diag.py` (tier 2); the whole regression and `run_257_proofs.py` once at the end |
 | documentation, comments, `VERSIONS.md`, `tests/README.md` | nothing; an `.asm` comment needs `make_rom.sh` at most |
@@ -1388,6 +1408,7 @@ Notes:
 | Cart won't autostart / can't be exited  | `main.vhd` `cpu_data_in_proc` (\$8xxx mask), `cold_start_done` flag |
 | `.crt` unload (Space on `CRT:`) misbehaves | `UNLOAD_CRTROM` + `OSM_SEL_PRE` (`m2m-rom.asm`), `CRTROM_M_UNLD` (`crts-and-roms.asm`), `HANDLE_MOUNTING` (`shell.asm`), `req_eject` in `sw_cartridge_csr.vhd` / `crt_parser.vhd`; benches `CORE/vhdl/test/tb_crt_eject/run.sh` and `M2M/rom/tests/crt_unload_test.py` (issue #153) |
 | Keyboard                  | `keyboard.vhd`, `M2M/vhdl/m2m_keyb.vhd`                   |
+| Joystick ports in both directions (issue #98): a device that the C64 drives through the port does not work (SNES pad on an adapter, keypad, MultiJoy, Protopad), a line reads pressed that nobody pressed, a line stays low, a joystick contact bounces through to a program | `CORE/vhdl/keyboard.vhd` (`joy_*_n_o` from `cia1_pbo_i` and `cia1_pao_i`, the guard for power-up), `M2M/vhdl/debouncer.vhd` (`handle_pull`: the pin outputs through the port switcher, released in Amiga mode, for a port that is off and in reset; `handle_inputs`: synchronizer, `guard_cnt`, `held_n`), `M2M/vhdl/framework.vhd` (`c64_pull_*_n_i` and `sock_pull_*_n_o` of `i_joy_debouncer`), the board files (`fa_*_n_o`, `fb_*_n_o`; R3 has no drivers), section 3.9, `doc/dev-joyports/` (`SPEC.md`; `RESEARCH-board.md`: the circuit and the rise times; `RESEARCH-devices.md`: the protocols); bench `CORE/vhdl/test/tb_joyports/`. A line pressed that nobody pressed: the echo of the own pull-down after the mask (socket 2 rises slower), or a device with a push-pull output against the driver. A line that stays low: its CIA bit is an output with a 0 (`$DC02`/`$DC03`, `$DC00`/`$DC01`). A bounce reaches the program because there is no filter, as on a real C64 |
 | Amiga mouse (setting "Amiga"): the pointer does not move or moves the wrong way, the keyboard is disturbed, a button is missing or stuck, a left click with the MEGA key held is not a right click | `M2M/vhdl/amiga_mouse.vhd` (decoder, rate limiter, buttons on the paddle pins), `M2M/vhdl/debouncer.vhd` (masking of the direction lines, the right click with the MEGA key, port switcher), `M2M/vhdl/m2m_keyb.vhd` (`mega_key_n_o`), `mega65.vhd` (`main_mouse_amiga_o`, `main_mouse_rclick_o`), section 3.9, `doc/dev-input/SPEC.md` sections 1, 4 and 5.1; bench `CORE/vhdl/test/tb_amiga_mouse/`; on the hardware `tests/input-devices/inputmon.prg` shows what the C64 reads. The settings belong to the socket and move with the device when `Flip joystick ports` is on; a report that they follow the C64 port: `doc/dev-input/issue266/` (issue #266, end-to-end bench of the flip). Right and middle button need a device that holds pins 9 and 5 high while released; a USB adapter with a wheel can make the pointer twitch (the paddle discharge on pin 5 polls it) |
 | Paddles read wrong values, Atari CX30 paddles, a 1351 that jumps | `M2M/vhdl/controllers/M65/mouse_input.vhdl` (measurement, Atari mode, synchronizer of the comparator inputs), `qnice_wrapper.vhd` (inversion, port switcher), `framework.vhd` (`i_qnice2main_paddles`), `fpga64_sid_iec.vhd` (port selection), `mega65.vhd` (`qnice_paddle_atari_o`), `doc/dev-input/SPEC.md` section 6; bench `CORE/vhdl/test/tb_paddles/`. A 1351 needs the paddle setting "C64" of its port |
 | Reset / data corruption   | `main.vhd` RESET SEMANTICS block, `vdrives.vhd` (cache_dirty / prevent_reset) |
