@@ -16,7 +16,7 @@ As of 2026-12-11:
 | `39f58f69`, `f497c15e` | the logic: `CORE/vhdl/keyboard.vhd`, `M2M/vhdl/debouncer.vhd`, `M2M/vhdl/framework.vhd`; the second one is the reset rule of `keyboard.vhd` (decision D7) |
 | `e3cf47eb`, `3a5621e5`, `a5d4133e`, `e1284936`, `624a9ba8`, `25fd1fc7`, `471c1cdb`, `76e2e185`, `bb52b409`, `b338fbb8` | the bench `CORE/vhdl/test/tb_joyports/` |
 | `27c8d98b`, `f57ef22c`, `c48bc2e6` | the adapted benches `doc/dev-input/issue266/` and `CORE/vhdl/test/tb_amiga_mouse/` |
-| `dea09ccf` and the commits after `c48bc2e6` | `AGENTS.md`, `doc/dev-input/SPEC.md`, the documents of this folder, the version string, `VERSIONS.md`, `doc/inofficial.md`, the test plan in `tests/README.md` |
+| `dea09ccf` and the commits after `c48bc2e6` | `AGENTS.md`, `doc/dev-input/SPEC.md`, the documents of this folder, the version string, `VERSIONS.md`, `doc/inofficial.md`, the test plan in `tests/README.md`, the two BASIC programs in `tests/input-devices` |
 
 ## 1. Decisions
 
@@ -30,7 +30,7 @@ As of 2026-12-11:
 | D6 | The port switcher exchanges outputs and inputs together; a port that the Shell switched off releases the lines, and so does the reset of the core's clock domain. | Devices with fixed roles of the two ports (MultiJoy, Ninja SNES Pad) need the pair; the MEGA65 core switches the inputs only, which is a defect there. While the menu is open the socket is passive in both directions. |
 | D7 | The outputs of the core are held released until the CIA has shown all ten bits high once. A reset has no rule of its own: it clears the CIA, and the lines follow. | The output registers of the CIA are 0 after configuration. In a reset they clear within 65 clock cycles, so a line that was low is released once, as on a real C64. Releasing the lines for the duration of the reset signal instead pulls them low a second time after a short reset (the one of the PRG loader lasts 32 to 35 clock cycles) and drops the lines of a running program in a reset that is too short to reach the CIA; the first version of the logic (`39f58f69`) did that, and `f497c15e` corrected it. |
 | D8 | The logic is the same on all boards; the board file of R3 leaves the outputs open. | No board generic, one configuration to verify. |
-| D9 | The hardware test uses Joyride for the devices and two short BASIC programs: one holds a line low for a multimeter, one counts how often a released line still reads low 4 µs later. | Joyride knows every device. `petcat` and a C64 emulator are not on the machine of this work, so the programs are short enough to type and to check by reading: the machine routine of the second one (43 bytes) was disassembled twice independently, and its loader checks a weighted sum of the bytes before and after it adapts them to the port. Neither program has run on a C64. |
+| D9 | The hardware test uses Joyride for the devices and two short BASIC programs of `tests/input-devices`: `joylow.prg` holds a line low for a multimeter, `joyecho.prg` counts how often a released line still reads low 4 µs later. The test plan is kept to what a tester can do in a quarter of an hour. | Joyride knows every device. The programs are built with `petcat` of VICE and short enough to check by reading: the machine routine of `joyecho.prg` (43 bytes) was disassembled twice independently, and its loader checks a weighted sum of the bytes before and after it adapts them to the port. Neither program has run on a C64 or in an emulator: the emulator of VICE does not start on the machine of this work, which has no desktop session. The owner asked for the short plan on 2026-12-11. |
 
 ## 2. Numbers
 
@@ -103,7 +103,7 @@ Result: no functional defect in `keyboard.vhd`, `debouncer.vhd` and `framework.v
 | The parts `ports` and `synth` of `tb_amiga_mouse` fail on the new logic; every mismatch is on a socket in C64 mode, none on a socket in Amiga mode | section 3.2 |
 | Untrue sentences: the duration of the keyboard scan (`SPEC.md` section 1, `RESEARCH-board.md` section 7), "thirty registers" (`SPEC.md` section 8), the outputs of a socket in Amiga mode "in every clock cycle" (`SPEC.md` section 6) | corrected |
 | The BASIC program of the test plan pulled all five lines of port 1 low for a moment (direction register written before the data register) | corrected |
-| Missing in the test plan: an echo check without a device, the Protopad view of Joyride without a pad, the reset button, R4 and R5, an idle joystick next to a busy cartridge, `ASYNC_REG` | added |
+| Missing in the test plan: an echo check without a device, the Protopad view of Joyride without a pad, the reset button, R4 and R5, an idle joystick next to a busy cartridge, `ASYNC_REG` | the echo check is `tests/input-devices/joyecho.prg`; the other steps were not kept when the plan was shortened (decision D9) |
 | Risks that only the hardware can show: the rise time of socket 2 against the bus hold of its level shifter, glitches without the filter, devices with push-pull outputs | section 4 |
 
 35 of its 37 mutants were rejected by the bench of `3a5621e5`; the two survivors were the two defaults of `G_GUARD`.
@@ -114,7 +114,7 @@ Second pass, on the commits `f497c15e` to `25fd1fc7` and on the corrected docume
 * Nothing was broken or weakened: the 35 mutants of the first pass that still apply are rejected again, and five new mutants of the guard (the reset term back on one output, the flag cleared by a reset, the hold time, the flag set during a reset, an output one register later) are rejected.
 * The scan without a key lasts 38 cycles; the 37 of the first pass missed the page crossing of the branch at `$EAFB`.
 * Two holes of the bench: the translated KERNAL routine could change its control flow and its timing without a failing check (four mutants of the model passed), and `wiring.py` saw the text of the port map of `i_joy_debouncer` but not who drives its signals (three mutants passed). Closed by `471c1cdb` and `76e2e185`; all seven are rejected now. Four untrue sentences of the README of the bench: `bb52b409`.
-* The loader of the release test checked a plain sum of the routine's bytes only; it checks a weighted sum now, before and after the program has adapted the routine to the port.
+* The loader of `joyecho.prg` checked a plain sum of the routine's bytes only; it checks a weighted sum now, before and after the program has adapted the routine to the port.
 
 Third pass, on the commits of section 3.2 and on `471c1cdb` to `b338fbb8`:
 
@@ -144,9 +144,9 @@ The commits after `c48bc2e6` change no file that a bench reads, apart from the v
 
 * Nobody on the team has measured a line on the hardware yet; section 9 of `SPEC.md` lists what the hardware has to show.
 * The schematics of R4 and R5 are not public; their output circuit is taken to be the one of R6 (`RESEARCH-board.md` section 6).
-* The rise time of a released line is an estimate (0.14 to 1.84 µs, `RESEARCH-board.md` section 7); on socket 2 the bus hold of the level shifter works against the pull-up. The release test of the test plan shows on the hardware whether a line is high again 3.9 µs after its release; if it is not, `G_GUARD` is the value to raise.
+* The rise time of a released line is an estimate (0.14 to 1.84 µs, `RESEARCH-board.md` section 7); on socket 2 the bus hold of the level shifter works against the pull-up. `tests/input-devices/joyecho.prg` shows on the hardware whether a line is high again 3.9 µs after its release; if it is not, `G_GUARD` is the value to raise.
 * A device that drives a line high with a push-pull output works against the board's driver while a program holds that line low (`RESEARCH-board.md` section 7). The keyboard scan of the KERNAL does that on socket 2 sixty times per second (38 cycles, more while a key is held), so every running C64 program is such a program; the review names a Sega Mega Drive pad (74HC157) as an example of such a device, which nobody checked against a schematic. The MEGA65 core has the same exposure on the same boards. Whether the user's manual gets a note is for the owner to decide.
-* Without the 1 ms filter a glitch on a line reaches the C64. On R5 and R6 the lines of socket 2 share their level shifter with lines of the cartridge port; the test plan has a step for an idle joystick next to a busy cartridge.
+* Without the 1 ms filter a glitch on a line reaches the C64. On R5 and R6 the lines of socket 2 share their level shifter with lines of the cartridge port; the test plan has no step of its own for an idle joystick next to a busy cartridge.
 * A REU transfer with `$DC00` as its fixed C64 address could read one cycle after a write, inside the mask. No software is known that does this.
 * Not simulated: the real turbo slots of the CPU (`cpu_cyc`), metastability and slow edges at the synchronizer, and the devices outside of items 7 to 11 of `SPEC.md` section 7.
 * The model of the KERNAL in `tb_joyports`: the index of the reads of the decode tables and the argument of the cycle count of `LDA ($F5),Y` are not tied to the ROM; two mutants of the review in the path with a pressed key pass. The effect is limited to the decoding of a pressed key and to one cycle per such load.

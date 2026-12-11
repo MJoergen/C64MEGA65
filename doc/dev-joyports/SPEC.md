@@ -171,4 +171,4 @@ Mutants, each of which the bench has to reject: an output taken from the other C
 
 ## 9. What only the hardware can show
 
-The test steps are the section "Version WIP-V6-A30" of `tests/README.md`. The most informative ones: a SNES pad on the Trap Them adapter and the keypad in Joyride on R6, in both sockets where the program allows it; a line measured with a multimeter while a program holds it low; and the regression with ordinary joysticks, a 1351, paddles, an Amiga mouse and the keyboard on R3 and R6, because the 1 ms filter is gone on all boards.
+The test steps are the section "Version WIP-V6-A30" of `tests/README.md`, kept to what a tester can do in a quarter of an hour: a SNES pad on the Trap Them adapter and the keypad in Joyride on R6; `tests/input-devices/joyecho.prg`, which counts on every board how often a released line still reads low 4 µs later; a line measured with a multimeter while `tests/input-devices/joylow.prg` holds it low; and a regression with ordinary joysticks and the keyboard on R3 and R6, because the 1 ms filter is gone on all boards.
