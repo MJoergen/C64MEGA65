@@ -407,14 +407,50 @@ def static_checks(tree, base):
     for f, r, a in sorted((ba - na).elements(), key=str):
         bad.append(f"the association {f}{'(' + r + ')' if r else ''} => {a} of the base commit is missing or changed")
     for f, r, a in sorted((na - ba).elements(), key=str):
-        if f not in new_ports or r is None:
-            bad.append(f"new association {f}{'(' + r + ')' if r else ''} => {a}: only the bits of the four new ports may be added")
+        if not ((f in new_ports and r is not None) or (f == "g_guard" and r is None and a == "96")):
+            bad.append(f"new association {f}{'(' + r + ')' if r else ''} => {a}: only the bits of the four new ports "
+                       f"(and G_GUARD => 96) may be added")
     for x in bad:
         errs.append(f"framework.vhd: {x}")
     if not bad:
         notes.append(f"framework.vhd: the {sum(ba.values())} associations of i_joy_debouncer of the base commit (clock, "
                      f"reset, port switcher, on/off, pins, lines to the core, Amiga settings, MEGA key, paddles, "
                      f"CLK_FREQ) are unchanged; the {sum((na - ba).values())} new ones are the bits of the four new ports")
+    # the drivers of what i_joy_debouncer is connected to: every line of framework.vhd that names a signal of
+    # the associations of the base commit, or a source of the clock domain crossing behind them, is as in
+    # the base commit; in the board files the same for the inputs of framework that reach the debouncer
+    # and for the signals connected to them
+    names = set()
+    for f, r, a in ba:
+        names |= {w for w in re.findall(r"[A-Za-z]\w*", a) if w.lower() not in ("not", "and", "or", "open")}
+    names |= {"qnice_csr_joy1_on", "qnice_csr_joy2_on", "qnice_flip_joyports_i"}
+    def lines_of(text, nm):             # whitespace and the comma that ends an association do not count
+        return collections.Counter(" ".join(l.split()).rstrip(",").rstrip() for l in strip_comments(text).splitlines()
+                                   if re.search(rf"\b{nm}\b", l, re.I))
+    drv = []
+    for nm in sorted(names):
+        lb, ln = lines_of(base["framework"], nm), lines_of(fw, nm)
+        if lb != ln:
+            diff = sorted((ln - lb).elements()) or sorted((lb - ln).elements())
+            drv.append(f"framework.vhd: the lines that name {nm} differ from the base commit: {diff[0]!r}")
+    ports = [p for p in names if re.search(rf"^\s*{p}\s*:\s*in\b", strip_comments(base["framework"]), re.M | re.I)]
+    for b in BOARDS:
+        _, fbb = block(base[b], "i_framework")
+        fab = assocs(fbb) if fbb else []
+        bnames = set(ports)
+        for p in ports:
+            a = actual(fab, p.lower())
+            if a and re.fullmatch(r"\w+", a):
+                bnames.add(a)
+        for nm in sorted(bnames):
+            if lines_of(base[b], nm) != lines_of(tree[b], nm):
+                drv.append(f"top_mega65-{b}.vhd: the lines that name {nm} differ from the base commit")
+    errs += drv
+    if not drv:
+        notes.append(f"framework.vhd: the lines that name the {len(names)} signals of the associations of the base "
+                     f"commit and the sources of the crossing ({', '.join(sorted(n for n in names if n.startswith(('main_csr', 'main_flip', 'qnice', 'main_rst'))))}, ...) "
+                     f"are as in the base commit; in the four board files also the lines of the {len(ports)} inputs of "
+                     f"framework among them and of their signals")
     # the value of G_GUARD that ships: not mapped by framework.vhd (or 96), the default of the entity 96
     g = actual(da, "g_guard")
     if g is not None and g != "96":
@@ -484,8 +520,30 @@ def mutants():
         ("fw_debouncer_guard_mapped", F, [("         CLK_FREQ             => CORE_CLK_SPEED\n",
                                            "         CLK_FREQ             => CORE_CLK_SPEED,\n         G_GUARD              => 64\n")]),
         ("guard_default_64", "debouncer", [("   G_GUARD            : in natural := 96", "   G_GUARD            : in natural := 64")]),
+        ("fw_cdc_joy_on_swapped", F, [("         dest_out(3)                => main_csr_joy1_on,\n         dest_out(4)                => main_csr_joy2_on,",
+                                       "         dest_out(3)                => main_csr_joy2_on,\n         dest_out(4)                => main_csr_joy1_on,")]),
+        ("r6_main_rst_tied", "r6", [("      main_rst_i              => main_rst,", "      main_rst_i              => '0',")]),
+        ("fw_joy2_on_driver_changed", F, [
+            ("         dest_out(4)                => main_csr_joy2_on,", "         dest_out(4)                => main_csr_joy2_on_unused,"),
+            ("signal main_csr_joy1_on       : std_logic;", "signal main_csr_joy1_on       : std_logic;\nsignal main_csr_joy2_on_unused : std_logic;"),
+            ("   -- Clock domain crossing: QNICE to CORE, the four paddle values",
+             "   main_csr_joy2_on <= '1';\n\n   -- Clock domain crossing: QNICE to CORE, the four paddle values")]),
+        ("fw_flip_driver_changed", F, [
+            ("         dest_out(5)                => main_flip_joyports,", "         dest_out(5)                => main_flip_unused,"),
+            ("signal main_csr_joy1_on       : std_logic;", "signal main_csr_joy1_on       : std_logic;\nsignal main_flip_unused       : std_logic;"),
+            ("   -- Clock domain crossing: QNICE to CORE, the four paddle values",
+             "   main_flip_joyports <= '0';\n\n   -- Clock domain crossing: QNICE to CORE, the four paddle values")]),
+        ("r4_main_rst_from_other_signal", "r4", [("         main_rst_o              => main_rst,            -- CORE's reset, synchronized",
+                                                  "         main_rst_o              => open,                -- CORE's reset, synchronized")]),
     ]
     return ms
+
+
+# equivalent changes that the checks have to accept
+EQUIVALENTS = [
+    ("fw_guard_mapped_96", "framework", [("         CLK_FREQ             => CORE_CLK_SPEED\n",
+                                          "         CLK_FREQ             => CORE_CLK_SPEED,\n         G_GUARD              => 96\n")]),
+]
 
 
 def apply(text, reps, name):
@@ -535,6 +593,15 @@ def main():
                     print(f"  mutant {name}: rejected by " + "; ".join(by)[:300])
                 sys.stdout.flush()
         print(f"  {len(ms)} wiring mutants, {len(ms) - bad} rejected")
+        for name, key, reps in EQUIVALENTS:
+            t = dict(tree)
+            t[key] = apply(tree[key], reps, name)
+            e1, e2, _ = run_checks(t, base, ghdl, os.path.join(build, "eq_" + name))
+            if e1 or e2:
+                print(f"  equivalent {name}: REJECTED: " + (e1 + e2)[0][:200])
+                bad += 1
+            else:
+                print(f"  equivalent {name}: accepted")
         return 0 if bad == 0 else 1
     return 2
 
