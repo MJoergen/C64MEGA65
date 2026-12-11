@@ -241,6 +241,10 @@ Version 6 - MONTH DAY, 2026
   resolves the issue with "Boo".
   (Github issue https://github.com/MJoergen/C64MEGA65/issues/88)
 
+* The lines of the joystick ports reach the C64 unfiltered now, as on a real
+  C64: the 1 ms filter, and with it 1 ms of input lag, is gone.
+  (GitHub issue https://github.com/MJoergen/C64MEGA65/issues/98)
+
 ## Improvements for 2024+ MEGA65s (R6/R6A) only:
 
 * We moved the HDMI image scaler (aka ASCAL) to the SDRAM. This frees up
@@ -249,6 +253,12 @@ Version 6 - MONTH DAY, 2026
   the newer machines benefit from slightly improved compatibility and an even
   lower amount of glitches.
   (GitHub issue https://github.com/MJoergen/C64MEGA65/issues/206)
+
+* Bi-directional joystick ports: The C64 can now pull the lines of both
+  joystick ports low, as a real C64 does. That is what devices need that are
+  driven by the C64 through the port: SNES pads on a "Trap Them" adapter, the
+  Atari CX21 keypad, the Protopad and others. There is nothing to switch on.
+  (GitHub issue https://github.com/MJoergen/C64MEGA65/issues/98)
 
 ## Bugfixes
 
