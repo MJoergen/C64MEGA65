@@ -3,21 +3,44 @@
 --
 -- Conditioning of the two joystick ports, in the clock domain of the core:
 --
--- 1) Debouncing: each of the ten lines passes two flip-flops and needs to be
---    stable for 1 ms before a change gets through (debounce.vhd).
+-- 1) Outputs (GitHub issue #98): c64_pull_1_n_i and c64_pull_2_n_i are the lines that the C64 pulls low
+--    on its ports 1 and 2 ('0': pull low). Each line of each socket has a register (pull_n, initial
+--    value '1'), whose value is the output enable of the open-drain driver of the board
+--    (sock_pull_1_n_o, sock_pull_2_n_o; '0': the board pulls the line low). At every clock edge it
+--    takes the bit of the C64 port that the socket is connected to (5) if reset_n is '1', the socket
+--    is not in Amiga mode and that C64 port is on (6); otherwise it takes '1'. So a pin follows the
+--    core one clock cycle later, the port switcher exchanges the outputs together with the inputs,
+--    and a socket in Amiga mode, a port that is switched off and a framework in reset release all
+--    five lines. R3 has no drivers: its board file leaves the outputs open.
 --
--- 2) Amiga mice (GitHub issue #190): a socket whose bit of amiga_i is '1' has an
---    Amiga mouse, which amiga_mouse.vhd turns into a Commodore 1351 in
---    proportional mode. Its decoder takes the raw direction lines, because the
---    1 ms debouncer would swallow the quadrature edges. The four debounced
---    direction lines of that socket are replaced before the port switcher: up is
---    the right button, down is the middle button, left and right are released,
---    so that the quadrature signals never reach the C64. The fire line stays the
---    debounced fire line (the left button), except during a right click (3).
---    The paddle values of the C64 port that the socket is connected to are the
---    position of the mouse.
+-- 2) Inputs of a socket in C64 mode: each pin passes a synchronizer of two flip-flops (live_n). The
+--    board reads a line that it pulls low itself as low, and after the release the pull-up of the
+--    board needs up to 2 us to raise it again. The C64 must not see this echo of its own output as a
+--    pressed joystick; the CIA input of a line already contains the CIA's own output (keyboard.vhd),
+--    so the pin is only asked for what the device does. A line is masked in every clock cycle in
+--    which its pull_n is '0' and in the G_GUARD clock cycles that follow such a cycle (a counter per
+--    line, guard_cnt). held_n takes live_n at every clock edge at which the line is not masked, and
+--    the line of the socket is live_n while it is not masked and held_n while it is: the pin, two
+--    clock cycles old, and while the pin shows the board's own pull-down, the last value from
+--    before. There is no further register and no filter between the synchronizer and the port
+--    switcher, as on a real C64.
+--    G_GUARD is 96 clock cycles by default, three C64 cycles: 3.05 us at the PAL clock, 2.93 us at
+--    the NTSC clock. A program at 1 MHz reads a line at the earliest 125 clock cycles after its own
+--    write changed the CIA output: by then the mask has ended 28 clock cycles ago, and the pin has
+--    had 122 clock cycles to rise before the sample that the CIA takes, so the mask is invisible at
+--    1 MHz. In turbo mode a read can follow a write after 61 clock cycles; if the write released the
+--    line, the read gets the value from before the pull-down.
 --
--- 3) Right click with the MEGA key (issue #190): for a socket in Amiga mode
+-- 3) Amiga mice (GitHub issue #190): a socket whose bit of amiga_i is '1' has an Amiga mouse, which
+--    amiga_mouse.vhd turns into a Commodore 1351 in proportional mode. Its decoder takes the raw
+--    direction lines. The four direction lines of that socket are replaced before the port switcher:
+--    up is the right button, down is the middle button, left and right are released, so that the
+--    quadrature signals never reach the C64. The fire line is the fire line of the socket behind
+--    two flip-flops and a 1 ms debouncer (debounce.vhd), the left button, except during a right
+--    click (4). The paddle values of the C64 port that the socket is connected to are the position
+--    of the mouse. The socket is never pulled low (1).
+--
+-- 4) Right click with the MEGA key (issue #190): for a socket in Amiga mode
 --    whose bit of amiga_rclick_i is '1', a press of the left button that begins
 --    while the MEGA key is held (mega_key_n_i = '0') is a right click: for the
 --    whole press the fire line stays released and the up line is pressed, as
@@ -35,9 +58,11 @@
 --    of the debounced fire line, the flip-flop and the settings: they pass no
 --    additional register.
 --
--- 4) Port switcher: flip_joys_i exchanges the two ports for the C64.
+-- 5) Port switcher: flip_joys_i exchanges the two ports for the C64, for the inputs and for the
+--    outputs.
 --
--- 5) On/off: joy_1_on and joy_2_on switch the five lines of a C64 port off ('1').
+-- 6) On/off: joy_1_on and joy_2_on switch the five lines of a C64 port off ('1'); a port that is off
+--    is not pulled low either.
 --
 -- The paddle values arrive already switched to C64 ports and inverted, as the
 -- core expects them. A mouse needs the true values of its own socket for its
@@ -46,13 +71,13 @@
 -- on the same C64 port.
 --
 -- All vectors with two elements are indexed by socket: 0 is the MEGA65's port 1,
--- 1 is port 2. With amiga_i at "00" the ten joystick outputs are exactly what
--- they were before the Amiga mice existed, and the four paddle outputs are the
--- four paddle inputs. A socket whose bit of amiga_i or of amiga_rclick_i is '0'
--- has rclick at '0' in every clock cycle: then none of its lines depends on
--- mega_key_n_i or on rclick_q, and with amiga_rclick_i at "00" the fourteen
--- outputs do not depend on them at all. The two sockets share the MEGA key and
--- nothing else.
+-- 1 is port 2. The vectors of five lines have up, down, left, right and fire at
+-- the bits 0 to 4, those of ten lines (both sockets) socket 1 at the bits 0 to 4
+-- and socket 2 at the bits 5 to 9. With amiga_i at "00" the four paddle outputs
+-- are the four paddle inputs. A socket whose bit of amiga_i or of amiga_rclick_i
+-- is '0' has rclick at '0' in every clock cycle: then none of its lines depends
+-- on mega_key_n_i or on rclick_q, and with amiga_rclick_i at "00" no output
+-- depends on them at all.
 --
 -- MiSTer2MEGA65 done by sy2002 and MJoergen in 2022 and licensed under GPL v3
 ----------------------------------------------------------------------------------
@@ -63,7 +88,8 @@ use IEEE.STD_LOGIC_1164.ALL;
 
 entity debouncer is
 generic (
-   CLK_FREQ           : in integer
+   CLK_FREQ           : in integer;
+   G_GUARD            : in natural := 96      -- clock cycles for which a pin is not looked at after the board released it
 );
 port (
    clk                : in std_logic;
@@ -97,6 +123,14 @@ port (
    dbnce_joy2_right_n : out std_logic;
    dbnce_joy2_fire_n  : out std_logic;
 
+   -- lines that the C64 pulls low, per C64 port, from the core ('0': pull low); bit 0 up, 1 down, 2 left, 3 right, 4 fire
+   c64_pull_1_n_i     : in  std_logic_vector(4 downto 0) := (others => '1');
+   c64_pull_2_n_i     : in  std_logic_vector(4 downto 0) := (others => '1');
+
+   -- output enables of the open-drain drivers, per socket ('0': the board pulls the line low); same bit order
+   sock_pull_1_n_o    : out std_logic_vector(4 downto 0);
+   sock_pull_2_n_o    : out std_logic_vector(4 downto 0);
+
    -- Amiga mice (issue #190)
    amiga_i            : in  std_logic_vector(1 downto 0);   -- '1': the socket has an Amiga mouse
 
@@ -118,12 +152,32 @@ end debouncer;
 
 architecture beh of debouncer is
 
-signal j1_u, j1_d, j1_l, j1_r, j1_f : std_logic;
-signal j2_u, j2_d, j2_l, j2_r, j2_f : std_logic;
+-- the debounced fire lines of the two sockets (the left button of an Amiga mouse)
+signal j1_f, j2_f : std_logic;
 
--- the debounced lines of the two sockets after the Amiga mice, before the port switcher
+-- the lines of the two sockets after the Amiga mice, before the port switcher
 signal s1_u, s1_d, s1_l, s1_r, s1_f : std_logic;
 signal s2_u, s2_d, s2_l, s2_r, s2_f : std_logic;
+
+-- The ten lines of both sockets (socket 1 at the bits 0 to 4, socket 2 at the bits 5 to 9)
+signal pins_n                 : std_logic_vector(9 downto 0);                       -- the raw pins
+signal pins_d                 : std_logic_vector(9 downto 0) := (others => '1');    -- synchronizer, first stage
+signal live_n                 : std_logic_vector(9 downto 0) := (others => '1');    -- synchronizer, second stage
+
+attribute async_reg           : string;
+attribute async_reg of pins_d : signal is "true";
+attribute async_reg of live_n : signal is "true";
+
+signal c64_pull_n             : std_logic_vector(9 downto 0);   -- the C64 port of each socket: lines pulled by the core
+signal port_on                : std_logic_vector(1 downto 0);   -- the C64 port of each socket is on
+signal pull_n                 : std_logic_vector(9 downto 0) := (others => '1');    -- '0': the board pulls the line low
+
+-- the mask of the board's own pull-down: clock cycles left after a release, masked, last value from before
+type guard_cnt_t is array (0 to 9) of natural range 0 to G_GUARD;
+signal guard_cnt              : guard_cnt_t := (others => 0);
+signal masked                 : std_logic_vector(9 downto 0);
+signal held_n                 : std_logic_vector(9 downto 0) := (others => '1');
+signal dev_n                  : std_logic_vector(9 downto 0);   -- what the device does: the lines of a socket in C64 mode
 
 -- the two Amiga mice, indexed by socket
 type pot_t is array (0 to 1) of std_logic_vector(7 downto 0);
@@ -138,6 +192,58 @@ signal rclick                 : std_logic_vector(1 downto 0);           -- '1': 
 signal mouse_up_n             : std_logic_vector(1 downto 0);           -- up line of a socket in Amiga mode
 
 begin
+
+   -- Outputs: the C64 port of each socket, its lines that the core pulls low and its on/off switch
+   c64_pull_n(4 downto 0) <= c64_pull_1_n_i when flip_joys_i = '0' else c64_pull_2_n_i;
+   c64_pull_n(9 downto 5) <= c64_pull_2_n_i when flip_joys_i = '0' else c64_pull_1_n_i;
+   port_on(0)             <= joy_1_on       when flip_joys_i = '0' else joy_2_on;
+   port_on(1)             <= joy_2_on       when flip_joys_i = '0' else joy_1_on;
+
+   -- a socket is pulled low only while the framework is not in reset, the socket is not in Amiga mode
+   -- and its C64 port is on; the register is the output enable of the drivers of the board
+   handle_pull : process(clk)
+   begin
+      if rising_edge(clk) then
+         pull_n <= (others => '1');
+         if reset_n = '1' and amiga_i(0) = '0' and port_on(0) = '1' then
+            pull_n(4 downto 0) <= c64_pull_n(4 downto 0);
+         end if;
+         if reset_n = '1' and amiga_i(1) = '0' and port_on(1) = '1' then
+            pull_n(9 downto 5) <= c64_pull_n(9 downto 5);
+         end if;
+      end if;
+   end process;
+
+   sock_pull_1_n_o <= pull_n(4 downto 0);
+   sock_pull_2_n_o <= pull_n(9 downto 5);
+
+   -- Inputs: synchronizer; a line is masked while the board pulls it low and for G_GUARD clock cycles
+   -- after the release, and held_n keeps the last value from before
+   pins_n <= joy_2_fire_n & joy_2_right_n & joy_2_left_n & joy_2_down_n & joy_2_up_n &
+             joy_1_fire_n & joy_1_right_n & joy_1_left_n & joy_1_down_n & joy_1_up_n;
+
+   handle_inputs : process(clk)
+   begin
+      if rising_edge(clk) then
+         pins_d <= pins_n;
+         live_n <= pins_d;
+         for i in 0 to 9 loop
+            if pull_n(i) = '0' then
+               guard_cnt(i) <= G_GUARD;
+            elsif guard_cnt(i) /= 0 then
+               guard_cnt(i) <= guard_cnt(i) - 1;
+            end if;
+            if masked(i) = '0' then
+               held_n(i) <= live_n(i);
+            end if;
+         end loop;
+      end if;
+   end process;
+
+   gen_lines : for i in 0 to 9 generate
+      masked(i) <= '1' when pull_n(i) = '0' or guard_cnt(i) /= 0 else '0';
+      dev_n(i)  <= held_n(i) when masked(i) = '1' else live_n(i);
+   end generate gen_lines;
 
    -- Right click with the MEGA key: while the debounced fire line (the left button) of a socket is
    -- released, rclick_q takes over whether a press would be a right click; while the line is pressed,
@@ -162,19 +268,19 @@ begin
    mouse_up_n(0) <= mouse_right_n(0) and (j1_f or not rclick(0));
    mouse_up_n(1) <= mouse_right_n(1) and (j2_f or not rclick(1));
 
-   -- Amiga mice: up is the right button, down is the middle button, left and right are released;
-   -- fire is the left button, released during a right click
-   s1_u <= mouse_up_n(0)     when amiga_i(0) = '1' else j1_u;
-   s1_d <= mouse_middle_n(0) when amiga_i(0) = '1' else j1_d;
-   s1_l <= '1'               when amiga_i(0) = '1' else j1_l;
-   s1_r <= '1'               when amiga_i(0) = '1' else j1_r;
-   s1_f <= j1_f or rclick(0);
+   -- A socket in C64 mode: the lines of the device. Amiga mice: up is the right button, down is the
+   -- middle button, left and right are released; fire is the left button, released during a right click
+   s1_u <= mouse_up_n(0)       when amiga_i(0) = '1' else dev_n(0);
+   s1_d <= mouse_middle_n(0)   when amiga_i(0) = '1' else dev_n(1);
+   s1_l <= '1'                 when amiga_i(0) = '1' else dev_n(2);
+   s1_r <= '1'                 when amiga_i(0) = '1' else dev_n(3);
+   s1_f <= j1_f or rclick(0)   when amiga_i(0) = '1' else dev_n(4);
 
-   s2_u <= mouse_up_n(1)     when amiga_i(1) = '1' else j2_u;
-   s2_d <= mouse_middle_n(1) when amiga_i(1) = '1' else j2_d;
-   s2_l <= '1'               when amiga_i(1) = '1' else j2_l;
-   s2_r <= '1'               when amiga_i(1) = '1' else j2_r;
-   s2_f <= j2_f or rclick(1);
+   s2_u <= mouse_up_n(1)       when amiga_i(1) = '1' else dev_n(5);
+   s2_d <= mouse_middle_n(1)   when amiga_i(1) = '1' else dev_n(6);
+   s2_l <= '1'                 when amiga_i(1) = '1' else dev_n(7);
+   s2_r <= '1'                 when amiga_i(1) = '1' else dev_n(8);
+   s2_f <= j2_f or rclick(1)   when amiga_i(1) = '1' else dev_n(9);
 
    -- assign output signals and support the flip joystick ports feature and the on/off switches
    handle_outputs: process(all)
@@ -286,43 +392,11 @@ begin
          middle_btn_n_o => mouse_middle_n(1)
       ); -- i_amiga_mouse_2
 
-   -- debouncer settings for the joysticks: 1 ms for all ten lines
-
-   do_dbnce_joy1_up : entity work.debounce
-      generic map(initial => '1', clk_freq => CLK_FREQ, stable_time => 1)
-      port map (clk => clk, reset_n => reset_n, button => joy_1_up_n, result => j1_u);
-
-   do_dbnce_joy1_down : entity work.debounce
-      generic map(initial => '1', clk_freq => CLK_FREQ, stable_time => 1)
-      port map (clk => clk, reset_n => reset_n, button => joy_1_down_n, result => j1_d);
-
-   do_dbnce_joy1_left : entity work.debounce
-      generic map(initial => '1', clk_freq => CLK_FREQ, stable_time => 1)
-      port map (clk => clk, reset_n => reset_n, button => joy_1_left_n, result => j1_l);
-
-   do_dbnce_joy1_right : entity work.debounce
-      generic map(initial => '1', clk_freq => CLK_FREQ, stable_time => 1)
-      port map (clk => clk, reset_n => reset_n, button => joy_1_right_n, result => j1_r);
+   -- debouncer of the fire lines for the left button of an Amiga mouse: 1 ms
 
    do_dbnce_joy1_fire : entity work.debounce
       generic map(initial => '1', clk_freq => CLK_FREQ, stable_time => 1)
       port map (clk => clk, reset_n => reset_n, button => joy_1_fire_n, result => j1_f);
-
-   do_dbnce_joy2_up : entity work.debounce
-      generic map(initial => '1', clk_freq => CLK_FREQ, stable_time => 1)
-      port map (clk => clk, reset_n => reset_n, button => joy_2_up_n, result => j2_u);
-
-   do_dbnce_joy2_down : entity work.debounce
-      generic map(initial => '1', clk_freq => CLK_FREQ, stable_time => 1)
-      port map (clk => clk, reset_n => reset_n, button => joy_2_down_n, result => j2_d);
-
-   do_dbnce_joy2_left : entity work.debounce
-      generic map(initial => '1', clk_freq => CLK_FREQ, stable_time => 1)
-      port map (clk => clk, reset_n => reset_n, button => joy_2_left_n, result => j2_l);
-
-   do_dbnce_joy2_right : entity work.debounce
-      generic map(initial => '1', clk_freq => CLK_FREQ, stable_time => 1)
-      port map (clk => clk, reset_n => reset_n, button => joy_2_right_n, result => j2_r);
 
    do_dbnce_joy2_fire : entity work.debounce
       generic map(initial => '1', clk_freq => CLK_FREQ, stable_time => 1)

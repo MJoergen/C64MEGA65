@@ -17,7 +17,14 @@
 -- kb_key_num_i is running through the key numbers 0 to 79 with a frequency of 1 kHz, i.e. the whole
 -- keyboard is scanned 1000 times per second. kb_key_pressed_n_i is already debounced and signals
 -- low active, if a certain key is being pressed right now.
--- 
+--
+-- The joystick lines: joy_1_*_n_i and joy_2_*_n_i are the lines of C64 port 1 and 2 as debouncer.vhd
+-- delivers them; each one is ANDed into the CIA input of its bit. joy_1_*_n_o and joy_2_*_n_o are the
+-- lines that the C64 pulls low (GitHub issue #98): bits 0 to 4 of CIA1 port B (C64 port 1) and port A
+-- (C64 port 2), "data register or not direction register", so a line is '0' exactly while its bit is
+-- an output with a 0, apart from the guard for power-up and reset (see below). They are
+-- combinational; debouncer.vhd registers them.
+--
 -- MiSTer2MEGA65 done by sy2002 and MJoergen in 2022 and licensed under GPL v3
 ---------------------------------------------------------------------------------------------------------
 
@@ -190,20 +197,45 @@ signal sc_held      : std_logic;                                    -- '1' while
 signal left_shift_n  : std_logic;
 signal right_shift_n : std_logic;
 
+-- Joystick outputs (GitHub issue #98): joy_out_seen is '1' from the first clock edge at which the CIA
+-- showed bits 0 to 4 of both ports at '1' and is never cleared; joy_out_on is '1' while the outputs
+-- follow the CIA
+signal joy_out_seen  : std_logic := '0';
+signal joy_out_on    : std_logic;
+
 begin
 
-   -- TBD: These output signals should be connected to the CIA.
-   -- For now, the safe value is 1.
-   joy_1_up_n_o    <= '1';
-   joy_1_down_n_o  <= '1';
-   joy_1_left_n_o  <= '1';
-   joy_1_right_n_o <= '1';
-   joy_1_fire_n_o  <= '1';
-   joy_2_up_n_o    <= '1';
-   joy_2_down_n_o  <= '1';
-   joy_2_left_n_o  <= '1';
-   joy_2_right_n_o <= '1';
-   joy_2_fire_n_o  <= '1';
+   ------------------------------------------------------------------------------
+   -- Joystick outputs: the lines that the C64 pulls low (GitHub issue #98)
+   --
+   -- joy_1_*_n_o are bits 0 to 4 of CIA1 port B (C64 port 1), joy_2_*_n_o those
+   -- of port A (C64 port 2): up, down, left, right, fire. They stay '1' until the
+   -- CIA has shown all ten bits at '1' once (its output registers are 0 after
+   -- configuration) and while reset_i is '1' (they keep their value for up to two
+   -- C64 cycles into a reset).
+   ------------------------------------------------------------------------------
+
+   joy_out_guard_proc : process (clk_main_i)
+   begin
+      if rising_edge(clk_main_i) then
+         if cia1_pao_i(4 downto 0) = "11111" and cia1_pbo_i(4 downto 0) = "11111" then
+            joy_out_seen <= '1';
+         end if;
+      end if;
+   end process joy_out_guard_proc;
+
+   joy_out_on      <= joy_out_seen and not reset_i;
+
+   joy_1_up_n_o    <= cia1_pbo_i(0) when joy_out_on = '1' else '1';
+   joy_1_down_n_o  <= cia1_pbo_i(1) when joy_out_on = '1' else '1';
+   joy_1_left_n_o  <= cia1_pbo_i(2) when joy_out_on = '1' else '1';
+   joy_1_right_n_o <= cia1_pbo_i(3) when joy_out_on = '1' else '1';
+   joy_1_fire_n_o  <= cia1_pbo_i(4) when joy_out_on = '1' else '1';
+   joy_2_up_n_o    <= cia1_pao_i(0) when joy_out_on = '1' else '1';
+   joy_2_down_n_o  <= cia1_pao_i(1) when joy_out_on = '1' else '1';
+   joy_2_left_n_o  <= cia1_pao_i(2) when joy_out_on = '1' else '1';
+   joy_2_right_n_o <= cia1_pao_i(3) when joy_out_on = '1' else '1';
+   joy_2_fire_n_o  <= cia1_pao_i(4) when joy_out_on = '1' else '1';
 
    restore_n   <= key_pressed_n(m65_restore);
 
