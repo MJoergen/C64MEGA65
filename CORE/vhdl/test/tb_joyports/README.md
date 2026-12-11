@@ -10,15 +10,15 @@ CORE/vhdl/test/tb_joyports/run.sh [cond|keyb|chain|wiring|synth|all] [--quick] [
 
 The last line is `RESULT: PASS` (exit status 0) or `RESULT: FAIL ...` with the names of the failed runs (exit status 1). `--quick` runs one seed per part with shorter runs, `--no-mutants` leaves the mutants out, `--jobs N` (default 4, or `$JOBS`) sets the number of simulations in parallel, `--keep` keeps the build directory (in `$TMPDIR`) with one log per run. Every simulation has a timeout of 15 minutes. GHDL 5.1.1 (`$GHDL`, or `ghdl` on the `PATH`), python3 and git are needed.
 
-Run times on the Mac Studio (M5 Max) with `--jobs 6` under `taskpolicy -b`:
+Run times on the Mac Studio (M5 Max) with `--jobs 3` under `taskpolicy -b`:
 
 | Command | Runs | Wall time |
 |---|---|---|
-| `run.sh all --jobs 6` | 44 runs, 47 mutants of the simulations, 21 of the wiring, synthesis | 263 s |
-| `run.sh all --quick --jobs 6` | 34 runs and the same mutants | 171 s |
-| `run.sh all --quick --no-mutants --jobs 6` | 34 runs, the wiring check, synthesis | 48 s |
+| `run.sh all --jobs 3` | 44 runs, 49 mutants of the simulations (44 to reject, 4 starved runs, 1 equivalent), 21 of the wiring, synthesis | 528 s |
+| `run.sh all --quick --jobs 3` | 34 runs and the same mutants | 329 s |
+| `run.sh all --quick --no-mutants --jobs 3` | 34 runs, the wiring check, synthesis | 71 s |
 
-The longest single runs of the complete set: `chain_kernal_f0` and `_f1` (400 interrupts, about 115 s each), `cond_identity_pal` (8 million clock cycles, 64 s), `chain_keypad_f0` and `_f1` (33 s each); every part of `cond` and `keyb` takes 0 to 16 s.
+The longest single runs of the complete set: `chain_kernal_f0` and `_f1` (400 interrupts, about 130 s each), `cond_identity_pal` (8 million clock cycles, 64 s), `chain_keypad_f0` and `_f1` (33 s each); every part of `cond` and `keyb` takes 0 to 16 s.
 
 ## Files
 
