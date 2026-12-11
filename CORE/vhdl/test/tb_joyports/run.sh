@@ -170,6 +170,100 @@ print(f"  {n} blocks of fpga64_sid_iec.vhd, mos6526.v and main.vhd in the CIA mo
 sys.exit(0 if ok else 1)
 PYEOF
 
+# the interrupt and the keyboard scan of the KERNAL in tb_chain.vhd against the ROM of the core: every
+# line marked "--ROM $<address> <bytes>" has the bytes of the ROM at that address, as many as its
+# instruction has, and the cycles of its statement are those of the 6502 (idle(n); sta, lda and lda_cmp
+# are instructions with absolute addressing of 4 cycles; a branch 2 when not taken, 3 when taken, 4 when
+# taken to another page); every constant C_ROM_<address> holds the bytes of the ROM at that address
+python3 - "$REPO/CORE/C64_MiSTerMEGA65/rtl/roms/std_C64.mif" "$SRC/tb_chain.vhd" <<'PYEOF' || note_fail rom
+import re, sys
+mem = {}
+for line in open(sys.argv[1]):
+    m = re.match(r"\s*\[([0-9A-Fa-f]+)\.\.([0-9A-Fa-f]+)\]\s*:\s*([0-9A-Fa-f]+);", line)
+    if m:
+        for a in range(int(m.group(1), 16), int(m.group(2), 16) + 1):
+            mem[a] = int(m.group(3), 16)
+        continue
+    m = re.match(r"\s*([0-9A-Fa-f]+)\s*:\s*([0-9A-Fa-f]+);", line)
+    if m:
+        mem[int(m.group(1), 16)] = int(m.group(2), 16)
+rom = lambda a: mem.get(0x2000 + a - 0xE000)          # the KERNAL from $E000 at offset $2000
+# opcode: (length, cycles) of the instructions that the model uses
+OPS = {0x48: (1, 3), 0x68: (1, 4), 0x8a: (1, 2), 0x98: (1, 2), 0xa8: (1, 2), 0xaa: (1, 2), 0xba: (1, 2),
+       0x38: (1, 2), 0xc8: (1, 2), 0xca: (1, 2), 0x88: (1, 2), 0xe8: (1, 2), 0x0a: (1, 2), 0x2a: (1, 2),
+       0x4a: (1, 2), 0x60: (1, 6), 0x40: (1, 6), 0xa9: (2, 2), 0xa0: (2, 2), 0xa2: (2, 2), 0xc9: (2, 2),
+       0xc0: (2, 2), 0xe0: (2, 2), 0x29: (2, 2), 0x09: (2, 2), 0x49: (2, 2), 0xe9: (2, 2), 0x85: (2, 3),
+       0x84: (2, 3), 0x86: (2, 3), 0xa5: (2, 3), 0xa4: (2, 3), 0xa6: (2, 3), 0xc4: (2, 3), 0xe6: (2, 5),
+       0xb1: (2, 5), 0x8d: (3, 4), 0x8c: (3, 4), 0x8e: (3, 4), 0xad: (3, 4), 0xac: (3, 4), 0xae: (3, 4),
+       0xcd: (3, 4), 0xec: (3, 4), 0x0d: (3, 4), 0x2c: (3, 4), 0xce: (3, 6), 0xbd: (3, 4), 0x9d: (3, 5),
+       0x4c: (3, 3), 0x6c: (3, 5), 0x20: (3, 6)}
+BRANCH = {0x10, 0x30, 0x50, 0x70, 0x90, 0xb0, 0xd0, 0xf0}
+ABS_ACCESS = {0x8d, 0x8e, 0xad, 0xae, 0xcd, 0xec}       # sta, lda and lda_cmp of the bench
+text = open(sys.argv[2]).read()
+ok, n, nb = True, 0, 0
+def bad(msg):
+    global ok
+    ok = False
+    print("    tb_chain.vhd: " + msg)
+for line in text.splitlines():
+    m = re.match(r"(.*?)--ROM \$([0-9A-F]{4})((?: [0-9a-f]{2})+)\s+(.*)$", line)
+    if not m:
+        continue
+    code, addr, rest = m.group(1), int(m.group(2), 16), m.group(4)
+    bts = [int(x, 16) for x in m.group(3).split()]
+    n += 1
+    if [rom(addr + i) for i in range(len(bts))] != bts:
+        bad(f"${addr:04X}: {' '.join('%02x' % b for b in bts)} is not in the ROM "
+            f"({' '.join('%02x' % (rom(addr + i) or 0) for i in range(len(bts)))})")
+        continue
+    op = bts[0]
+    if op not in OPS and op not in BRANCH:
+        bad(f"${addr:04X}: opcode {op:02x} not in the table of the check")
+        continue
+    length, cyc = OPS[op] if op not in BRANCH else (2, None)
+    if len(bts) != length:
+        bad(f"${addr:04X}: {len(bts)} bytes, the instruction has {length}")
+    if op in BRANCH:
+        target = (addr + 2 + (bts[1] - 256 if bts[1] > 127 else bts[1])) & 0xFFFF
+        if "(not taken)" in rest:
+            cyc = 2
+        elif "(taken)" in rest:
+            cyc = 3 + int((addr + 2) >> 8 != target >> 8)
+        else:
+            bad(f"${addr:04X}: a branch without (taken) or (not taken)")
+            continue
+        nb += 1
+    c = code.strip()
+    mi = re.match(r"idle\((\d+)\);$", c)
+    if mi:
+        got = int(mi.group(1))
+    elif re.match(r"(sta|lda|lda_cmp)\(", c):
+        got = 4
+        if op not in ABS_ACCESS:
+            bad(f"${addr:04X}: an access to the CIA on an instruction that is not absolute: {op:02x}")
+    elif c.startswith("idle(ind_cycles("):
+        got = cyc                                   # 5, or 6 across a page: computed by the bench
+        if op != 0xb1:
+            bad(f"${addr:04X}: ind_cycles on opcode {op:02x}")
+    else:
+        bad(f"${addr:04X}: no statement of the bench on the line: {c!r}")
+        continue
+    if got != cyc:
+        bad(f"${addr:04X} ({rest.strip()}): {got} cycles in the bench, {cyc} on the 6502")
+nc = 0
+for name, hexs in re.findall(r"constant C_ROM_([0-9A-F]{4})\s*:\s*string\s*:=\s*\"([0-9a-f]+)\"", text):
+    nc += 1
+    a = int(name, 16)
+    want = "".join("%02x" % (rom(a + i) or 0) for i in range(len(hexs) // 2))
+    if hexs != want:
+        bad(f"constant C_ROM_{name} differs from the ROM")
+if n < 150 or nc < 5:
+    bad(f"only {n} lines and {nc} tables marked")
+print(f"  the interrupt and the keyboard scan of the KERNAL in tb_chain.vhd: {n} instructions ({nb} branches) and "
+      f"{nc} tables against std_C64.mif: " + ("bytes and cycles as in the ROM" if ok else "NOT as in the ROM"))
+sys.exit(0 if ok else 1)
+PYEOF
+
 lib_sources() {        # lib_sources <debouncer.vhd> <keyboard.vhd>
    echo "$SRC/debounce.vhd $SRC/amiga_mouse.vhd $1 $BUILD/debouncer_ref.vhd $2 $BUILD/keyboard_ref.vhd" \
         "$SRC/tb_pin.vhd $SRC/tb_cia_model.vhd $SRC/tb_cond.vhd $SRC/tb_keyboard.vhd $SRC/tb_chain.vhd"

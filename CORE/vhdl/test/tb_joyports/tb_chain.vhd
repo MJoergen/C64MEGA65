@@ -41,10 +41,12 @@
 --             released, read 10 cycles later: low with a pad, high with a released passive joystick;
 --             with a pad also the four groups of three buttons that follow the toggles of bit 3
 --             (item 10)
---   kernal    the keyboard scan of the KERNAL (SCNKEY: $00 to $DC00, $DC01 read 4 cycles later, the
---             column walk with the double reads of $DC01) between reads of $DC00 and $DC01 of a
---             program, with a joystick on C64 port 2 that changes at random and keys pressed at
---             random: every read equals what keyboard_ref (8398d05) returns for the same CIA outputs
+--   kernal    the interrupt of the KERNAL with its keyboard scan, translated instruction by
+--             instruction from the ROM of the core (the STOP key in UDTIM at $F69B, SCNKEY at $EA87:
+--             $00 to $DC00, $DC01 read 4 cycles later, the column walk with the double reads of
+--             $DC01, the store of $7F at $EB44) between reads of $DC00 and $DC01 of a program, with
+--             a joystick on C64 port 2 that changes at random and keys pressed at random (RUN/STOP
+--             among them): every read equals what keyboard_ref (8398d05) returns for the same CIA outputs
 --             and keys and the joystick without any delay (a bit whose joystick line changed less
 --             than its rise time plus 4 clock cycles before the sample may have either value); the
 --             pins of the socket of C64 port 2 show the scan, those of the other socket stay
@@ -131,6 +133,52 @@ architecture sim of tb_chain is
    end function;
 
    constant C_FLIP    : std_logic := to_sl(G_FLIP = 1);
+
+   -- Tables of the KERNAL of the core (CORE/C64_MiSTerMEGA65/rtl/roms/std_C64.mif, the KERNAL at offset
+   -- $2000), as hex digits: C_ROM_<address>; run.sh compares every one with the ROM
+   constant C_ROM_EB79 : string := "81ebc2eb03ec78ec";   -- the addresses of the four decode tables
+   constant C_ROM_EB81 : string := "140d1d8885868711335741345a5345013552443643465458375947384248555639494a304d4b4f4e2b504c2d2e3a402c5c2a3b13013d5e2f315f043220025103ff";
+   constant C_ROM_EBC2 : string := "948d9d8c898a8b9123d7c124dad3c50125d2c426c3c6d4d827d9c728c2c8d5d629c9ca30cdcbcfcedbd0ccdd3e5bba3ca9c05d93013dde3f215f0422a002d183ff";
+   constant C_ROM_EC03 : string := "948d9d8c898a8b9196b3b097adaeb10198b2ac99bcbba3bd9ab7a59bbfb4b8be29a2b530a7a1b9aaa6afb6dc3e5ba43ca8df5d93013dde3f815f0495a002ab83ff";
+   constant C_ROM_EC78 : string := "ffffffffffffffff1c17019f1a1305ff9c12041e030614181f19079e0208151612090a920d0b0f0eff100cffff1b00ff1cff1dffff1f1eff9006ff05ffff11ffff";
+
+   -- byte i of a string of hex digits
+   function hexbyte(t : string; i : natural) return natural is
+      function nib(c : character) return natural is
+      begin
+         if c >= '0' and c <= '9' then
+            return character'pos(c) - character'pos('0');
+         elsif c >= 'a' and c <= 'f' then
+            return character'pos(c) - character'pos('a') + 10;
+         end if;
+         return character'pos(c) - character'pos('A') + 10;
+      end function;
+   begin
+      return 16 * nib(t(t'low + 2 * i)) + nib(t(t'low + 2 * i + 1));
+   end function;
+
+   -- the entry y of the decode table at base
+   function rom_table(base, y : natural) return natural is
+   begin
+      case base is
+         when 16#EB81# => return hexbyte(C_ROM_EB81, y);
+         when 16#EBC2# => return hexbyte(C_ROM_EBC2, y);
+         when 16#EC03# => return hexbyte(C_ROM_EC03, y);
+         when 16#EC78# => return hexbyte(C_ROM_EC78, y);
+         when others   => report "TB_ERROR: no decode table at " & integer'image(base) severity failure;
+      end case;
+      return 0;
+   end function;
+
+   -- cycles of LDA (zp),Y: 5, and 6 if base + y is on the next page
+   function ind_cycles(base, y : natural) return natural is
+   begin
+      if base mod 256 + y > 255 then
+         return 6;
+      end if;
+      return 5;
+   end function;
+
    constant C_S1      : natural := s_of(1, G_FLIP);     -- socket of C64 port 1
    constant C_S2      : natural := s_of(2, G_FLIP);     -- socket of C64 port 2
    constant C_SD      : natural := s_of(G_PORT, G_FLIP);   -- socket of the device
@@ -603,6 +651,19 @@ begin
       variable r_ref    : natural := 0;    -- what keyboard_ref returned at the last read
       variable ref_ok   : natural := 0;    -- bits of the last read that may have either value
       variable n_reads, n_strict, n_loose : natural := 0;
+      -- the state of the KERNAL that the paths of the interrupt depend on, with the values of the start of
+      -- the KERNAL ($E518) and of a scan without a key
+      variable k_shflag   : natural := 0;      -- $028D
+      variable k_sfdx     : natural := 64;     -- $CB
+      variable k_lstx     : natural := 64;     -- $C5
+      variable k_lstshf   : natural := 0;      -- $028E
+      variable k_delay    : natural := 10;     -- $028C
+      variable k_kount    : natural := 4;      -- $028B
+      variable k_ndx      : natural := 0;      -- $C6, the keys in the buffer (the program does not read them)
+      variable k_jiffy    : natural := 0;      -- $A2
+      variable n_stop     : natural := 0;      -- interrupts that saw the STOP key
+      variable n_nokey    : natural := 0;      -- scans without a key
+      variable lo_min, lo_max : integer := -1; -- C64 cycles from the store of $00 to that of $7F, scans without a key
 
       procedure err(msg : string) is
       begin
@@ -1207,63 +1268,398 @@ begin
       ---------------------------------------------------------------------------------------------
       -- kernal (item 11)
       ---------------------------------------------------------------------------------------------
-      procedure scnkey is
-         variable row, row2, col, y : natural;
-         variable done : boolean;
+      -- The interrupt of the KERNAL with the keyboard scan, translated from the ROM of the core
+      -- (CORE/C64_MiSTerMEGA65/rtl/roms/std_C64.mif, the KERNAL at offset $2000): one statement per
+      -- instruction with its cycles, the access to $DC00 or $DC01 in the last cycle of the instruction;
+      -- each line names the address and the bytes of its instruction after "--ROM", and run.sh checks
+      -- the bytes against the ROM and the cycles against the 6502 (a branch: 2 not taken, 3 taken, 4
+      -- taken to another page). The state of the KERNAL that decides between the paths is kept in
+      -- the variables k_*. Fixed assumptions of the bench: no BRK, the program runs (no blinking
+      -- cursor, $CC not 0), no cassette button, the jiffy clock below 24 hours and $A1 not wrapping,
+      -- $028A (repeat) 0 and $0291 (switch of the character set) 0 as after the start of the KERNAL.
+      -- The read of $DC0D at $EA7E (interrupt control register) is not modeled.
+      ---------------------------------------------------------------------------------------------
+
+      procedure ora_flag(code : natural) is
       begin
-         idle(2 + 4 + 2 + 3);                                   -- lda #0, sta $028d, ldy #$40, sty $cb
-         sta(C_PRA, 16#00#);                                    -- $EA90 sta $dc00
-         lda_cmp(C_PRB, row, "SCNKEY");                         -- $EA93 ldx $dc01
-         idle(2);                                               -- cpx #$ff
-         if row = 255 then
-            idle(3);                                            -- beq (taken)
-            idle(90);                                           -- the rest of the path without a key
-            idle(2);  sta(C_PRA, 16#7F#);                       -- lda #$7f, sta $dc00
-            return;
-         end if;
-         idle(2 + 2 + 2 + 3 + 2 + 3 + 2);                       -- beq, tay, lda #, sta zp, lda #, sta zp, lda #$fe
-         col := 16#FE#;
-         sta(C_PRA, col);                                       -- $EAA5 sta $dc00
-         done := false;
-         y := 0;
-         while not done loop
-            idle(2 + 3);                                        -- ldx #8, pha
-            loop
-               lda_cmp(C_PRB, row, "SCNKEY");                   -- lda $dc01
-               lda_cmp(C_PRB, row2, "SCNKEY");                  -- cmp $dc01
-               exit when row = row2;
-               idle(3);                                         -- bne (taken)
+         k_shflag := to_integer(to_unsigned(k_shflag, 8) or to_unsigned(code, 8));
+      end procedure;
+
+      procedure scnkey is
+         variable x, x2, row, row2, col, a, code, base, ch, nbit, y : natural;
+         variable done, to_eb26, to_eae0, to_eb0d, to_eb17 : boolean;
+         variable t0 : time;
+         variable d  : integer;
+      begin
+         to_eb26 := false;
+         to_eae0 := false;
+         ch      := 255;
+         idle(2);                                --ROM $EA87 a9 00       LDA #$00
+         idle(4);                                --ROM $EA89 8d 8d 02    STA $028D
+         k_shflag := 0;
+         idle(2);                                --ROM $EA8C a0 40       LDY #$40
+         idle(3);                                --ROM $EA8E 84 cb       STY $CB
+         k_sfdx := 64;
+         sta(C_PRA, 16#00#);                     --ROM $EA90 8d 00 dc    STA $DC00
+         t0 := t_write;
+         lda_cmp(C_PRB, x, "SCNKEY");            --ROM $EA93 ae 01 dc    LDX $DC01
+         idle(2);                                --ROM $EA96 e0 ff       CPX #$FF
+         if x = 255 then
+            idle(3);                             --ROM $EA98 f0 61       BEQ $EAFB (taken)
+            idle(4);                             --ROM $EAFB f0 29       BEQ $EB26 (taken)
+            to_eb26 := true;
+         else
+            idle(2);                             --ROM $EA98 f0 61       BEQ $EAFB (not taken)
+            idle(2);                             --ROM $EA9A a8          TAY
+            idle(2);                             --ROM $EA9B a9 81       LDA #$81
+            idle(3);                             --ROM $EA9D 85 f5       STA $F5
+            idle(2);                             --ROM $EA9F a9 eb       LDA #$EB
+            idle(3);                             --ROM $EAA1 85 f6       STA $F6
+            base := 16#EB81#;
+            idle(2);                             --ROM $EAA3 a9 fe       LDA #$FE
+            col := 16#FE#;
+            sta(C_PRA, col);                     --ROM $EAA5 8d 00 dc    STA $DC00
+            y := 0;
+            done := false;
+            while not done loop
+               idle(2);                          --ROM $EAA8 a2 08       LDX #$08
+               idle(3);                          --ROM $EAAA 48          PHA
+               loop
+                  lda_cmp(C_PRB, row, "SCNKEY"); --ROM $EAAB ad 01 dc    LDA $DC01
+                  lda_cmp(C_PRB, row2, "SCNKEY");--ROM $EAAE cd 01 dc    CMP $DC01
+                  exit when row = row2;
+                  idle(3);                       --ROM $EAB1 d0 f8       BNE $EAAB (taken)
+               end loop;
+               idle(2);                          --ROM $EAB1 d0 f8       BNE $EAAB (not taken)
+               a := row;
+               nbit := 8;
+               loop
+                  idle(2);                       --ROM $EAB3 4a          LSR A
+                  if a mod 2 = 1 then
+                     a := a / 2;
+                     idle(3);                    --ROM $EAB4 b0 16       BCS $EACC (taken)
+                  else
+                     a := a / 2;
+                     idle(2);                    --ROM $EAB4 b0 16       BCS $EACC (not taken)
+                     idle(3);                    --ROM $EAB6 48          PHA
+                     idle(ind_cycles(base, y));  --ROM $EAB7 b1 f5       LDA ($F5),Y
+                     code := rom_table(base, y);
+                     idle(2);                    --ROM $EAB9 c9 05       CMP #$05
+                     if code >= 5 then
+                        idle(3);                 --ROM $EABB b0 0c       BCS $EAC9 (taken)
+                        idle(3);                 --ROM $EAC9 84 cb       STY $CB
+                        k_sfdx := y;
+                     else
+                        idle(2);                 --ROM $EABB b0 0c       BCS $EAC9 (not taken)
+                        idle(2);                 --ROM $EABD c9 03       CMP #$03
+                        if code = 3 then
+                           idle(3);              --ROM $EABF f0 08       BEQ $EAC9 (taken)
+                           idle(3);              --ROM $EAC9 84 cb       STY $CB
+                           k_sfdx := y;
+                        else
+                           idle(2);              --ROM $EABF f0 08       BEQ $EAC9 (not taken)
+                           idle(4);              --ROM $EAC1 0d 8d 02    ORA $028D
+                           idle(4);              --ROM $EAC4 8d 8d 02    STA $028D
+                           ora_flag(code);
+                           idle(3);              --ROM $EAC7 10 02       BPL $EACB (taken)
+                        end if;
+                     end if;
+                     idle(4);                    --ROM $EACB 68          PLA
+                  end if;
+                  idle(2);                       --ROM $EACC c8          INY
+                  y := y + 1;
+                  idle(2);                       --ROM $EACD c0 41       CPY #$41
+                  if y >= 16#41# then
+                     idle(3);                    --ROM $EACF b0 0b       BCS $EADC (taken)
+                     done := true;
+                     exit;
+                  end if;
+                  idle(2);                       --ROM $EACF b0 0b       BCS $EADC (not taken)
+                  idle(2);                       --ROM $EAD1 ca          DEX
+                  nbit := nbit - 1;
+                  if nbit /= 0 then
+                     idle(3);                    --ROM $EAD2 d0 df       BNE $EAB3 (taken)
+                  else
+                     idle(2);                    --ROM $EAD2 d0 df       BNE $EAB3 (not taken)
+                     exit;
+                  end if;
+               end loop;
+               if not done then
+                  idle(2);                       --ROM $EAD4 38          SEC
+                  idle(4);                       --ROM $EAD5 68          PLA
+                  idle(2);                       --ROM $EAD6 2a          ROL A
+                  col := (col * 2 + 1) mod 256;
+                  sta(C_PRA, col);               --ROM $EAD7 8d 00 dc    STA $DC00
+                  idle(3);                       --ROM $EADA d0 cc       BNE $EAA8 (taken)
+               end if;
             end loop;
-            idle(2);                                            -- bne (not taken)
-            for bit in 0 to 7 loop
-               if bitv(row, bit) = 1 then
-                  idle(2 + 3);                                  -- lsr, bcs (taken)
+            idle(4);                             --ROM $EADC 68          PLA
+            idle(5);                             --ROM $EADD 6c 8f 02    JMP ($028F)
+            -- $028F holds $EB48, set by the KERNAL at its start
+            idle(4);                             --ROM $EB48 ad 8d 02    LDA $028D
+            idle(2);                             --ROM $EB4B c9 03       CMP #$03
+            if k_shflag = 3 then
+               idle(2);                          --ROM $EB4D d0 15       BNE $EB64 (not taken)
+               idle(4);                          --ROM $EB4F cd 8e 02    CMP $028E
+               if k_lstshf = 3 then
+                  idle(3);                       --ROM $EB52 f0 ee       BEQ $EB42 (taken)
                else
-                  idle(2 + 2 + 3 + 5 + 2 + 2 + 2 + 2 + 4 + 4 + 3 + 4);   -- the path of a pressed key
+                  idle(2);                       --ROM $EB52 f0 ee       BEQ $EB42 (not taken)
+                  idle(4);                       --ROM $EB54 ad 91 02    LDA $0291
+                  idle(2);                       --ROM $EB57 30 1d       BMI $EB76 (not taken)
+                  idle(4);                       --ROM $EB59 ad 18 d0    LDA $D018
+                  idle(2);                       --ROM $EB5C 49 02       EOR #$02
+                  idle(4);                       --ROM $EB5E 8d 18 d0    STA $D018
+                  idle(3);                       --ROM $EB61 4c 76 eb    JMP $EB76
+                  idle(3);                       --ROM $EB76 4c e0 ea    JMP $EAE0
+                  to_eae0 := true;
                end if;
-               y := y + 1;
-               idle(2 + 2);                                     -- iny, cpy #$41
-               if y >= 65 then
-                  idle(3);                                      -- bcs (taken)
-                  done := true;
-                  exit;
-               end if;
-               idle(2 + 2);                                     -- bcs, dex
-               if bit < 7 then
-                  idle(3);                                      -- bne (taken)
+            else
+               idle(3);                          --ROM $EB4D d0 15       BNE $EB64 (taken)
+               idle(2);                          --ROM $EB64 0a          ASL A
+               a := 2 * k_shflag;
+               idle(2);                          --ROM $EB65 c9 08       CMP #$08
+               if a < 8 then
+                  idle(3);                       --ROM $EB67 90 02       BCC $EB6B (taken)
                else
-                  idle(2);                                      -- bne (not taken)
+                  idle(2);                       --ROM $EB67 90 02       BCC $EB6B (not taken)
+                  idle(2);                       --ROM $EB69 a9 06       LDA #$06
+                  a := 6;
                end if;
-            end loop;
-            if not done then
-               idle(2 + 4 + 2);                                 -- sec, pla, rol a
-               col := (col * 2 + 1) mod 256;
-               sta(C_PRA, col);                                 -- sta $dc00
-               idle(3);                                         -- bne
+               idle(2);                          --ROM $EB6B aa          TAX
+               idle(4);                          --ROM $EB6C bd 79 eb    LDA $EB79,X
+               idle(3);                          --ROM $EB6F 85 f5       STA $F5
+               idle(4);                          --ROM $EB71 bd 7a eb    LDA $EB7A,X
+               idle(3);                          --ROM $EB74 85 f6       STA $F6
+               base := hexbyte(C_ROM_EB79, a) + 256 * hexbyte(C_ROM_EB79, a + 1);
+               idle(3);                          --ROM $EB76 4c e0 ea    JMP $EAE0
+               to_eae0 := true;
             end if;
+            if to_eae0 then
+               idle(3);                          --ROM $EAE0 a4 cb       LDY $CB
+               idle(ind_cycles(base, k_sfdx));   --ROM $EAE2 b1 f5       LDA ($F5),Y
+               ch := rom_table(base, k_sfdx);
+               idle(2);                          --ROM $EAE4 aa          TAX
+               idle(3);                          --ROM $EAE5 c4 c5       CPY $C5
+               if k_sfdx /= k_lstx then
+                  idle(2);                       --ROM $EAE7 f0 07       BEQ $EAF0 (not taken)
+                  idle(2);                       --ROM $EAE9 a0 10       LDY #$10
+                  idle(4);                       --ROM $EAEB 8c 8c 02    STY $028C
+                  k_delay := 16;
+                  idle(4);                       --ROM $EAEE d0 36       BNE $EB26 (taken)
+                  to_eb26 := true;
+               else
+                  idle(3);                       --ROM $EAE7 f0 07       BEQ $EAF0 (taken)
+                  idle(2);                       --ROM $EAF0 29 7f       AND #$7F
+                  a := ch mod 128;
+                  idle(4);                       --ROM $EAF2 2c 8a 02    BIT $028A
+                  idle(2);                       --ROM $EAF5 30 16       BMI $EB0D (not taken)
+                  idle(2);                       --ROM $EAF7 70 49       BVS $EB42 (not taken)
+                  idle(2);                       --ROM $EAF9 c9 7f       CMP #$7F
+                  to_eb0d := false;
+                  if a = 16#7F# then
+                     idle(4);                    --ROM $EAFB f0 29       BEQ $EB26 (taken)
+                     to_eb26 := true;
+                  else
+                     idle(2);                    --ROM $EAFB f0 29       BEQ $EB26 (not taken)
+                     idle(2);                    --ROM $EAFD c9 14       CMP #$14
+                     if a = 16#14# then
+                        idle(3);                 --ROM $EAFF f0 0c       BEQ $EB0D (taken)
+                        to_eb0d := true;
+                     else
+                        idle(2);                 --ROM $EAFF f0 0c       BEQ $EB0D (not taken)
+                        idle(2);                 --ROM $EB01 c9 20       CMP #$20
+                        if a = 16#20# then
+                           idle(3);              --ROM $EB03 f0 08       BEQ $EB0D (taken)
+                           to_eb0d := true;
+                        else
+                           idle(2);              --ROM $EB03 f0 08       BEQ $EB0D (not taken)
+                           idle(2);              --ROM $EB05 c9 1d       CMP #$1D
+                           if a = 16#1D# then
+                              idle(3);           --ROM $EB07 f0 04       BEQ $EB0D (taken)
+                              to_eb0d := true;
+                           else
+                              idle(2);           --ROM $EB07 f0 04       BEQ $EB0D (not taken)
+                              idle(2);           --ROM $EB09 c9 11       CMP #$11
+                              if a = 16#11# then
+                                 idle(2);        --ROM $EB0B d0 35       BNE $EB42 (not taken)
+                                 to_eb0d := true;
+                              else
+                                 idle(3);        --ROM $EB0B d0 35       BNE $EB42 (taken)
+                              end if;
+                           end if;
+                        end if;
+                     end if;
+                  end if;
+                  if to_eb0d then
+                     -- the repeat of a key: delay, then every fourth interrupt while the buffer is empty
+                     idle(4);                    --ROM $EB0D ac 8c 02    LDY $028C
+                     to_eb17 := false;
+                     if k_delay = 0 then
+                        idle(3);                 --ROM $EB10 f0 05       BEQ $EB17 (taken)
+                        to_eb17 := true;
+                     else
+                        idle(2);                 --ROM $EB10 f0 05       BEQ $EB17 (not taken)
+                        idle(6);                 --ROM $EB12 ce 8c 02    DEC $028C
+                        k_delay := k_delay - 1;
+                        if k_delay /= 0 then
+                           idle(3);              --ROM $EB15 d0 2b       BNE $EB42 (taken)
+                        else
+                           idle(2);              --ROM $EB15 d0 2b       BNE $EB42 (not taken)
+                           to_eb17 := true;
+                        end if;
+                     end if;
+                     if to_eb17 then
+                        idle(6);                 --ROM $EB17 ce 8b 02    DEC $028B
+                        k_kount := (k_kount + 255) mod 256;
+                        if k_kount /= 0 then
+                           idle(3);              --ROM $EB1A d0 26       BNE $EB42 (taken)
+                        else
+                           idle(2);              --ROM $EB1A d0 26       BNE $EB42 (not taken)
+                           idle(2);              --ROM $EB1C a0 04       LDY #$04
+                           idle(4);              --ROM $EB1E 8c 8b 02    STY $028B
+                           k_kount := 4;
+                           idle(3);              --ROM $EB21 a4 c6       LDY $C6
+                           idle(2);              --ROM $EB23 88          DEY
+                           if k_ndx >= 1 then
+                              idle(3);           --ROM $EB24 10 1c       BPL $EB42 (taken)
+                           else
+                              idle(2);           --ROM $EB24 10 1c       BPL $EB42 (not taken)
+                              to_eb26 := true;
+                           end if;
+                        end if;
+                     end if;
+                  end if;
+               end if;
+            end if;
+         end if;
+         if to_eb26 then
+            idle(3);                             --ROM $EB26 a4 cb       LDY $CB
+            idle(3);                             --ROM $EB28 84 c5       STY $C5
+            k_lstx := k_sfdx;
+            idle(4);                             --ROM $EB2A ac 8d 02    LDY $028D
+            idle(4);                             --ROM $EB2D 8c 8e 02    STY $028E
+            k_lstshf := k_shflag;
+            idle(2);                             --ROM $EB30 e0 ff       CPX #$FF
+            if ch = 255 then
+               idle(3);                          --ROM $EB32 f0 0e       BEQ $EB42 (taken)
+            else
+               idle(2);                          --ROM $EB32 f0 0e       BEQ $EB42 (not taken)
+               idle(2);                          --ROM $EB34 8a          TXA
+               idle(3);                          --ROM $EB35 a6 c6       LDX $C6
+               idle(4);                          --ROM $EB37 ec 89 02    CPX $0289
+               if k_ndx >= 10 then
+                  idle(3);                       --ROM $EB3A b0 06       BCS $EB42 (taken)
+               else
+                  idle(2);                       --ROM $EB3A b0 06       BCS $EB42 (not taken)
+                  idle(5);                       --ROM $EB3C 9d 77 02    STA $0277,X
+                  idle(2);                       --ROM $EB3F e8          INX
+                  idle(3);                       --ROM $EB40 86 c6       STX $C6
+                  k_ndx := k_ndx + 1;
+               end if;
+            end if;
+         end if;
+         idle(2);                                --ROM $EB42 a9 7f       LDA #$7F
+         sta(C_PRA, 16#7F#);                     --ROM $EB44 8d 00 dc    STA $DC00
+         if x = 255 then
+            d := (t_write - t0) / (32 * C_T);
+            n_nokey := n_nokey + 1;
+            if lo_min < 0 or d < lo_min then lo_min := d; end if;
+            if d > lo_max then lo_max := d; end if;
+         end if;
+         idle(6);                                --ROM $EB47 60          RTS
+      end procedure;
+
+      -- the interrupt: the entry ($FF48, $EA31), the jiffy clock and the STOP key (UDTIM, $F69B), the
+      -- scan, the end
+      procedure irq is
+         variable row, row2, x, x2 : natural;
+      begin
+         idle(7);                                -- the interrupt sequence of the 6502
+         idle(3);                                --ROM $FF48 48          PHA
+         idle(2);                                --ROM $FF49 8a          TXA
+         idle(3);                                --ROM $FF4A 48          PHA
+         idle(2);                                --ROM $FF4B 98          TYA
+         idle(3);                                --ROM $FF4C 48          PHA
+         idle(2);                                --ROM $FF4D ba          TSX
+         idle(4);                                --ROM $FF4E bd 04 01    LDA $0104,X
+         idle(2);                                --ROM $FF51 29 10       AND #$10
+         idle(3);                                --ROM $FF53 f0 03       BEQ $FF58 (taken)
+         idle(5);                                --ROM $FF58 6c 14 03    JMP ($0314)
+         idle(6);                                --ROM $EA31 20 ea ff    JSR $FFEA
+         idle(3);                                --ROM $FFEA 4c 9b f6    JMP $F69B
+         idle(2);                                --ROM $F69B a2 00       LDX #$00
+         idle(5);                                --ROM $F69D e6 a2       INC $A2
+         k_jiffy := (k_jiffy + 1) mod 256;
+         if k_jiffy /= 0 then
+            idle(3);                             --ROM $F69F d0 06       BNE $F6A7 (taken)
+         else
+            idle(2);                             --ROM $F69F d0 06       BNE $F6A7 (not taken)
+            idle(5);                             --ROM $F6A1 e6 a1       INC $A1
+            idle(3);                             --ROM $F6A3 d0 02       BNE $F6A7 (taken)
+         end if;
+         idle(2);                                --ROM $F6A7 38          SEC
+         idle(3);                                --ROM $F6A8 a5 a2       LDA $A2
+         idle(2);                                --ROM $F6AA e9 01       SBC #$01
+         idle(3);                                --ROM $F6AC a5 a1       LDA $A1
+         idle(2);                                --ROM $F6AE e9 1a       SBC #$1A
+         idle(3);                                --ROM $F6B0 a5 a0       LDA $A0
+         idle(2);                                --ROM $F6B2 e9 4f       SBC #$4F
+         idle(3);                                --ROM $F6B4 90 06       BCC $F6BC (taken)
+         loop
+            lda_cmp(C_PRB, row, "UDTIM");        --ROM $F6BC ad 01 dc    LDA $DC01
+            lda_cmp(C_PRB, row2, "UDTIM");       --ROM $F6BF cd 01 dc    CMP $DC01
+            exit when row = row2;
+            idle(3);                             --ROM $F6C2 d0 f8       BNE $F6BC (taken)
          end loop;
-         idle(4 + 5 + 150);                                     -- pla, jmp ($028f), the decoding
-         idle(2);  sta(C_PRA, 16#7F#);                          -- lda #$7f, sta $dc00
+         idle(2);                                --ROM $F6C2 d0 f8       BNE $F6BC (not taken)
+         idle(2);                                --ROM $F6C4 aa          TAX
+         if bitv(row, 7) = 1 then
+            idle(3);                             --ROM $F6C5 30 13       BMI $F6DA (taken)
+            idle(3);                             --ROM $F6DA 85 91       STA $91
+         else
+            -- the STOP key in the row of bit 7: the KERNAL selects the columns of $BD and restores $DC00
+            idle(2);                             --ROM $F6C5 30 13       BMI $F6DA (not taken)
+            idle(2);                             --ROM $F6C7 a2 bd       LDX #$BD
+            sta(C_PRA, 16#BD#);                  --ROM $F6C9 8e 00 dc    STX $DC00
+            loop
+               lda_cmp(C_PRB, x, "UDTIM");       --ROM $F6CC ae 01 dc    LDX $DC01
+               lda_cmp(C_PRB, x2, "UDTIM");      --ROM $F6CF ec 01 dc    CPX $DC01
+               exit when x = x2;
+               idle(3);                          --ROM $F6D2 d0 f8       BNE $F6CC (taken)
+            end loop;
+            idle(2);                             --ROM $F6D2 d0 f8       BNE $F6CC (not taken)
+            sta(C_PRA, row);                     --ROM $F6D4 8d 00 dc    STA $DC00
+            idle(2);                             --ROM $F6D7 e8          INX
+            if x = 255 then
+               idle(2);                          --ROM $F6D8 d0 02       BNE $F6DC (not taken)
+               idle(3);                          --ROM $F6DA 85 91       STA $91
+            else
+               idle(3);                          --ROM $F6D8 d0 02       BNE $F6DC (taken)
+            end if;
+            n_stop := n_stop + 1;
+         end if;
+         idle(6);                                --ROM $F6DC 60          RTS
+         idle(3);                                --ROM $EA34 a5 cc       LDA $CC
+         idle(3);                                --ROM $EA36 d0 29       BNE $EA61 (taken)
+         idle(3);                                --ROM $EA61 a5 01       LDA $01
+         idle(2);                                --ROM $EA63 29 10       AND #$10
+         idle(2);                                --ROM $EA65 f0 0a       BEQ $EA71 (not taken)
+         idle(2);                                --ROM $EA67 a0 00       LDY #$00
+         idle(3);                                --ROM $EA69 84 c0       STY $C0
+         idle(3);                                --ROM $EA6B a5 01       LDA $01
+         idle(2);                                --ROM $EA6D 09 20       ORA #$20
+         idle(3);                                --ROM $EA6F d0 08       BNE $EA79 (taken)
+         idle(3);                                --ROM $EA79 85 01       STA $01
+         idle(6);                                --ROM $EA7B 20 87 ea    JSR $EA87
+         scnkey;
+         idle(4);                                --ROM $EA7E ad 0d dc    LDA $DC0D
+         idle(4);                                --ROM $EA81 68          PLA
+         idle(2);                                --ROM $EA82 a8          TAY
+         idle(4);                                --ROM $EA83 68          PLA
+         idle(2);                                --ROM $EA84 aa          TAX
+         idle(4);                                --ROM $EA85 68          PLA
+         idle(6);                                --ROM $EA86 40          RTI
       end procedure;
 
       procedure prog_kernal is
@@ -1277,7 +1673,7 @@ begin
          sta(C_DDRA, 16#FF#);
          sta(C_PRA, 16#7F#);
          sta(C_DDRB, 16#00#);
-         for irq in 0 to G_ROUNDS - 1 loop
+         for ni in 0 to G_ROUNDS - 1 loop
             -- the program: reads of $DC00 (and now and then of $DC01) at 1 MHz distances
             irnd(200, 2500, n);
             while n > 0 loop
@@ -1293,7 +1689,9 @@ begin
             end loop;
             -- the interrupt: a key now and then, the scan
             uniform(s1, s2, r);
-            if r < 0.15 then
+            if r < 0.03 then
+               keys_n(63) <= not keys_n(63);           -- RUN/STOP: the path of UDTIM that writes $DC00
+            elsif r < 0.15 then
                irnd(0, 63, k);
                keys_n(k) <= not keys_n(k);
             elsif r < 0.25 then
@@ -1302,8 +1700,7 @@ begin
             if keys_n /= (79 downto 0 => '1') then
                n_keys := n_keys + 1;
             end if;
-            idle(40);                                           -- the entry of the interrupt
-            scnkey;
+            irq;
             n_scan := n_scan + 1;
          end loop;
          if n_strict < 1000 or n_keys < G_ROUNDS / 10 or n_scan_pins < 100 * G_ROUNDS then
@@ -1315,6 +1712,13 @@ begin
             err("kernal: the pins of socket " & integer'image(C_S1 + 1) & " (C64 port 1) were pulled in " &
                 integer'image(n_other_pins) & " cycles");
          end if;
+         if n_stop = 0 or n_nokey < G_ROUNDS / 10 then
+            err("kernal: coverage: " & integer'image(n_stop) & " interrupts with the STOP key, " &
+                integer'image(n_nokey) & " scans without a key");
+         end if;
+         note("TB: a scan without a key holds the lines of C64 port 2 low for " & integer'image(lo_min) & " to " &
+              integer'image(lo_max) & " C64 cycles (from the store of $00 to the store of $7F); " &
+              integer'image(n_stop) & " interrupts saw the STOP key");
          finish(integer'image(n_scan) & " scans (" & integer'image(n_keys) & " with a key pressed), " &
                 integer'image(n_reads) & " reads, " & integer'image(n_strict) & " compared in all bits, " &
                 integer'image(n_loose) & " with a joystick line that had just changed; joystick on socket " &
