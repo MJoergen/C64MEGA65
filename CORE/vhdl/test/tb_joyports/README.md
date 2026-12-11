@@ -10,15 +10,15 @@ CORE/vhdl/test/tb_joyports/run.sh [cond|keyb|chain|wiring|synth|all] [--quick] [
 
 The last line is `RESULT: PASS` (exit status 0) or `RESULT: FAIL ...` with the names of the failed runs (exit status 1). `--quick` runs one seed per part with shorter runs, `--no-mutants` leaves the mutants out, `--jobs N` (default 4, or `$JOBS`) sets the number of simulations in parallel, `--keep` keeps the build directory (in `$TMPDIR`) with one log per run. Every simulation has a timeout of 15 minutes. GHDL 5.1.1 (`$GHDL`, or `ghdl` on the `PATH`), python3 and git are needed.
 
-Run times on the Mac Studio (M5 Max) with `--jobs 3` under `taskpolicy -b`:
+Run times on the Mac Studio (M5 Max) with `--jobs 6` under `taskpolicy -b`, while simulations of other work used 6 more processes:
 
 | Command | Runs | Wall time |
 |---|---|---|
-| `run.sh all --jobs 3` | 44 runs, 53 mutants of the simulations (48 to reject, 4 starved runs, 1 equivalent), 26 of the wiring, synthesis | 528 s |
-| `run.sh all --quick --jobs 3` | 34 runs and the same mutants | 329 s |
-| `run.sh all --quick --no-mutants --jobs 3` | 34 runs, the wiring check, synthesis | 71 s |
+| `run.sh all --jobs 6` | 44 runs, 53 mutants of the simulations (48 to reject, 4 starved runs, 1 equivalent), 26 of the wiring and one equivalent, synthesis | 471 s |
+| `run.sh all --quick --jobs 6` | 34 runs and the same mutants | 400 s |
+| `run.sh all --quick --no-mutants --jobs 6` | 34 runs, the wiring check, synthesis | 72 s |
 
-The longest single runs of the complete set: `chain_kernal_f0` and `_f1` (400 interrupts, about 130 s each), `cond_identity_pal` (8 million clock cycles, 64 s), `chain_keypad_f0` and `_f1` (33 s each); every part of `cond` and `keyb` takes 0 to 16 s.
+The longest single runs of the complete set: `chain_kernal_f0` and `_f1` (400 interrupts, about 140 s each), `cond_identity_pal` (8 million clock cycles, 63 s), `chain_keypad_f0` and `_f1` (33 s each); every part of `cond` and `keyb` takes 0 to 16 s.
 
 ## Files
 
@@ -145,7 +145,7 @@ Each mutant of `mutants.py` is a text replacement in a copy of `debouncer.vhd`, 
 | `kernal_cpx_value` | the condition after `CPX #$FF` at `$EA96` against 254: a scan without a key walks the columns | `tb_chain -gG_PART=kernal -gG_ROUNDS=20` | rejected |
 | `kernal_line_deleted` | the line of `LDY $CB` at `$EB26` deleted: 35 cycles without a key | `tb_chain -gG_PART=kernal -gG_ROUNDS=20` | rejected |
 | `kernal_unmarked_idle` | 60 more cycles after `$EB28`: 98 cycles without a key | `tb_chain -gG_PART=kernal -gG_ROUNDS=20` | rejected |
-| `kernal_step_longer` | `DEX` at `$EAD1` with 3 cycles: steps of 165 cycles | `tb_chain -gG_PART=kernal -gG_ROUNDS=20` | rejected |
+| `kernal_step_longer` | `DEX` at `$EAD1` with 3 cycles: every step 8 cycles longer (162 for the first column instead of 154) | `tb_chain -gG_PART=kernal -gG_ROUNDS=20` | rejected |
 | `starved_outputs` | part outputs with 3000 cycles: the coverage requirements must fail | `tb_cond -gG_PART=outputs -gG_CYCLES=3000` | fails, as required |
 | `starved_inputs` | part inputs with 3000 cycles | `tb_cond -gG_PART=inputs -gG_CYCLES=3000` | fails, as required |
 | `starved_identity` | part identity with 3000 cycles | `tb_cond -gG_PART=identity -gG_FREQ=3152778 -gG_CYCLES=3000` | fails, as required |
