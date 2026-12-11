@@ -1,7 +1,7 @@
 #!/bin/bash
 # Issue #266: end-to-end bench of "Flip joystick ports" with an Amiga mouse, a joystick and paddles.
 #
-#   ./run.sh              variants 1 to 4, up to 4 processes in parallel, about 45 s
+#   ./run.sh              variants 1 to 4, up to 4 processes in parallel, about 55 s with nvc
 #   ./run.sh 1 3          only these variants
 #   ./run.sh control      variant 1 against a debouncer whose Amiga setting follows the C64 port
 #                         instead of the socket: must FAIL (shows that the bench sees the difference)

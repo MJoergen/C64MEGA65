@@ -7,13 +7,15 @@
 -- port selection by $DC00 bits 6 and 7.
 --
 -- Real, unmodified sources: mouse_input.vhdl (QNICE clock, 50 MHz), cdc_stable.vhd,
--- debouncer.vhd with its two amiga_mouse.vhd and ten debounce.vhd (core clock
--- 31,527,778 Hz), keyboard.vhd (joystick merge into CIA 1).
+-- debouncer.vhd with its two amiga_mouse.vhd and two debounce.vhd (core clock
+-- 31,527,778 Hz), keyboard.vhd (joystick merge into CIA 1, and the lines that the
+-- C64 pulls low, connected to debouncer.vhd as in framework.vhd).
 -- Verbatim copies: process correct_and_flip_paddles (qnice_wrapper.vhd) and the
 -- pot selection lines of fpga64_sid_iec.vhd (pot_x1 .. pot_y2, pot_x_l/pot_y_l).
 -- Models: xpm_cdc_array_single (SRC_INPUT_REG = 1, DEST_SYNC_FF = 2) for the flip
 -- bit and the menu bits; the analog paddle pins (comparator output '1' once the
--- pin has charged after the discharge transistor released it).
+-- pin has charged after the discharge transistor released it); the digital pins
+-- (low while the device or the open-drain driver of the board pulls them).
 --
 -- G_VARIANT = 1: socket 1 has an Amiga tank mouse (pins 5/9 open, measured 255),
 --                socket 2 a joystick (pins 5/9 open); Mouse: Port 1 Amiga, Port 2 C64
@@ -59,10 +61,17 @@ architecture sim of tb_issue266 is
    signal main_mouse_amiga   : std_logic_vector(1 downto 0);
    signal main_mouse_rclick  : std_logic_vector(1 downto 0);
 
-   -- socket pins, low active
+   -- the lines of the devices at the sockets, low active
    signal fa_up, fa_down, fa_left, fa_right, fa_fire : std_logic := '1';
    signal fb_up, fb_down, fb_left, fb_right, fb_fire : std_logic := '1';
    signal mega_key_n : std_logic := '1';
+
+   -- the open-drain drivers of the board ('0': pull low; bit 0 up .. 4 fire) and the pins, low
+   -- while the device or the driver pulls them
+   signal pull_a, pull_b : std_logic_vector(4 downto 0);
+   signal pin_a, pin_b   : std_logic_vector(4 downto 0);
+   -- the lines that the C64 pulls low, from keyboard.vhd (C64 port 1 and 2)
+   signal k1_pull, k2_pull : std_logic_vector(4 downto 0);
 
    -- paddle pins: charge time after release of the discharge transistor, in QNICE clock cycles
    type int4_t is array (0 to 3) of integer;
@@ -228,6 +237,11 @@ begin
    -- Core clock domain: the instance of framework.vhd
    ---------------------------------------------------------------------------
 
+   -- the pins: low while the device or the driver of the board pulls them (the pull-up of the
+   -- board raises a released line at once in this bench)
+   pin_a <= (fa_fire & fa_right & fa_left & fa_down & fa_up) and pull_a;
+   pin_b <= (fb_fire & fb_right & fb_left & fb_down & fb_up) and pull_b;
+
    i_joy_debouncer : entity work.debouncer
       generic map (
          CLK_FREQ             => 31_527_778
@@ -238,26 +252,30 @@ begin
          flip_joys_i          => main_flip_joyports,
          joy_1_on             => '1',
          joy_2_on             => '1',
-         joy_1_up_n           => fa_up,
-         joy_1_down_n         => fa_down,
-         joy_1_left_n         => fa_left,
-         joy_1_right_n        => fa_right,
-         joy_1_fire_n         => fa_fire,
+         joy_1_up_n           => pin_a(0),
+         joy_1_down_n         => pin_a(1),
+         joy_1_left_n         => pin_a(2),
+         joy_1_right_n        => pin_a(3),
+         joy_1_fire_n         => pin_a(4),
          dbnce_joy1_up_n      => j1_u,
          dbnce_joy1_down_n    => j1_d,
          dbnce_joy1_left_n    => j1_l,
          dbnce_joy1_right_n   => j1_r,
          dbnce_joy1_fire_n    => j1_f,
-         joy_2_up_n           => fb_up,
-         joy_2_down_n         => fb_down,
-         joy_2_left_n         => fb_left,
-         joy_2_right_n        => fb_right,
-         joy_2_fire_n         => fb_fire,
+         joy_2_up_n           => pin_b(0),
+         joy_2_down_n         => pin_b(1),
+         joy_2_left_n         => pin_b(2),
+         joy_2_right_n        => pin_b(3),
+         joy_2_fire_n         => pin_b(4),
          dbnce_joy2_up_n      => j2_u,
          dbnce_joy2_down_n    => j2_d,
          dbnce_joy2_left_n    => j2_l,
          dbnce_joy2_right_n   => j2_r,
          dbnce_joy2_fire_n    => j2_f,
+         c64_pull_1_n_i       => k1_pull,
+         c64_pull_2_n_i       => k2_pull,
+         sock_pull_1_n_o      => pull_a,
+         sock_pull_2_n_o      => pull_b,
          amiga_i              => main_mouse_amiga,
          amiga_rclick_i       => main_mouse_rclick,
          mega_key_n_i         => mega_key_n,
@@ -295,21 +313,21 @@ begin
          joy_1_left_n_i  => j1_l,
          joy_1_right_n_i => j1_r,
          joy_1_fire_n_i  => j1_f,
-         joy_1_up_n_o    => open,
-         joy_1_down_n_o  => open,
-         joy_1_left_n_o  => open,
-         joy_1_right_n_o => open,
-         joy_1_fire_n_o  => open,
+         joy_1_up_n_o    => k1_pull(0),
+         joy_1_down_n_o  => k1_pull(1),
+         joy_1_left_n_o  => k1_pull(2),
+         joy_1_right_n_o => k1_pull(3),
+         joy_1_fire_n_o  => k1_pull(4),
          joy_2_up_n_i    => j2_u,
          joy_2_down_n_i  => j2_d,
          joy_2_left_n_i  => j2_l,
          joy_2_right_n_i => j2_r,
          joy_2_fire_n_i  => j2_f,
-         joy_2_up_n_o    => open,
-         joy_2_down_n_o  => open,
-         joy_2_left_n_o  => open,
-         joy_2_right_n_o => open,
-         joy_2_fire_n_o  => open,
+         joy_2_up_n_o    => k2_pull(0),
+         joy_2_down_n_o  => k2_pull(1),
+         joy_2_left_n_o  => k2_pull(2),
+         joy_2_right_n_o => k2_pull(3),
+         joy_2_fire_n_o  => k2_pull(4),
          cia1_pai_o      => cia1_pai,
          cia1_pao_i      => cia1_pao,
          cia1_pbi_o      => cia1_pbi,
@@ -489,6 +507,32 @@ pot_y2 <= (others => '1' ) when cia1_pao(7) = '0' else not pot4;
          chk_range(tag & " C64 port 2 POT Y", d, y2lo, y2hi);
       end procedure;
 
+      -- a program pulls the five lines of one C64 port low (bits 0 to 4 of the port outputs with 0;
+      -- C64 port 1 is port B, port 2 is port A) and releases them: while they are pulled, the board
+      -- pulls the five pins of the socket connected to that port, unless the socket is in Amiga
+      -- mode, and nothing else (doc/dev-joyports/SPEC.md section 4.1); afterwards all pins are
+      -- released. exp_a and exp_b: the pin outputs of socket 1 and 2 while the port pulls.
+      procedure check_pulls(tag : string; cport : natural; exp_a, exp_b : std_logic_vector(4 downto 0)) is
+      begin
+         if cport = 1 then
+            cia1_pbo <= x"E0";
+         else
+            cia1_pao <= x"60";
+         end if;
+         wait for 300 ns;
+         wait until rising_edge(mclk);
+         chk(tag & " C64 port " & integer'image(cport) & " pulls: pin outputs of socket 1",
+             to_integer(unsigned(pull_a)), to_integer(unsigned(exp_a)));
+         chk(tag & " C64 port " & integer'image(cport) & " pulls: pin outputs of socket 2",
+             to_integer(unsigned(pull_b)), to_integer(unsigned(exp_b)));
+         cia1_pao <= x"7F";   -- the KERNAL default after its keyboard scan
+         cia1_pbo <= x"FF";
+         wait until rising_edge(mclk);
+         wait until rising_edge(mclk);
+         chk(tag & " C64 port " & integer'image(cport) & " released: pin outputs of both sockets",
+             to_integer(unsigned(std_logic_vector'(pull_a & pull_b))), 1023);
+      end procedure;
+
       procedure mouse_x(n : integer; gap : time) is
       begin
          for i in 1 to abs(n) loop
@@ -614,6 +658,12 @@ pot_y2 <= (others => '1' ) when cia1_pao(7) = '0' else not pot4;
          say("=== phase A: Flip joystick ports = Off");
          check_ports("A0", 0, pot_of(posx), pot_of(posy), 0, 255, 255);
 
+         -- the C64 pulls the lines of one port at a time: the mouse (socket 1, Amiga) is never pulled,
+         -- the joystick socket (socket 2, C64) by C64 port 2; the reads afterwards are unchanged
+         check_pulls("A0", 1, "11111", "11111");
+         check_pulls("A0", 2, "11111", "00000");
+         check_ports("A0 after the pulls", 0, pot_of(posx), pot_of(posy), 0, 255, 255);
+
          -- the mouse moves right and away from the user; no direction line may react
          mon_dirs_quiet <= true;
          mon_btns_quiet <= true;
@@ -661,6 +711,11 @@ pot_y2 <= (others => '1' ) when cia1_pao(7) = '0' else not pot4;
          mon_dirs_quiet <= false;
          mon_btns_quiet <= false;
          check_ports("B0", 0, 255, 255, 0, pot_of(posx), pot_of(posy));
+
+         -- flipped: C64 port 1 pulls the joystick socket, C64 port 2 has the mouse and pulls nothing
+         check_pulls("B0", 1, "11111", "00000");
+         check_pulls("B0", 2, "11111", "11111");
+         check_ports("B0 after the pulls", 0, 255, 255, 0, pot_of(posx), pot_of(posy));
 
          mon_dirs_quiet <= true;
          mon_btns_quiet <= true;
@@ -730,6 +785,9 @@ pot_y2 <= (others => '1' ) when cia1_pao(7) = '0' else not pot4;
          mon_dirs_quiet <= false;
          mon_btns_quiet <= false;
          check_ports("C0", 0, pot_of(posx), pot_of(posy), 0, 255, 255);
+         check_pulls("C0", 1, "11111", "11111");
+         check_pulls("C0", 2, "11111", "00000");
+         check_ports("C0 after the pulls", 0, pot_of(posx), pot_of(posy), 0, 255, 255);
 
          mon_dirs_quiet <= true;
          mon_btns_quiet <= true;
@@ -774,6 +832,9 @@ pot_y2 <= (others => '1' ) when cia1_pao(7) = '0' else not pot4;
          mon_dirs_quiet <= false;
          mon_btns_quiet <= false;
          check_ports("D0 flipped after moving +8/0", 0, 255, 255, 0, pot_of(posx), pot_of(posy));
+         check_pulls("D0", 1, "11111", "00000");
+         check_pulls("D0", 2, "11111", "11111");
+         check_ports("D0 after the pulls", 0, 255, 255, 0, pot_of(posx), pot_of(posy));
 
       ------------------------------------------------------------------------
       elsif G_VARIANT = 4 then
@@ -781,6 +842,11 @@ pot_y2 <= (others => '1' ) when cia1_pao(7) = '0' else not pot4;
          -- wrong socket set to Amiga: the joystick of socket 2 is masked, the mouse of socket 1 is not
          say("=== variant 4: Port 2: Amiga (the socket with the joystick)");
          check_ports("W0", 0, 255, 255, 0, 64, 64);
+         -- the setting belongs to the socket for the outputs too: the mouse socket (C64) is pulled by
+         -- C64 port 1, the joystick socket (Amiga) never
+         check_pulls("W0", 1, "00000", "11111");
+         check_pulls("W0", 2, "11111", "11111");
+         check_ports("W0 after the pulls", 0, 255, 255, 0, 64, 64);
          fb_up <= '0'; fb_left <= '0'; fb_fire <= '0';
          wait for 1.5 ms;
          -- up of an Amiga socket is the right button (released), left is masked: only fire passes
@@ -796,6 +862,9 @@ pot_y2 <= (others => '1' ) when cia1_pao(7) = '0' else not pot4;
          set_flip('1');
          wait for 3 ms;
          check_ports("W3 flipped: mouse lines now on C64 port 2, masked joystick on port 1", 0, 64, 64, 2, 255, 255);
+         check_pulls("W3", 1, "11111", "11111");
+         check_pulls("W3", 2, "00000", "11111");
+         check_ports("W3 after the pulls", 0, 64, 64, 2, 255, 255);
          fb_up <= '0'; fb_right <= '0';
          wait for 1.5 ms;
          -- the joystick lines are decoded as quadrature: up+right = one step -1 on each axis -> position 127 -> 190

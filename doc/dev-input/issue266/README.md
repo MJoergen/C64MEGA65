@@ -27,22 +27,22 @@ With the correct setting a part of the report can also be seen: a program that r
 
 ## The bench
 
-`tb_issue266.vhd` connects the real `mouse_input.vhdl` (50 MHz) with a model of the paddle pins, the process `correct_and_flip_paddles` of `qnice_wrapper.vhd` (verbatim), `cdc_stable.vhd`, a model of `xpm_cdc_array_single` for the flip bit and the settings, the real `debouncer.vhd` with its two `amiga_mouse.vhd` and ten `debounce.vhd` (31,527,778 Hz), the real `keyboard.vhd` and the paddle selection of `fpga64_sid_iec.vhd` (verbatim). It reads both ports as `tests/input-devices/inputmon.prg` does (the five lines, POT X and Y for port 1, port 2, both and none selected) and checks every value against the expected one; a monitor in every core clock cycle fails the run if a movement of the mouse reaches a direction line or a button changes where none may change, also while the flip changes during a movement.
+`tb_issue266.vhd` connects the real `mouse_input.vhdl` (50 MHz) with a model of the paddle pins, the process `correct_and_flip_paddles` of `qnice_wrapper.vhd` (verbatim), `cdc_stable.vhd`, a model of `xpm_cdc_array_single` for the flip bit and the settings, the real `debouncer.vhd` with its two `amiga_mouse.vhd` and two `debounce.vhd` (31,527,778 Hz), the real `keyboard.vhd`, whose outputs reach the open-drain drivers of the board through `debouncer.vhd` as in `framework.vhd`, a model of the digital pins (low while the device or the driver of the board pulls them), and the paddle selection of `fpga64_sid_iec.vhd` (verbatim). It reads both ports as `tests/input-devices/inputmon.prg` does (the five lines, POT X and Y for port 1, port 2, both and none selected) and checks every value against the expected one. In every flip state of the variants 1, 2 and 4 a program pulls the five lines of one C64 port low and releases them, first port 1, then port 2: the board pulls the pins of the socket connected to that port only if the socket is in the setting `C64` (`doc/dev-joyports/SPEC.md` section 4.1), releases them afterwards, and the next reads of both ports are unchanged. A monitor in every core clock cycle fails the run if a movement of the mouse reaches a direction line or a button changes where none may change, also while the flip changes during a movement.
 
 | Variant | Setup | Flip off, on, off, toggled while the mouse moves | Checks |
 |---|---|---|---|
-| 1 | Amiga tank mouse in socket 1 (pins 5 and 9 open), `Port 1: Amiga`; joystick in socket 2 | the mouse is a 1351 on the C64 port of socket 1, the joystick works on the other one; the position is kept across the flip | 148 |
-| 2 | as 1, but the mouse holds pins 5 and 9 high (active pot lines): right and middle button, and `#1: MEGA+left = right` | the three buttons and the right click with the MEGA key follow the mouse | 238 |
+| 1 | Amiga tank mouse in socket 1 (pins 5 and 9 open), `Port 1: Amiga`; joystick in socket 2 | the mouse is a 1351 on the C64 port of socket 1, the joystick works on the other one; the position is kept across the flip; the C64 pulls the joystick socket through the C64 port it is connected to, and never the mouse | 212 |
+| 2 | as 1, but the mouse holds pins 5 and 9 high (active pot lines): right and middle button, and `#1: MEGA+left = right` | the three buttons and the right click with the MEGA key follow the mouse | 302 |
 | 3 | Commodore paddles in socket 1, Atari CX30 paddles in socket 2, `Paddles` > `Port 2: Atari CX30` | the halved count follows socket 2; on the wrong socket the CX30 paddles read 255 and the Commodore paddles half their values | 16 |
-| 4 | as 1, but `Port 2: Amiga` (the socket with the joystick) | the reported symptoms, see above | 50 |
+| 4 | as 1, but `Port 2: Amiga` (the socket with the joystick) | the reported symptoms, see above; the C64 pulls the mouse socket (setting `C64`) and never the joystick socket | 82 |
 
 ```
-doc/dev-input/issue266/run.sh            # variants 1 to 4, four processes, about 45 s with nvc
+doc/dev-input/issue266/run.sh            # variants 1 to 4, four processes, about 55 s with nvc
 doc/dev-input/issue266/run.sh 2          # one variant
 doc/dev-input/issue266/run.sh control    # variant 1 against a debouncer whose setting follows the C64 port: must FAIL
 ```
 
-The script copies the sources of this checkout into a temporary folder and checks the two verbatim blocks against the sources first. `control` changes every use of `amiga_i` in the architecture of `debouncer.vhd` into the setting of the C64 port; variant 1 then fails with 315,341 failed checks, so the bench tells the two behaviors apart.
+The script copies the sources of this checkout into a temporary folder and checks the two verbatim blocks against the sources first. `control` changes every use of `amiga_i` in the architecture of `debouncer.vhd` into the setting of the C64 port; variant 1 then fails with 693,643 failed checks, so the bench tells the two behaviors apart. A `debouncer.vhd` that pulls socket 1 also in the setting `Amiga`, or whose port switcher does not act on the pulled lines of socket 2, fails variant 1 with four failed checks each (tried by hand).
 
 One detail without consequence: in the core clock cycle after the flip bit arrives, a C64 port that receives a socket in the setting `C64` still shows the measured values of the other socket, because `cdc_stable` delivers the switched values one cycle later (32 ns).
 
