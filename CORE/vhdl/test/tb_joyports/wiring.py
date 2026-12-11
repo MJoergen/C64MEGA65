@@ -446,8 +446,8 @@ def mutants():
                                                      ("      joy_2_down_n_o  => joy_2_down_n_o,", "      joy_2_down_n_o  => joy_2_up_n_o,")]),
         ("mega65_output_exchanged", "mega65", [("         joy_1_fire_n_o         => main_joy_1_fire_n_o,", "         joy_1_fire_n_o         => main_joy_2_fire_n_o,"),
                                                ("         joy_2_fire_n_o         => main_joy_2_fire_n_o,", "         joy_2_fire_n_o         => main_joy_1_fire_n_o,")]),
-        ("keyboard_output_twice", "keyboard", [("   joy_2_fire_n_o  <= cia1_pao_i(4) when joy_out_on = '1' else '1';",
-                                                "   joy_2_fire_n_o  <= cia1_pao_i(4) when joy_out_on = '1' else '1';\n   joy_2_fire_n_o  <= '1';")]),
+        ("keyboard_output_twice", "keyboard", [("   joy_2_fire_n_o  <= cia1_pao_i(4) when joy_out_seen = '1' else '1';",
+                                                "   joy_2_fire_n_o  <= cia1_pao_i(4) when joy_out_seen = '1' else '1';\n   joy_2_fire_n_o  <= '1';")]),
         ("async_reg_missing", "debouncer", [('attribute async_reg of live_n : signal is "true";', "")]),
     ]
     return ms

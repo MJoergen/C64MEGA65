@@ -12,16 +12,19 @@
 --
 -- Checked in every clock cycle, in every part:
 --   * the ten outputs of keyboard.vhd against the model of SPEC.md section 3 (flag set at the first
---     edge at which the CIA shows bits 0 to 4 of both ports at '1'; '1' while the flag is '0' or the
---     C64 is in reset; the CIA bit otherwise)
+--     edge at which the CIA shows bits 0 to 4 of both ports at '1'; '1' while the flag is '0', the CIA
+--     bit otherwise, in and out of reset)
 --   * the pin outputs of the debouncer: the outputs of keyboard.vhd one clock cycle earlier, port 1
 --     on the socket that the port switcher connects to it
 --
 -- Parts (G_PART); G_FLIP is the port switcher, G_PORT the C64 port of the device:
 --   guard     power-up with the CIA's registers at 0 until its first enableCia_p, with and without
---             the C64 in reset at the start; all ten lines pulled by a program and resets of random
---             phase and length (SPEC.md section 7 item 6); measures how long pa_out and pb_out keep
---             their value into a reset
+--             the C64 in reset at the start; then 256 resets while a program pulls all ten lines, at
+--             every phase of the C64 cycle, of 1 to 31, 32 to 64 and 65 to 200 clock cycles: through
+--             a reset that reaches the CIA (always one of at least 32 clock cycles) every pin changes
+--             exactly once, to released, at the latest 66 clock cycles after the start of the reset,
+--             and stays released; through a reset that does not reach the CIA no pin changes
+--             (SPEC.md section 7 item 6); reports the longest time to the release
 --   snes      a SNES pad as the Trap Them controller (two CD4021 shift registers: latch on pin 6,
 --             clock on pin 4, data on pin 3) read with the routine of Joyride (display-trapthem.s):
 --             no button, all, each alone, random patterns; released lines rise within 2 us (item 7)
@@ -53,7 +56,9 @@
 --             the longest rise time of a released line that the read still sees as high (a sweep);
 --             the read 2 cycles after the write (turbo) gets the value from before the pull-down
 --
--- G_CLK_HZ is the clock of the bench (the PAL core clock by default; NTSC 32,727,273).
+-- G_CLK_HZ is the clock of the bench (the PAL core clock by default; NTSC 32,727,273). G_KBCHECK false
+-- leaves out the check of the outputs of keyboard.vhd in every cycle, so that a mutant of the guard has
+-- to be found by the checks of the pins alone.
 --
 -- done by sy2002 in 2026 and licensed under GPL v3
 ----------------------------------------------------------------------------------
@@ -74,6 +79,7 @@ entity tb_chain is
       G_PORT     : natural  := 2;          -- the C64 port of a device on one port
       G_VARIANT  : natural  := 0;          -- multijoy: 0 original, 1 Protovision
       G_ROUNDS   : positive := 20;
+      G_KBCHECK  : boolean  := true;       -- false: no check of the outputs of keyboard.vhd in every cycle
       G_STOP     : boolean  := false
    );
 end entity tb_chain;
@@ -343,8 +349,7 @@ begin
          kb_out_q <= kb_out;
       end if;
    end process;
-   m_kb <= (others => '1') when m_flag = '0' or c64_reset_n = '0' else
-           cia1_pa_out(4 downto 0) & cia1_pb_out(4 downto 0);
+   m_kb <= (others => '1') when m_flag = '0' else cia1_pa_out(4 downto 0) & cia1_pb_out(4 downto 0);
 
    check_proc : process
       variable n   : natural := 0;
@@ -352,7 +357,7 @@ begin
    begin
       wait for C_T / 4;      -- before the first clock edge
       loop
-         if kb_out /= m_kb then
+         if G_KBCHECK and kb_out /= m_kb then
             n := n + 1;
             if n <= 20 then
                report "TB_ERROR: cycle " & integer'image(cyc) & ": outputs of keyboard.vhd " & str(kb_out) &
@@ -770,8 +775,16 @@ begin
       -- guard (item 6)
       ---------------------------------------------------------------------------------------------
       procedure prog_guard is
-         variable a, b, v : integer;
-         variable n_long : natural := 0;
+         constant C_EPISODES : natural := 256;
+         type int10 is array (0 to 9) of integer;
+         variable v, ph, x0, c, d : integer;
+         variable sp_q       : line10;
+         variable trans      : int10;
+         variable when1, when2, when3 : int10;     -- cycles of the first three changes of each pin
+         variable reached    : boolean;            -- the reset reached the CIA (res_n of the CIA was '0')
+         variable max_delay  : integer := 0;
+         variable n_short_reached, n_short_kept, n_mid, n_long : natural := 0;
+         variable ok         : boolean;
       begin
          -- G_SEED 1: no reset at the start; 2 or more: the C64 is in reset for the first 3000 cycles
          set_rise(0 ns, 2 us);
@@ -789,9 +802,9 @@ begin
          note("TB: pa_out and pb_out are $FF from " & time'image(t_ff) & " on (" & integer'image(t_ff / C_T) &
               " clock cycles after time 0)");
          sync;
-         -- all ten lines pulled, then resets of random phase and length
-         a := 0;
-         for ep in 0 to 99 loop
+         -- resets while a program pulls all ten lines: the class of the length by ep mod 4 (1 to 31, 32 to
+         -- 64 twice, 65 to 200), the phase in the C64 cycle by ep / 4 (every phase twice per class)
+         for ep in 0 to C_EPISODES - 1 loop
             sta(C_DDRA, 16#FF#);
             sta(C_PRA, 16#00#);
             sta(C_DDRB, 16#FF#);
@@ -800,40 +813,89 @@ begin
             if sp /= "0000000000" then
                err("guard: the program pulls all ten lines, the pins show " & str(sp));
             end if;
-            irnd(0, 40, v);
-            for w in 0 to v loop
+            ph := (ep / 4) mod 32;
+            for w in 1 to ph loop
                wait until rising_edge(clk);
             end loop;
-            irnd(1, 200, v);                       -- length of the reset in clock cycles
+            case ep mod 4 is
+               when 0      => irnd(1, 31, v);
+               when 3      => irnd(65, 200, v);
+               when others => irnd(32, 64, v);
+            end case;
+            -- right after the clock edge that ends cycle x0: the reset is '0' in the cycles x0 + 1 to x0 + v
+            x0 := cyc;
+            sp_q := sp;
             c64_reset_n <= '0';
-            b := 0;
-            for w in 1 to v loop
+            trans := (others => 0);
+            when1 := (others => -1); when2 := (others => -1); when3 := (others => -1);
+            reached := false;
+            for w in 1 to v + 400 loop
                wait until rising_edge(clk);
-               if pa_out_u /= x"FF" or pb_out_u /= x"FF" then
-                  b := w;
+               c := cyc;                              -- the values of cycle c = x0 + w
+               if w = v then
+                  c64_reset_n <= '1';
                end if;
+               if cia_res_n = '0' then
+                  reached := true;
+               end if;
+               for i in 0 to 9 loop
+                  if sp(i) /= sp_q(i) then
+                     trans(i) := trans(i) + 1;
+                     if trans(i) = 1 then when1(i) := c; elsif trans(i) = 2 then when2(i) := c;
+                     elsif trans(i) = 3 then when3(i) := c; end if;
+                  end if;
+               end loop;
+               sp_q := sp;
             end loop;
-            c64_reset_n <= '1';
-            if v > b and b > a then
-               a := b;
+            if v >= 32 and not reached then
+               err("guard: a reset of " & integer'image(v) & " clock cycles did not reach the CIA");
             end if;
-            for w in 1 to 300 loop
-               wait until rising_edge(clk);
-            end loop;
-            -- a reset of at least 32 clock cycles (the minimum of main.vhd) always reaches the CIA, which
-            -- then releases all lines; a shorter one may fall between two samples of the C64's reset
-            -- register, and then the CIA keeps its registers (the check of every cycle covers both)
-            if v >= 32 then
-               n_long := n_long + 1;
-               if sp /= "1111111111" then
-                  err("guard: after a reset of " & integer'image(v) & " clock cycles the pins show " & str(sp));
+            ok := true;
+            for i in 0 to 9 loop
+               if reached then
+                  d := when1(i) - (x0 + 1);
+                  if trans(i) /= 1 or d > 66 then
+                     ok := false;
+                     err("guard: reset of " & integer'image(v) & " clock cycles from cycle " & integer'image(x0 + 1) &
+                         " (phase " & integer'image(ph) & "), the CIA cleared: pin " & integer'image(i) & " changed " &
+                         integer'image(trans(i)) & " times, in the cycles " & integer'image(when1(i)) & ", " &
+                         integer'image(when2(i)) & ", " & integer'image(when3(i)) & " (" &
+                         integer'image(when1(i) - x0 - 1) & ", " & integer'image(when2(i) - x0 - 1) & ", " &
+                         integer'image(when3(i) - x0 - 1) & " after the start of the reset); expected once, to " &
+                         "released, at the latest 66 cycles after the start");
+                  elsif d > max_delay then
+                     max_delay := d;
+                  end if;
+               elsif trans(i) /= 0 then
+                  ok := false;
+                  err("guard: reset of " & integer'image(v) & " clock cycles from cycle " & integer'image(x0 + 1) &
+                      " that did not reach the CIA: pin " & integer'image(i) & " changed " & integer'image(trans(i)) &
+                      " times, first in cycle " & integer'image(when1(i)));
                end if;
+            end loop;
+            if v < 32 and reached then
+               n_short_reached := n_short_reached + 1;
+            elsif v < 32 then
+               n_short_kept := n_short_kept + 1;
+            elsif v <= 64 then
+               n_mid := n_mid + 1;
+            else
+               n_long := n_long + 1;
             end if;
             sync;
          end loop;
-         finish("100 resets of 1 to 200 clock cycles (" & integer'image(n_long) & " of at least 32) while all ten " &
-                "lines were pulled; pa_out and pb_out kept their value for up to " & integer'image(a) &
-                " clock cycles into a reset");
+         -- coverage: both kinds of short resets; the worst phase reached (65 clock cycles of the CIA's
+         -- output and the register of debouncer.vhd)
+         if n_short_reached < 10 or n_short_kept < 10 or max_delay /= 66 then
+            err("guard: coverage: " & integer'image(n_short_reached) & " short resets that reached the CIA, " &
+                integer'image(n_short_kept) & " that did not, the longest time to the release " &
+                integer'image(max_delay) & " clock cycles (expected the worst phase, 66)");
+         end if;
+         finish(integer'image(C_EPISODES) & " resets while all ten lines were pulled: " & integer'image(n_mid) &
+                " of 32 to 64 clock cycles, " & integer'image(n_long) & " of 65 to 200, " &
+                integer'image(n_short_reached) & " shorter ones that reached the CIA, " & integer'image(n_short_kept) &
+                " that did not; every pin released once through a reset that reached the CIA, at the latest " &
+                integer'image(max_delay) & " clock cycles after its start; no pin changed through the others");
       end procedure;
 
       ---------------------------------------------------------------------------------------------

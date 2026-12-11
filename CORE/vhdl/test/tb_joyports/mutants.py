@@ -58,8 +58,15 @@ for p, a, b in ((1, "1", "2"), (2, "2", "1")):
                        f"         dbnce_joy{p}_{n}_n{pad}<= s{a}_{k};"))
 
 # lines of keyboard.vhd
-ON = "   joy_out_on      <= joy_out_seen and not reset_i;"
+FLAG = "signal joy_out_seen  : std_logic := '0';"
 SEEN = """         if cia1_pao_i(4 downto 0) = "11111" and cia1_pbo_i(4 downto 0) = "11111" then"""
+# the rule before the correction of SPEC.md section 3: the outputs forced to '1' while reset_i is '1'
+OLD_RULE = []
+for p, port in ((1, "pbo"), (2, "pao")):
+    for k, n in enumerate(("up", "down", "left", "right", "fire")):
+        pad = " " * (6 - len(n))
+        OLD_RULE.append((f"   joy_{p}_{n}_n_o{pad}<= cia1_{port}_i({k}) when joy_out_seen = '1' else '1';",
+                         f"   joy_{p}_{n}_n_o{pad}<= cia1_{port}_i({k}) when joy_out_seen = '1' and reset_i = '0' else '1';"))
 
 # name, file, unit, bench arguments, [(old, new), ...] [, kind]
 MUTANTS = [
@@ -127,12 +134,10 @@ MUTANTS = [
     ("paddle_not_inverted", "debouncer", TC, IDT,
      [("         pot1_x_o <= not mouse_x(s1);", "         pot1_x_o <= mouse_x(s1);")]),
     # ---- keyboard.vhd: the guard (item 6) and the outputs
-    ("kb_guard_missing", "keyboard", TCH, "-gG_PART=guard -gG_SEED=1", [(ON, "   joy_out_on      <= '1';")]),
-    ("kb_guard_missing_directed", "keyboard", TK, KG, [(ON, "   joy_out_on      <= '1';")]),
-    ("kb_guard_without_flag", "keyboard", TK, KG, [(ON, "   joy_out_on      <= not reset_i;")]),
-    ("kb_guard_without_flag_chain", "keyboard", TCH, "-gG_PART=guard -gG_SEED=1", [(ON, "   joy_out_on      <= not reset_i;")]),
-    ("kb_guard_without_reset", "keyboard", TK, KG, [(ON, "   joy_out_on      <= joy_out_seen;")]),
-    ("kb_guard_without_reset_chain", "keyboard", TCH, "-gG_PART=guard -gG_SEED=1", [(ON, "   joy_out_on      <= joy_out_seen;")]),
+    ("kb_guard_missing", "keyboard", TCH, "-gG_PART=guard -gG_SEED=1", [(FLAG, FLAG.replace(":= '0'", ":= '1'"))]),
+    ("kb_guard_missing_directed", "keyboard", TK, KG, [(FLAG, FLAG.replace(":= '0'", ":= '1'"))]),
+    ("kb_reset_forces_release", "keyboard", TK, KG, OLD_RULE),
+    ("kb_reset_forces_release_pins", "keyboard", TCH, "-gG_PART=guard -gG_SEED=1 -gG_KBCHECK=false", OLD_RULE),
     ("kb_guard_port_a_only", "keyboard", TK, KG,
      [(SEEN, """         if cia1_pao_i(4 downto 0) = "11111" then""")]),
     ("kb_guard_one_bit_ignored", "keyboard", TK, KG,

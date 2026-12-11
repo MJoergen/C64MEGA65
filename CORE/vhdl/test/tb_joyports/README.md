@@ -14,7 +14,7 @@ Run times on the Mac Studio (M5 Max) with `--jobs 6` under `taskpolicy -b`:
 
 | Command | Runs | Wall time |
 |---|---|---|
-| `run.sh all --jobs 6` | 44 runs, 49 mutants of the simulations, 17 of the wiring, synthesis | 263 s |
+| `run.sh all --jobs 6` | 44 runs, 47 mutants of the simulations, 17 of the wiring, synthesis | 263 s |
 | `run.sh all --quick --jobs 6` | 34 runs and the same mutants | 171 s |
 | `run.sh all --quick --no-mutants --jobs 6` | 34 runs, the wiring check, synthesis | 48 s |
 
@@ -58,7 +58,7 @@ In every part and in every clock cycle, `tb_cond.vhd` checks the pin outputs aga
 
 | Part | Proves |
 |---|---|
-| `guard` | the ten outputs against the model of section 3 in every clock cycle from time 0: the CIA outputs at 0 for 1000 cycles, each of the ten combinations with exactly one of the ten bits at 0, all ten bits at `'1'` for one clock cycle and back to 0 (the outputs pull from the next cycle), 200 resets while the CIA holds zeros or random values |
+| `guard` | the ten outputs against the model of section 3 in every clock cycle from time 0: the CIA outputs at 0 for 1000 cycles, each of the ten combinations with exactly one of the ten bits at 0, all ten bits at `'1'` for one clock cycle and back to 0 (the outputs pull from the next cycle), 200 resets while the CIA holds zeros or random values, through which the outputs keep following the CIA (a reset is not part of the rule) |
 | `ident` | `cia1_pai_o`, `cia1_pbi_o`, `restore_n` and `freeze_n` are those of `8398d05` in every clock cycle under random CIA outputs, keys, joystick inputs, freezer key settings, resets and the autostart sequence; the ten outputs against the model at the same time |
 
 ### chain: CIA, `keyboard.vhd`, `debouncer.vhd`, pins and devices (items 6 to 12)
@@ -67,7 +67,7 @@ In every part and in every clock cycle, `tb_cond.vhd` checks the pin outputs aga
 
 | Part | Proves | Runs |
 |---|---|---|
-| `guard` | item 6: the outputs of `keyboard.vhd` are `'1'` while the CIA's registers are 0 after the start (until its first `enableCia_p`, clock cycle 32), with and without the C64 in reset at the start, and in every clock cycle of 100 resets of 1 to 200 clock cycles while a program pulls all ten lines; after every reset of at least 32 clock cycles the pins are released. It reports how long `pa_out` and `pb_out` keep their value into a reset: 65 clock cycles (two C64 cycles and one clock cycle) | 2 |
+| `guard` | item 6: the outputs of `keyboard.vhd` are `'1'` while the CIA's registers are 0 after the start (until its first `enableCia_p`, clock cycle 32), with and without the C64 in reset at the start, and the CIA bits from then on, in and out of reset (the check of every cycle). Then 256 resets while a program pulls all ten lines, at every phase of the C64 cycle, of 1 to 31, 32 to 64 (half of them) and 65 to 200 clock cycles. Through a reset that reaches the CIA (every reset of at least 32 cycles, and some shorter ones) every pin changes exactly once, to released, at the latest 66 clock cycles after the start of the reset (65 for the output of the CIA and one for the register of `debouncer.vhd`; the bench requires that the worst phase reaches 66), and stays released for the 400 cycles that follow the reset; through a reset that does not reach the CIA no pin changes. With `G_KBCHECK` false the check of every cycle is left out, so that the checks of the pins alone have to find a mutant of the guard | 2 |
 | `snes` | item 7: a SNES pad on the Trap Them adapter (two CD4021: latch on pin 6, clock on pin 4, data on pin 3, 250 ns from a change to the data output) read with the routine of Joyride (`display-trapthem.s`): no button, all, each alone, random patterns, two reads per pattern; released lines rise within 0 to 2 µs | C64 port 1 and 2, port switcher off and on |
 | `multijoy` | item 8: MultiJoy (a 74LS138 and diodes; the device only pulls low): the address on one C64 port, the joystick read 4 cycles after the write on the other (Joyride, `multijoy.s` and `protovision_multijoy_top`); eight joysticks with different states; control lines rise within 1 µs (TTL inputs), data lines within 2 µs | original and Protovision variant, port switcher off and on |
 | `keypad` | item 9: the CX21 keypad (A2600-Keyboard) on C64 port 1 with the routine of Joyride (`keypad-cx21.s`, `extra_read_pots`, the wait of 12 to 13 raster lines): bit 4 of `$DC01` for every row and every single key; the paddle columns as the levels of pins 5 and 9 at the moment Joyride reads the SID, stable for at least 512 µs before; random sets of keys against the machine without delay | port switcher off and on |
@@ -126,12 +126,10 @@ Each mutant of `mutants.py` is a text replacement in a copy of `debouncer.vhd` o
 | `amiga_fire_not_debounced` | the left button of a mouse without the 1 ms filter | `tb_cond -gG_PART=identity -gG_FREQ=3152778` | rejected |
 | `amiga_up_from_the_pin` | the up line of socket 1 in Amiga mode from the pin | `tb_cond -gG_PART=identity -gG_FREQ=3152778` | rejected |
 | `paddle_not_inverted` | a paddle value of a mouse not inverted | `tb_cond -gG_PART=identity -gG_FREQ=3152778` | rejected |
-| `kb_guard_missing` | keyboard.vhd without the guard, seen in the chain | `tb_chain -gG_PART=guard -gG_SEED=1` | rejected |
+| `kb_guard_missing` | the flag of `keyboard.vhd` starts at `'1'`: no guard, seen in the chain at power-up | `tb_chain -gG_PART=guard -gG_SEED=1` | rejected |
 | `kb_guard_missing_directed` | the same, directed | `tb_keyboard -gG_PART=guard` | rejected |
-| `kb_guard_without_flag` | the guard without the flag (only the reset) | `tb_keyboard -gG_PART=guard` | rejected |
-| `kb_guard_without_flag_chain` | the same, seen in the chain at power-up | `tb_chain -gG_PART=guard -gG_SEED=1` | rejected |
-| `kb_guard_without_reset` | the guard without the reset (only the flag) | `tb_keyboard -gG_PART=guard` | rejected |
-| `kb_guard_without_reset_chain` | the same, seen in the chain | `tb_chain -gG_PART=guard -gG_SEED=1` | rejected |
+| `kb_reset_forces_release` | the ten outputs forced to `'1'` while `reset_i` is `'1'` | `tb_keyboard -gG_PART=guard` | rejected |
+| `kb_reset_forces_release_pins` | the same, found by the checks of the pins alone: a pin released, pulled low again and released through one reset | `tb_chain -gG_PART=guard -gG_SEED=1 -gG_KBCHECK=false` | rejected |
 | `kb_guard_port_a_only` | the flag looks at port A only | `tb_keyboard -gG_PART=guard` | rejected |
 | `kb_guard_one_bit_ignored` | the flag ignores bit 4 of port B | `tb_keyboard -gG_PART=guard` | rejected |
 | `kb_guard_not_sticky` | the flag is cleared again | `tb_keyboard -gG_PART=guard` | rejected |
@@ -145,6 +143,8 @@ Each mutant of `mutants.py` is a text replacement in a copy of `debouncer.vhd` o
 | `starved_inputs` | part inputs with 3000 cycles | `tb_cond -gG_PART=inputs -gG_CYCLES=3000` | fails, as required |
 | `starved_identity` | part identity with 3000 cycles | `tb_cond -gG_PART=identity -gG_FREQ=3152778 -gG_CYCLES=3000` | fails, as required |
 | `starved_kernal` | part kernal with 2 interrupts | `tb_chain -gG_PART=kernal -gG_ROUNDS=2` | fails, as required |
+
+No mutant removes a reset term from the guard of `keyboard.vhd`: the guard has none. A guard that holds the outputs at `'1'` only during a reset and has no flag fails at power-up like `kb_guard_missing`, and during a reset like `kb_reset_forces_release`.
 
 `held_initially_low` is equivalent: `held_n` is selected only while a line is masked; in the first clock cycle `pull_n` and `guard_cnt` hold their initial values `'1'` and 0, so no line is masked and `held_n` takes `live_n` at the first clock edge, before any cycle in which it could be selected.
 

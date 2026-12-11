@@ -7,15 +7,16 @@
 --     "Keyboard")
 --   * the ten joystick outputs against a model of SPEC.md section 3: a flag (initial value '0', never
 --     cleared) is set at the first rising clock edge at which cia1_pao_i(4 downto 0) and
---     cia1_pbo_i(4 downto 0) are all '1'; an output is '1' while the flag is '0' or reset_i is '1',
---     and its CIA bit otherwise (joy_1_*: cia1_pbo_i(0 to 4), joy_2_*: cia1_pao_i(0 to 4))
+--     cia1_pbo_i(4 downto 0) are all '1'; an output is '1' while the flag is '0' and its CIA bit
+--     otherwise, also while reset_i is '1' (joy_1_*: cia1_pbo_i(0 to 4), joy_2_*: cia1_pao_i(0 to 4))
 --
 -- Parts (G_PART):
 --   guard   directed, from time 0 (before the first clock edge): the CIA outputs at 0 for 1000
 --           cycles; then each of the ten combinations in which exactly one of the ten bits is 0, for
 --           200 cycles each; then all ten bits at '1' for one clock cycle and back to 0 (the outputs
 --           pull from the next cycle on); resets of random length while the CIA holds zeros and
---           while it holds random values (SPEC.md section 7 item 6, the part without the CIA)
+--           while it holds random values, through which the outputs keep following the CIA
+--           (SPEC.md section 7 item 6, the part without the CIA)
 --   ident   random: the CIA outputs, the keys, the joystick inputs, the freezer key setting, reset_i
 --           and trigger_run_i; coverage: every bit of both CIA inputs seen at '0' and '1', the
 --           freezer and the restore key seen pressed, the outputs seen pulling
@@ -146,7 +147,7 @@ begin
          end if;
       end if;
    end process;
-   m_out <= (others => '1') when m_flag = '0' or reset = '1' else pao(4 downto 0) & pbo(4 downto 0);
+   m_out <= (others => '1') when m_flag = '0' else pao(4 downto 0) & pbo(4 downto 0);
 
    check_proc : process
       variable n : natural := 0;
