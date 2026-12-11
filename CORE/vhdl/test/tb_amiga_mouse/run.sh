@@ -11,8 +11,10 @@
 #            the times at the PAL and at the NTSC clock; plus the mutants of the decoder
 #   buttons  the right and the middle button on the paddle pins, the default times at a slow clock;
 #            plus the mutants of the button logic
-#   ports    M2M/vhdl/debouncer.vhd (tb_amiga_ports.vhd) against the entity of commit 6845596 and
-#            in all combinations of the port switcher, the Amiga settings and the on/off switches;
+#   ports    M2M/vhdl/debouncer.vhd (tb_amiga_ports.vhd) in all combinations of the port switcher,
+#            the Amiga settings and the on/off switches, against the entity of commit 756677a and,
+#            for the sockets in C64 mode and the pin outputs, against a model of
+#            doc/dev-joyports/SPEC.md sections 4.1 and 4.2 with random lines pulled by the core;
 #            the right click with the MEGA key against the entity of commit 756677a, against a model
 #            of SPEC.md section 5.1 under random stimulus around the edges of the debounced fire
 #            line, and in directed cases, with its two properties checked at every event and edge;
@@ -37,7 +39,7 @@
 #
 # Ends with "RESULT: PASS" (exit status 0) or "RESULT: FAIL ..." (exit status 1).
 # Requirements: GHDL 5.1.1 (/usr/local/bin/ghdl or $GHDL), python3, git. Runtime of "all" about
-# 46 minutes with 2 processes (--jobs 2) and 33 minutes with 3.
+# 39 minutes with 3 processes (--jobs 3, Mac Studio with an M5 Max).
 #
 # done by sy2002 in 2026 and licensed under GPL v3
 # --------------------------------------------------------------------------------------------------
@@ -378,7 +380,11 @@ ff_delta() {
       echo "    $6: $a flip-flops, $3 ($PREV) $b: expected a difference of $5"
       return 1
    fi
-   echo "  $6: $a flip-flops, $b in $PREV ($5 more)"
+   if [ "$5" -ge 0 ]; then
+      echo "  $6: $a flip-flops, $b in $PREV ($5 more)"
+   else
+      echo "  $6: $a flip-flops, $b in $PREV ($((-$5)) fewer)"
+   fi
 }
 
 if want synth; then
@@ -391,7 +397,11 @@ if want synth; then
       synth "$S" amiga_mouse -gG_CLK_FREQ=31527778 || note_fail synth_amiga_mouse
       synth "$S" debouncer -gCLK_FREQ=31527778 || note_fail synth_debouncer
       synth "$S" debouncer_prev -gCLK_FREQ=31527778 || note_fail synth_debouncer_prev
-      ff_delta "$S" debouncer debouncer_prev 1 2 "debouncer (two flip-flops for the right click)" ||
+      # from 756677a: two flip-flops for the right click; with issue #98 110 of its own (20 synchronizer
+      # flip-flops, 10 pin registers, 10 held values, 10 counters of 7 bits) and eight debouncers fewer
+      ff_delta "$S" debouncer debouncer_prev 2 112 "debouncer, its own flip-flops (2 for the right click, 110 for issue #98)" ||
+         note_fail synth_debouncer_ff_own
+      ff_delta "$S" debouncer debouncer_prev 1 -32 "debouncer (2 + 110 - 8 debouncers of 18)" ||
          note_fail synth_debouncer_ff
       # the real sub-entities of m2m_keyb do not pass ghdl synth; keyb_synth_stubs.vhd stands in for them
       synth "$S" m2m_keyb || note_fail synth_m2m_keyb

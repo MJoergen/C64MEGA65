@@ -650,7 +650,8 @@ def mutants():
         ("framework_mega_key_exported", "framework",
          [("   main_mouse_rclick_i     : in    std_logic_vector(1 downto 0);",
            "   main_mouse_rclick_i     : in    std_logic_vector(1 downto 0);\n   main_mega_key_n_o       : out   std_logic;"),
-          ("   joy_1_up_n_o    <= main_joy1_up_n_i;", "   main_mega_key_n_o <= main_mega_key_n;\n   joy_1_up_n_o    <= main_joy1_up_n_i;")]),
+          ("   i_m2m_keyb : entity work.m2m_keyb\n",
+           "   main_mega_key_n_o <= main_mega_key_n;\n   i_m2m_keyb : entity work.m2m_keyb\n")]),
     ]
     return ms
 

@@ -28,6 +28,9 @@ DIRECTED = "-gG_PART=directed " + TENTH
 ONLY_PROPERTIES = " -gG_MODEL=false -gG_IDENT=false"
 
 RQ0 = "rclick_q(0) <= amiga_i(0) and amiga_rclick_i(0) and not mega_key_n_i;"
+# the fire line of socket 0 in front of the port switcher: f or r in Amiga mode, the line of the
+# device in C64 mode (issue #98)
+F0 = "s1_f <= j1_f or rclick(0)   when amiga_i(0) = '1' else dev_n(4);"
 R0 = "rclick(0)     <= rclick_q(0) and amiga_i(0) and amiga_rclick_i(0);"
 R1 = "rclick(1)     <= rclick_q(1) and amiga_i(1) and amiga_rclick_i(1);"
 # r registered: every decision takes effect one clock cycle late; "now = 0 fs" gives the register the
@@ -125,11 +128,12 @@ MUTANTS = [
      "if stuck_cnt = C_STUCK_TICKS - 1 then", "if stuck_cnt = C_STUCK_TICKS - 2 then"),
     # ports
     ("direction_masking_removed", "ports", "debouncer", TP, "-gG_PART=modes",
-     "s1_l <= '1'               when amiga_i(0) = '1' else j1_l;", "s1_l <= j1_l;"),
+     "s1_l <= '1'                 when amiga_i(0) = '1' else dev_n(2);", "s1_l <= dev_n(2);"),
     ("buttons_exchanged", "ports", "debouncer", TP, "-gG_PART=modes",
      UP0, "mouse_up_n(0) <= mouse_middle_n(0) and (j1_f or not rclick(0));"),
     ("fire_masked", "ports", "debouncer", TP, "-gG_PART=modes",
-     "s2_f <= j2_f or rclick(1);", "s2_f <= '1' when amiga_i(1) = '1' else j2_f or rclick(1);"),
+     "s2_f <= j2_f or rclick(1)   when amiga_i(1) = '1' else dev_n(9);",
+     "s2_f <= '1'                 when amiga_i(1) = '1' else dev_n(9);"),
     ("measured_values_not_unflipped", "ports", "debouncer", TP, "-gG_PART=modes",
      "meas_x(0) <= not pot1_x_i when flip_joys_i = '0' else not pot2_x_i;", "meas_x(0) <= not pot1_x_i;"),
     ("measured_values_not_inverted", "ports", "debouncer", TP, "-gG_PART=modes",
@@ -143,6 +147,20 @@ MUTANTS = [
      "         enable_i       => amiga_i(1),", "         enable_i       => amiga_i(0),"),
     ("port_switcher_broken", "ports", "debouncer", TP, "-gG_PART=identity",
      "dbnce_joy1_up_n      <= s1_u when flip_joys_i = '0' else s2_u;", "dbnce_joy1_up_n      <= s1_u;"),
+    # ports: a socket in C64 mode and the pin outputs (doc/dev-joyports/SPEC.md sections 4.1 and 4.2)
+    ("c64_fire_debounced", "ports", "debouncer", TP, "-gG_PART=identity",
+     F0, "s1_f <= j1_f or rclick(0);"),
+    ("c64_mask_missing", "ports", "debouncer", TP, "-gG_PART=identity",
+     "dev_n(i)  <= held_n(i) when masked(i) = '1' else live_n(i);", "dev_n(i)  <= live_n(i);"),
+    ("c64_amiga_socket_pulled", "ports", "debouncer", TP, "-gG_PART=modes",
+     "if reset_n = '1' and amiga_i(0) = '0' and port_on(0) = '1' then",
+     "if reset_n = '1' and port_on(0) = '1' then"),
+    ("c64_amiga_socket_pulled_properties", "ports", "debouncer", TP, "-gG_PART=modes" + ONLY_PROPERTIES,
+     "if reset_n = '1' and amiga_i(0) = '0' and port_on(0) = '1' then",
+     "if reset_n = '1' and port_on(0) = '1' then"),
+    ("c64_pull_not_switched", "ports", "debouncer", TP, "-gG_PART=modes",
+     "c64_pull_n(4 downto 0) <= c64_pull_1_n_i when flip_joys_i = '0' else c64_pull_2_n_i;",
+     "c64_pull_n(4 downto 0) <= c64_pull_1_n_i;"),
     # ports: the right click with the MEGA key (SPEC.md section 5.1)
     ("rc_swap_follows_key", "ports", "debouncer", TP, RULE,
      R0, "rclick(0)     <= amiga_i(0) and amiga_rclick_i(0) and not mega_key_n_i;"),
@@ -157,9 +175,9 @@ MUTANTS = [
     ("rc_decision_one_cycle_late_directed", "ports", "debouncer", TP, DIRECTED,
      R0, LATE),
     ("rc_fire_not_released", "ports", "debouncer", TP, RULE,
-     "s1_f <= j1_f or rclick(0);", "s1_f <= j1_f;"),
+     F0, "s1_f <= j1_f                when amiga_i(0) = '1' else dev_n(4);"),
     ("rc_fire_not_released_properties", "ports", "debouncer", TP, RULE + ONLY_PROPERTIES,
-     "s1_f <= j1_f or rclick(0);", "s1_f <= j1_f;"),
+     F0, "s1_f <= j1_f                when amiga_i(0) = '1' else dev_n(4);"),
     ("rc_key_ignored_properties", "ports", "debouncer", TP, RULE + ONLY_PROPERTIES,
      RQ0, "rclick_q(0) <= amiga_i(0) and amiga_rclick_i(0);"),
     ("rc_up_not_pulled", "ports", "debouncer", TP, RULE,
@@ -184,8 +202,11 @@ MUTANTS = [
      RQ0, "rclick_q(0) <= amiga_rclick_i(0) and not mega_key_n_i;"),
     ("rc_amiga_missing_in_q_directed", "ports", "debouncer", TP, DIRECTED,
      RQ0, "rclick_q(0) <= amiga_rclick_i(0) and not mega_key_n_i;"),
+    # expected to survive: r is read only where amiga_i(0) = '1' selects it (the up and the fire line
+    # of a socket in Amiga mode; in C64 mode both are the lines of the device, issue #98), so the
+    # Amiga setting in r changes no output
     ("rc_amiga_missing_in_r", "ports", "debouncer", TP, RULE,
-     R0, "rclick(0)     <= rclick_q(0) and amiga_rclick_i(0);"),
+     R0, "rclick(0)     <= rclick_q(0) and amiga_rclick_i(0);", "survive"),
     ("rc_switch_of_other_socket", "ports", "debouncer", TP, RULE,
      RQ0, "rclick_q(0) <= amiga_i(0) and amiga_rclick_i(1) and not mega_key_n_i;"),
     ("rc_flip_flops_shared", "ports", "debouncer", TP, RULE,
@@ -213,7 +234,7 @@ MUTANTS = [
      "signal rclick_q               : std_logic_vector(1 downto 0) := \"00\";",
      "signal rclick_q               : std_logic_vector(1 downto 0) := \"11\";"),
     ("rc_fire_without_amiga_setting", "ports", "debouncer", TP, "-gG_PART=identity -gG_MODEL=false",
-     "s1_f <= j1_f or rclick(0);", "s1_f <= j1_f or (amiga_rclick_i(0) and not mega_key_n_i);"),
+     F0, "s1_f <= j1_f or rclick(0)   when amiga_i(0) = '1' else dev_n(4) or (amiga_rclick_i(0) and not mega_key_n_i);"),
     ("rc_up_without_switch", "ports", "debouncer", TP, "-gG_PART=modes -gG_MODEL=false",
      UP0, "mouse_up_n(0) <= mouse_right_n(0) and (j1_f or mega_key_n_i);"),
     # keyb: the MEGA key output of m2m_keyb.vhd
@@ -228,7 +249,7 @@ MUTANTS = [
     ("kb_polarity", "keyb", "m2m_keyb", TK, "-gG_PART=keyb",
      "mega_key_n_o      <= mega_key_n;", "mega_key_n_o      <= not mega_key_n;"),
     ("rc_fire_not_released_e2e", "keyb", "debouncer", TK, "-gG_PART=e2e",
-     "s1_f <= j1_f or rclick(0);", "s1_f <= j1_f;"),
+     F0, "s1_f <= j1_f                when amiga_i(0) = '1' else dev_n(4);"),
     ("kb_starts_at_zero", "keyb", "m2m_keyb", TK, "-gG_PART=keyb",
      "signal mega_key_n          : std_logic := '1';", "signal mega_key_n          : std_logic := '0';"),
     ("kb_core_output_touched", "keyb", "m2m_keyb", TK, "-gG_PART=keyb",
