@@ -80,4 +80,11 @@ python3 tests/input-devices/check_inputmon.py --quick   # coarser steps, about t
 
 It needs python3 with py65 (`pip install py65`), the ROM folder of VICE (environment variable `VICE_ROMS`, default `/Applications/Vice/VICE.app/Contents/Resources/share/vice/C64`) and petcat (`PETCAT`, default `/Applications/Vice/bin/petcat`). It prints one line per check and `RESULT: PASS` or `RESULT: FAIL`.
 
-`build.sh` rebuilds `inputmon.prg` from `inputmon.bas` with petcat.
+`build.sh` rebuilds `inputmon.prg`, `joylow.prg` and `joyecho.prg` from their `.bas` sources with petcat.
+
+## Two programs for the lines that the C64 pulls low
+
+For the bi-directional joystick ports of issue #98 (`doc/dev-joyports/`). Both are BASIC V2 programs, loaded like `inputmon.prg`. Neither has run on a C64 or in an emulator yet; the 43 bytes of machine code in `joyecho.prg` were checked by disassembly.
+
+* `joyecho.prg` needs no device and no instrument. For the port that is entered (1 or 2) it pulls the five lines low, releases them and reads them as early as a C64 can, 4 µs later, 200 times, and prints how often a line was still low: `PORT 2 : LOW READS 0 OF 200`. With nothing or an untouched joystick in the port, and no key held, the number is 0 on every board, also with the CPU turbo on. With a direction or fire held it is 200. Any other number means that a line rises more slowly than the core assumes (or, with the turbo on, that the core shows the C64 its own pull-down).
+* `joylow.prg` holds lines of a port low for about five seconds, for a multimeter or an LED on R4 to R6. Enter the port and the line, for example `2,1`: 1 is up (pin 1), 2 down (pin 2), 4 left (pin 3), 8 right (pin 4), 16 fire (pin 6), or a sum of them. Measured against pin 8 (ground), the line goes from about 5 V to below 0.5 V and back; pin 7 is +5 V. The keyboard is dead during the five seconds. On R3 nothing happens: the board cannot pull the lines low.
