@@ -257,7 +257,7 @@ Version 6 - MONTH DAY, 2026
 * Bi-directional joystick ports: The C64 can now pull the lines of both
   joystick ports low, as a real C64 does. That is what devices need that are
   driven by the C64 through the port: SNES pads on a "Trap Them" adapter, the
-  Atari CX21 keypad, the Protopad and others. There is nothing to switch on.
+  Atari CX21 keypad, the Protopad and others.
   (GitHub issue https://github.com/MJoergen/C64MEGA65/issues/98)
 
 ## Bugfixes

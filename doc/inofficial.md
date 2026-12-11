@@ -49,7 +49,7 @@ can be checked in the "About & Help" menu of the core.
 | WIP-V6-A27    | 11/20/26 | c20a7f3 | HDMI Frame Sync `Raw`: HDMI at the C64's own frame rate (issues #184 and #148)
 | WIP-V6-A28    | 11/24/26 | 4badd5c | File browser: no more error 2704 on folders whose directory exactly fills its clusters; a broken long file name no longer crashes it (MiSTer2MEGA65 issue #84); Internal 1581: no more 74 DRIVE NOT READY after UI, head steps at 6 ms like a real 1581, a weak first sync byte no longer hides a sector (issue #257)
 | WIP-V6-A29    | 12/08/26 | 0aca848 | VIC-II fix by Videodr0me: in NTSC the sprite fetches are one cycle earlier, as on a real NTSC C64, which fixes the jumping status bar of River Raid; in PAL and NTSC the CPU now also stops for a sprite 0 that is switched on late (issue #260)
-| WIP-V6-A30    | TBD      | TBD     | Bi-directional joystick ports on R4 to R6: the C64 pulls the lines of both ports low like a real C64, for SNES pad adapters ("Trap Them"), keypads and similar devices; the 1 ms filter of the joystick lines is gone on all boards (issue #98)
+| WIP-V6-A30    | 12/11/26 | d738a0e | Bi-directional joystick ports on R4 to R6: the C64 pulls the lines of both ports low like a real C64, for SNES pad adapters ("Trap Them"), keypads and similar devices; the 1 ms filter of the joystick lines is gone on all boards (issue #98)
 
 ## Version 5.2
 
