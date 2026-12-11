@@ -114,7 +114,7 @@ The slow rising edge (about 600 ns/V near the threshold at 325 pF) is far outsid
 * The board sinks 1.1 to 2.3 times the current of a CIA by this model and pulls the line much lower: where a strong push-pull device wins against a CIA (the line stays above 2.4 V), it loses against the board or ends between the thresholds.
 * The model overestimates where a driver saturates; the datasheet of the 74AHCT1G125 gives no short-circuit current. The strong classes are above its absolute maximum of 25 mA for as long as the contention lasts.
 * There is no contention when the device only pulls low (switches, open-collector outputs), which is what the C64's control ports are made for, and none while the board releases the line.
-* The keyboard scan of the KERNAL holds the five lines of C64 port 2 low for roughly 0.1 ms sixty times per second when no key is pressed (from `STA $DC00` at `$EA90` to the one at `$EB44`) [I]; a program can hold them low for as long as it likes.
+* The keyboard scan of the KERNAL holds the five lines of C64 port 2 low sixty times per second. While no key is pressed: for 38 cycles, from `STA $DC00` at `$EA90` to the one at `$EB44`, through the branches at `$EA98`, `$EAFB` and `$EB32`. While a key is pressed: all five for 26 cycles (until `STA $DC00` at `$EAA5`), then each line in turn for one step of the matrix walk, 157 cycles [I, cycles counted from the routine at `$EA87` in `CORE/C64_MiSTerMEGA65/rtl/roms/std_C64.mif`]. A program can hold the lines low for as long as it likes.
 
 ## 8. The MEGA65 core
 
@@ -159,7 +159,7 @@ The MEGA65 core is the only implementation that drives the lines. From the Amiga
 * A CPU write is taken into the data or direction register at the clock edge that ends `CYCLE_CPUD`. `pa_out` and `pb_out` ("data register or not direction register") follow at the clock edge that ends the next `CYCLE_EXT0`, three clock cycles later.
 * A CPU read takes `pa_in` or `pb_in` at the clock edge that ends `CYCLE_CPUD` of the read cycle.
 * The fastest sequence of a write and a read of CIA 1 at 1 MHz is `STA $DC00` followed by `LDA $DC00`: the read is four cycles after the write. From the change of `pa_out` to the sampling of `pa_in` that is 4 x 32 - 3 = 125 clock cycles: 3.97 µs at the PAL clock, 3.82 µs at the NTSC clock.
-* In turbo mode an access to the CIA still runs in a 1 MHz slot, but the opcode and the operands of the next instruction can run in turbo slots, so the read can follow the write after two cycles: 61 clock cycles, about 1.9 µs [I, from the rules for `cpu_cyc` in `fpga64_sid_iec.vhd`; not simulated].
+* In turbo mode an access to the CIA still runs in a 1 MHz slot, but the opcode and the operands of the next instruction can run in turbo slots, so the read can follow the write sooner: after two cycles at 3x and 4x (61 clock cycles, about 1.9 µs) and after three cycles at 2x (93 clock cycles, about 2.9 µs) [I, from the rules for `cpu_cyc` and `io_enable` in `fpga64_sid_iec.vhd`, derived twice independently; not simulated]. Both reads come before the mask of `SPEC.md` section 4.2 ends, 97 clock cycles after the change of the output.
 * After configuration `pa_out` and `pb_out` are 0 until the first `enableCia_p` (a register without initial value), and during a reset they keep their value until the CIA has seen the reset and one `enableCia_p`: logic that drives pins from them needs its own guard for power-up and reset.
 
 ## 11. Not known

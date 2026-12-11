@@ -18,8 +18,9 @@ Limits:
 * R3 has no drivers: its sockets can only be read. The logic is the same on all boards; the board file of R3 leaves the ten outputs open.
 * A line can only be pulled low; the high level is the pull-up of the board (4.7 kOhm to 5 V), which is also all that a CIA offers to a device. The paddle pins cannot be driven.
 * A released line needs 0.5 to 2 µs to read high again (socket 2 is the slower one, `RESEARCH-board.md` sections 3 and 7). At 1 MHz a program cannot read sooner than 4 µs after its write.
+* Where the answer of a device depends on a line that the C64 has just released (the address lines of a MultiJoy select the joystick whose lines are read), the rise of that line and the rise of the answer add up. A read four cycles after the write leaves 3.9 µs for both at the PAL clock and 3.7 µs at the NTSC clock (122 clock cycles from the release of the pin to the sample of the CIA).
 * On a real C64 a pressed key connects a line of port A to a line of port B, so the keyboard scan also shows on the pins of port 1 while a key is held. The core pulls a line low only for the CIA bit of that line.
-* A device that drives a line high with a push-pull output, which is not what the control ports of a C64 are made for, works against the driver of the board for as long as a program holds that line low (`RESEARCH-board.md` section 7). The keyboard scan of the KERNAL does that on the five lines of C64 port 2 for about 0.1 ms sixty times per second, as on a real C64.
+* A device that drives a line high with a push-pull output, which is not what the control ports of a C64 are made for, works against the driver of the board for as long as a program holds that line low (`RESEARCH-board.md` section 7). The keyboard scan of the KERNAL does that on the five lines of C64 port 2 sixty times per second, as on a real C64: for 38 cycles while no key is held; while one is held, all five lines for 26 cycles and then each line for one step of the matrix walk, 157 cycles.
 * The fire line of C64 port 1 is the light pen input of the VIC-II: it follows the pin without the filter now.
 
 ## 2. Signal flow
@@ -28,8 +29,8 @@ Limits:
  C64 core (main clock)                 framework (main clock)                         board
 
  CIA 1 pa_out, pb_out ──► keyboard.vhd ──► main, MEGA65_Core ──► debouncer.vhd ──────► open-drain drivers (R4 to R6)
-   (bits 0 to 4)          power-up and      (wires)               Amiga setting,        fa_*_n_o, fb_*_n_o
-                          reset guard                             on/off, port
+   (bits 0 to 4)          power-up          (wires)               Amiga setting,        fa_*_n_o, fb_*_n_o
+                          guard                                   on/off, port
                                                                   switcher, register
                                                                         │ own pull-down
                                                                         ▼
@@ -58,10 +59,12 @@ Limits:
 
 `cia1_pao_i` and `cia1_pbo_i` are `pa_out` and `pb_out` of the CIA, "data register or not direction register": a bit is 0 exactly while it is an output and its data bit is 0.
 
-Guard for power-up and reset: the registers `pa_out` and `pb_out` of the CIA are 0 after configuration until the first `enableCia_p`, and they keep their value for up to two C64 cycles into a reset (`RESEARCH-board.md` section 10). Therefore:
+Guard for power-up: the registers `pa_out` and `pb_out` of the CIA are 0 after configuration until the first `enableCia_p` (`RESEARCH-board.md` section 10). Therefore:
 
 * A flag (a register with the initial value `'0'`, never cleared) is set at the first rising clock edge at which the ten bits `cia1_pao_i(4 downto 0)` and `cia1_pbo_i(4 downto 0)` are all `'1'`.
-* Each of the ten outputs is `'1'` while the flag is `'0'` or `reset_i` is `'1'`, and the CIA bit otherwise. This is a combinational function; the register of the path is in `debouncer.vhd`.
+* Each of the ten outputs is `'1'` while the flag is `'0'`, and the CIA bit otherwise. This is a combinational function; the register of the path is in `debouncer.vhd`.
+
+A reset needs no guard, and `reset_i` is not part of the function. A reset of the core clears the registers of the CIA, and `pa_out` and `pb_out` follow at most 65 clock cycles after its start (two C64 cycles and one clock cycle): a line that a program held low is released once, about 2 µs into the reset at the latest, as on a real C64, and stays released. Forcing the outputs to `'1'` for the duration of `reset_i` would release the line at once, pull it low a second time after every reset that ends before the CIA has cleared its outputs (the reset of the PRG loader lasts 32 to 35 clock cycles), and release it again. A reset that is too short to reach the CIA (fewer than 32 clock cycles: a reset that `prevent_reset` cuts short, or a short pulse on the reset line of a cartridge) changes nothing at the pins.
 
 Nothing else in `keyboard.vhd` changes: `cia1_pai_o`, `cia1_pbi_o`, `restore_n` and `freeze_n` are the same functions of the same inputs.
 
@@ -93,7 +96,7 @@ For every line k of every socket s there is a register `pull(s)(k)` with the ini
 * `pull(s)(k)` becomes the bit k of `c64_pull_p_n_i` if `reset_n` is `'1'`, `amiga_i(s)` is `'0'` and the C64 port p is on;
 * otherwise it becomes `'1'`.
 
-So a pin follows the output of the core one clock cycle later, the port switcher exchanges the outputs together with the inputs, and a socket in Amiga mode, a port that is switched off and a framework in reset release all five lines.
+So a pin follows the output of the core one clock cycle later, the port switcher exchanges the outputs together with the inputs, and a socket in Amiga mode, a port that is switched off and a framework in reset release all five lines. `reset_n` is `not main_rst_i` of `framework.vhd`, the reset of the clock domain of the core, which is active until the clocks of the core are locked; it is not the reset of the C64.
 
 ### 4.2 Inputs of a socket in C64 mode
 
@@ -107,7 +110,9 @@ The board reads a pin that it pulls low itself as low, and after the release the
 
 So `line(s)(k)` is what the device does, as far as the board can know it: the pin, two clock cycles old, and while the pin shows the board's own pull-down, the last value from before. `line(s)(k)` passes no register between the synchronizer and the port switcher.
 
-`G_GUARD` is 96 clock cycles, three C64 cycles, 3.05 µs at the PAL clock and 2.93 µs at the NTSC clock. The fastest read of CIA 1 after a write that released a line is 125 clock cycles after the change of the CIA output at 1 MHz (`RESEARCH-board.md` section 10): by then the register has released the pin for 124 clock cycles, the mask has ended 28 clock cycles ago, and the pin has had 122 clock cycles (3.9 µs) to rise before the sample that the CIA takes. At 1 MHz the mask is therefore invisible to a program, and the core behaves like a machine whose CIA reads the pin. In turbo mode a read can follow after 61 clock cycles; it then gets the value from before the pull-down, which is right for everything that did not change in the few microseconds between.
+`G_GUARD` is 96 clock cycles, three C64 cycles, 3.05 µs at the PAL clock and 2.93 µs at the NTSC clock. The fastest read of CIA 1 after a write that released a line is 125 clock cycles after the change of the CIA output at 1 MHz (`RESEARCH-board.md` section 10): by then the register has released the pin for 124 clock cycles, the mask has ended 28 clock cycles ago, and the pin has had 122 clock cycles (3.9 µs) to rise before the sample that the CIA takes. At 1 MHz the mask is therefore invisible to a program, and the core behaves like a machine whose CIA reads the pin. In turbo mode a read can follow after 61 clock cycles (3x and 4x) or after 93 (2x), both before the mask ends 97 clock cycles after the change of the CIA output; it then gets the value from before the pull-down, which is right for everything that did not change in the few microseconds between.
+
+The first value that the C64 sees after the mask is the pin as it was `G_GUARD` minus 1 clock cycles after the clock edge that released it (3.0 µs at the PAL clock, 2.9 µs at the NTSC clock). A pin that reads high again by then never shows the board's own pull-down to the C64, at any speed of the CPU.
 
 For a socket in C64 mode (`amiga_i(s)` is `'0'`) the five lines in front of the port switcher are `line(s)(0)` to `line(s)(4)`: up, down, left, right, fire.
 
@@ -125,7 +130,7 @@ The ten inputs `main_joy1_*_n_i` and `main_joy2_*_n_i` of the framework (the out
 
 ## 6. What must not change
 
-* **Amiga mode.** For a socket in Amiga mode, the five lines of the C64 port that it is connected to are identical, in every clock cycle, to those of `debouncer.vhd` of commit `8398d05`, in all combinations of the port switcher, the on/off switches, the settings of the other socket and the right click; its five outputs to the pins are `'1'` in every clock cycle.
+* **Amiga mode.** For a socket in Amiga mode, the five lines of the C64 port that it is connected to are identical, in every clock cycle, to those of `debouncer.vhd` of commit `8398d05`, in all combinations of the port switcher, the on/off switches, the settings of the other socket and the right click; its five outputs to the pins are `'1'` in every clock cycle that follows a clock edge at which the socket was in Amiga mode (the register of section 4.1: one clock cycle after the setting changed, and the setting changes while the menu has the ports switched off).
 * **Paddles.** The four paddle outputs of `debouncer.vhd` are identical to those of commit `8398d05` in every clock cycle, in all modes.
 * **Keyboard.** `cia1_pai_o`, `cia1_pbi_o`, `restore_n` and `freeze_n` of `keyboard.vhd` are identical to those of commit `8398d05`.
 * **Firmware and menu.** No file of the Shell and no menu line changes.
@@ -145,7 +150,7 @@ The conditioning alone (`debouncer.vhd`), with random and directed stimulus at t
 
 The chain from the CIA to the pins and back (`keyboard.vhd`, `debouncer.vhd` and the port part of the CIA with the strobes of `fpga64_sid_iec.vhd`, see `RESEARCH-board.md` section 10; the bench checks that the lines of `mos6526.v` and `fpga64_sid_iec.vhd` that it models are unchanged), driven by sequences of CIA accesses with the cycle counts of the real routines (`RESEARCH-devices.md`):
 
-6. The guard of section 3: the ten outputs of `keyboard.vhd` are `'1'` from the first clock cycle until the CIA has shown all ten bits high, and in every clock cycle of a reset, also when the registers of the CIA hold zeros.
+6. The guard of section 3: the ten outputs of `keyboard.vhd` are `'1'` from the first clock cycle until the CIA has shown all ten bits high, and the CIA bits from then on, in and out of reset. Resets of random length and phase that begin while the CIA holds zeros: through a reset of at least 32 clock cycles every pin that was low changes exactly once, to released, at the latest 66 clock cycles after the start of the reset (the output of the CIA and the register of `debouncer.vhd`), and stays released until the next write; a shorter reset that does not reach the CIA leaves the pins as they are.
 7. A SNES pad as the Trap Them controller, read with the sequence of Joyride (`display-trapthem.s`): every button alone, all, none, and random patterns arrive as pressed, on both sockets and with the port switcher on, with a pin model whose released lines rise within 2 µs.
 8. MultiJoy: the address on one C64 port, the joystick on the other, read four cycles after the write, eight joysticks with different states, released data lines rising within 2 µs; original and Protovision variant, port switcher off and on.
 9. The keypad: the rows on the bits 0 to 3 of C64 port 1, the column on the fire line read as Joyride does; the paddle columns are checked as levels of the pins (the paddle path itself is not part of this change).
@@ -155,14 +160,14 @@ The chain from the CIA to the pins and back (`keyboard.vhd`, `debouncer.vhd` and
 
 Wiring: the four board files and `framework.vhd` analyze and elaborate against the real entities; a static check that every output of the core reaches its bit of `c64_pull_*_n_i` and every bit of `sock_pull_*_n_o` its pin, that R3 leaves the outputs open and R4 to R6 connect them; `ghdl synth` of `debouncer.vhd` and `keyboard.vhd` without latch, with the flip-flop counts in the record.
 
-Mutants, each of which the bench has to reject: an output taken from the other C64 port or from another bit; the port switcher applied to the inputs only or to the outputs only; a socket in Amiga mode or a port that is off still pulled low; the output not released in reset; the mask missing, one cycle too short at its start or at its end, per socket instead of per line; `held` not held; the input taken from behind the 1 ms debouncer; the guard of `keyboard.vhd` missing; the polarity of an output inverted; a wire of `framework.vhd` exchanged.
+Mutants, each of which the bench has to reject: an output taken from the other C64 port or from another bit; the port switcher applied to the inputs only or to the outputs only; a socket in Amiga mode or a port that is off still pulled low; the output not released in reset; the mask missing, one cycle too short at its start or at its end, per socket instead of per line; `held` not held; the input taken from behind the 1 ms debouncer; the guard of `keyboard.vhd` missing; the outputs of `keyboard.vhd` forced to `'1'` while `reset_i` is `'1'`; the polarity of an output inverted; a wire of `framework.vhd` exchanged.
 
 ## 8. What the Vivado build needs to show
 
 * No new file, no new clock, no new constraint. The ten output pins `fa_*_n_o` and `fb_*_n_o` of R4 to R6 are driven by registers of the main clock instead of a constant; as before they have no output delay constraint.
 * No latch and no critical warning for `debouncer.vhd`, `keyboard.vhd` and `framework.vhd`; no net without a driver in them.
 * The twenty synchronizer flip-flops keep their `async_reg` attribute.
-* Timing as in WIP-V6-A29; the logic shrinks slightly (eight debouncers with their counters go, twenty synchronizer flip-flops, ten counters of seven bits and thirty registers come).
+* Timing as in WIP-V6-A29; the logic shrinks slightly (eight debouncers with their counters go; twenty synchronizer flip-flops, ten counters of seven bits, twenty registers and the flag of `keyboard.vhd` come).
 
 ## 9. What only the hardware can show
 
