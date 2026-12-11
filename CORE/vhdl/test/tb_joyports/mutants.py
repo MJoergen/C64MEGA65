@@ -161,6 +161,17 @@ MUTANTS = [
      [("   joy_2_fire_n_o  <= cia1_pao_i(4) when", "   joy_2_fire_n_o  <= not cia1_pao_i(4) when")]),
     ("kb_matrix_changed", "keyboard", TK, KI,
      [("                     joy_2_up_n_i;", "                     joy_1_up_n_i;")]),
+    # ---- the model of the KERNAL in tb_chain.vhd (also rejected before the build by romcheck.py, which
+    # ---- run.sh runs on the real tb_chain.vhd and on changed copies of it): the assertions of the part
+    ("kernal_cpx_value", "tb_chain", TCH, "-gG_PART=kernal -gG_ROUNDS=20",
+     [("--ROM $EA96 e0 ff       CPX #$FF\n         if x = 255 then", "--ROM $EA96 e0 ff       CPX #$FF\n         if x = 254 then")]),
+    ("kernal_line_deleted", "tb_chain", TCH, "-gG_PART=kernal -gG_ROUNDS=20",
+     [("            ins(16#EB26#, 3);             --ROM $EB26 a4 cb       LDY $CB\n", "")]),
+    ("kernal_unmarked_idle", "tb_chain", TCH, "-gG_PART=kernal -gG_ROUNDS=20",
+     [("            ins(16#EB28#, 3);             --ROM $EB28 84 c5       STY $C5\n",
+       "            ins(16#EB28#, 3);             --ROM $EB28 84 c5       STY $C5\n            idle(60);\n")]),
+    ("kernal_step_longer", "tb_chain", TCH, "-gG_PART=kernal -gG_ROUNDS=20",
+     [("ins(16#EAD1#, 2);       --ROM $EAD1 ca          DEX", "ins(16#EAD1#, 3);       --ROM $EAD1 ca          DEX")]),
     # ---- starved runs: no change, too short for the coverage requirements
     ("starved_outputs", "debouncer", TC, OUT + " -gG_CYCLES=3000", [], "starved"),
     ("starved_inputs", "debouncer", TC, INP + " -gG_CYCLES=3000", [], "starved"),
