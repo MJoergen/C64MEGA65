@@ -22,13 +22,17 @@
 --     RAM write must reach the RAM, plus the timing checks of S1-S8 and F2
 --
 -- The scenario comes from ./scenario.txt, one line:
---   mode speed simcrt tacc_ps trace maxcycles bios ram_lat crt_lat board
+--   mode speed simcrt tacc_ps trace maxcycles bios ram_lat crt_lat board rst ntsc
 --   mode 0 = Off, 1 = C128, 2 = Smart; speed 0 = 2x, 1 = 3x, 2 = 4x; simcrt 0 = hardware
 --   cartridge, 1 = SIMCRT; tacc_ps = cartridge access time (hardware mode); trace 1 = write
 --   ./trace.txt (one line per clock); maxcycles = watchdog in 1 MHz cycles; bios 0 = custom
 --   Kernal (loaded through the QNICE port), 1 = standard ROM; ram_lat / crt_lat = register stages
 --   from the address to the data of the RAM / SIMCRT cache (real port: 1; larger = mutant);
---   board = 3..6 (G_BOARD MEGA65_R3..R6; the EF3 turbo pause of main.vhd exists on R3/R4).
+--   board = 3..6 (G_BOARD MEGA65_R3..R6; the EF3 turbo pause of main.vhd exists on R3/R4);
+--   rst = number of resets in the middle of phase 7 (0 = none): each one begins a few ticks after an
+--   Ultimax unmapped CPU write appears on the bus (with the turbo on: while it waits for its clean
+--   cycle), at another offset each time, and the program is run again from the boot after each;
+--   ntsc = 1: NTSC clock (32.727273 MHz) and VIC-II (6567R8), else PAL.
 -- Also needed in the working directory: cart.hex (gen_cart.py) and roms/*.mif.hex.
 -- The turbo inputs stay "00" until the program reports "booted" (phase 1), so that the boot
 -- code in cartridge ROM runs at 1 MHz. In C128 mode the bench finally resets the C64 and checks
@@ -49,11 +53,9 @@ end entity tb_turbo_core;
 
 architecture sim of tb_turbo_core is
 
-   constant TCLK      : time    := 31718 ps;   -- clk_main PAL = 31.527778 MHz
-   constant CLK_SPEED : natural := 31527778;
 
    type cfg_t is record
-      mode, speed, simcrt, tacc_ps, trace, maxcycles, bios, ram_lat, crt_lat, board : integer;
+      mode, speed, simcrt, tacc_ps, trace, maxcycles, bios, ram_lat, crt_lat, board, rst, ntsc : integer;
    end record;
 
    impure function read_cfg return cfg_t is
@@ -67,12 +69,28 @@ architecture sim of tb_turbo_core is
       readline(f, l);
       read(l, c.mode); read(l, c.speed); read(l, c.simcrt);
       read(l, c.tacc_ps); read(l, c.trace); read(l, c.maxcycles);
-      read(l, c.bios); read(l, c.ram_lat); read(l, c.crt_lat); read(l, c.board);
+      read(l, c.bios); read(l, c.ram_lat); read(l, c.crt_lat); read(l, c.board); read(l, c.rst); read(l, c.ntsc);
       file_close(f);
       return c;
    end function;
 
    constant CFG   : cfg_t := read_cfg;
+
+   function tclk_of(ntsc : integer) return time is
+   begin
+      if ntsc = 1 then return 30556 ps; else return 31718 ps; end if;
+   end function;
+   function speed_of(ntsc : integer) return natural is
+   begin
+      if ntsc = 1 then return 32727273; else return 31527778; end if;
+   end function;
+   constant TCLK      : time    := tclk_of(CFG.ntsc);   -- clk_main: PAL 31.527778 MHz, NTSC 32.727273 MHz
+   constant CLK_SPEED : natural := speed_of(CFG.ntsc);
+   function ntsc_sl(ntsc : integer) return std_logic is
+   begin
+      if ntsc = 1 then return '1'; else return '0'; end if;
+   end function;
+   constant NTSC_MODE : std_logic := ntsc_sl(CFG.ntsc);
 
    function board_name(b : integer) return string is
    begin
@@ -162,6 +180,9 @@ architecture sim of tb_turbo_core is
    -- clock, reset, turbo inputs
    signal clk          : std_logic := '0';
    signal reset_n      : std_logic := '0';
+   signal reset_stim   : std_logic := '0';   -- reset of the stimulus (power-up, final C128 reset)
+   signal reset_mid    : std_logic := '1';   -- resets in the middle of phase 7 (scenario field rst)
+   signal n_mid_reset  : natural := 0;
    signal turbo_mode   : std_logic_vector(1 downto 0) := "00";
    signal turbo_speed  : std_logic_vector(1 downto 0) := "00";
    signal sim_crt      : std_logic := '0';
@@ -210,6 +231,15 @@ architecture sim of tb_turbo_core is
    signal cart_out_a_q : unsigned(15 downto 0) := (others => '0');
    signal cart_out_roml_n_q, cart_out_romh_n_q, cart_out_io1_n_q, cart_out_io2_n_q : std_logic := '1';
    signal cart_out_rw_q, cart_out_sel_q : std_logic := '1';
+   -- the four selects as they go to the pins (one tick after the registered decode, issue #259) and
+   -- the quiet port while the C64 is in reset (issue #233); initial values as in main.vhd
+   signal cart_pin_roml_n_q, cart_pin_romh_n_q, cart_pin_io1_n_q, cart_pin_io2_n_q : std_logic := '1';
+   signal cart_quiet, cart_quiet_q : std_logic := '1';
+   signal cart_phi2_q  : std_logic := '0';
+   -- the pins as handle_hardware_expansion_proc drives them in hardware-slot mode (the cartridge model
+   -- and the pin monitor look at these)
+   signal cart_a_o     : unsigned(15 downto 0);
+   signal cart_roml_o, cart_romh_o, cart_io1_o, cart_io2_o, cart_rw_o : std_logic;
    signal cart_out_d_q : unsigned(7 downto 0) := (others => '0');
    signal cart_in_d_q  : unsigned(7 downto 0) := (others => '1');
    signal cart_in_game_n_q, cart_in_exrom_n_q : std_logic := '1';
@@ -257,6 +287,7 @@ architecture sim of tb_turbo_core is
    alias c64_ram_data     is ram_din;
    alias cart_data_oe_o   is cart_data_oe;
    alias c64_turbo_mode_i is turbo_mode;
+   alias reset_core_n     is reset_n;        -- main.vhd: fpga64_sid_iec_inst reset_n => reset_core_n
 
    signal cyc          : integer range 0 to 31 := 0;   -- sysCycle index of the current clock
    signal cyc_synced   : boolean := false;
@@ -271,6 +302,32 @@ architecture sim of tb_turbo_core is
 begin
 
    clk <= not clk after TCLK / 2 when not stop_clk;
+   reset_n <= reset_stim and reset_mid;
+
+   -- resets in the middle of phase 7 (scenario field rst): the n-th one begins (7 * n) mod 48 ticks after
+   -- an Ultimax unmapped CPU write appears on the bus, so that it falls into the cycle in which that write
+   -- waits, into its clean cycle or after it, and lasts 200 + (13 * n) mod 32 ticks
+   mid_reset_proc : process
+   begin
+      reset_mid <= '1';
+      if CFG.rst = 0 then
+         wait;
+      end if;
+      for n in 0 to CFG.rst - 1 loop
+         wait until rising_edge(clk) and phase = 7 and core_umax_unmapped = '1' and ram_we_raw = '1';
+         for i in 1 to (7 * n) mod 48 loop
+            wait until rising_edge(clk);
+         end loop;
+         reset_mid <= '0';
+         for i in 1 to 200 + (13 * n) mod 32 loop
+            wait until rising_edge(clk);
+         end loop;
+         reset_mid <= '1';
+         n_mid_reset <= n + 1;
+         wait until rising_edge(clk) and phase = 1;
+      end loop;
+      wait;
+   end process;
    sim_crt <= '1' when CFG.simcrt = 1 else '0';
    bios    <= std_logic_vector(to_unsigned(CFG.bios, 2));
 
@@ -302,7 +359,7 @@ begin
          turbo_speed => turbo_speed,
 --@if_deferred          cpu_deferred => core_cpu_deferred,
          sim_crt_i   => sim_crt,
-         ntscMode    => '0',
+         ntscMode    => NTSC_MODE,
          hsync       => open,
          vsync       => open,
          r           => open,
@@ -440,17 +497,57 @@ begin
   cart_output_pipeline_proc : process (clk_main_i)
   begin
     if rising_edge(clk_main_i) then
-      cart_out_a_q      <= cart_out_a;            -- includes Ultimax override
-      cart_out_roml_n_q <= cart_out_roml_n;
-      cart_out_romh_n_q <= cart_out_romh_n;
-      cart_out_io1_n_q  <= cart_out_io1_n;
-      cart_out_io2_n_q  <= cart_out_io2_n;
-      cart_out_rw_q     <= not exp_port_we;   -- R/W stays high for a waiting turbo-mode access (see exp_port_we)
+      if cart_quiet = '1' then
+        cart_out_a_q      <= (others => '0');
+        cart_out_roml_n_q <= '1';
+        cart_out_romh_n_q <= '1';
+        cart_out_io1_n_q  <= '1';
+        cart_out_io2_n_q  <= '1';
+        cart_out_rw_q     <= '1';
+        cart_pin_roml_n_q <= '1';
+        cart_pin_romh_n_q <= '1';
+        cart_pin_io1_n_q  <= '1';
+        cart_pin_io2_n_q  <= '1';
+      else
+        cart_out_a_q      <= cart_out_a;          -- includes Ultimax override
+        cart_out_roml_n_q <= cart_out_roml_n;
+        cart_out_romh_n_q <= cart_out_romh_n;
+        cart_out_io1_n_q  <= cart_out_io1_n;
+        cart_out_io2_n_q  <= cart_out_io2_n;
+        cart_out_rw_q     <= not exp_port_we; -- R/W stays high for a waiting turbo-mode access (see exp_port_we)
+        cart_pin_roml_n_q <= cart_out_roml_n or cart_out_roml_n_q;  -- falls one tick after cart_out_roml_n_q, rises with it
+        cart_pin_romh_n_q <= cart_out_romh_n or cart_out_romh_n_q;
+        cart_pin_io1_n_q  <= cart_out_io1_n  or cart_out_io1_n_q;
+        cart_pin_io2_n_q  <= cart_out_io2_n  or cart_out_io2_n_q;
+      end if;
       cart_out_d_q      <= c64_ram_data_o;
       cart_out_sel_q    <= cart_out_sel;
     end if;
   end process cart_output_pipeline_proc;
    -- [main.vhd copy end]
+
+   -- [main.vhd copy begin]
+  cart_quiet_proc : process (clk_main_i)
+  begin
+    if rising_edge(clk_main_i) then
+      if core_phi2 = '0' and cart_phi2_q = '1' then
+        cart_quiet <= not reset_core_n;
+      end if;
+      cart_quiet_q <= cart_quiet;
+    end if;
+  end process cart_quiet_proc;
+   -- [main.vhd copy end]
+
+   -- cart_dma_ba_proc: the PHI2 edge register that cart_quiet_proc uses (the rest of that process
+   -- serves cartridge DMA, which this bench does not have)
+   cart_phi2_proc : process (clk)
+   begin
+      if rising_edge(clk) then
+         -- [main.vhd copy begin]
+      cart_phi2_q      <= core_phi2;
+         -- [main.vhd copy end]
+      end if;
+   end process;
 
    -- cart_input_pipeline_proc (data line copied) and the cartridge's /GAME and /EXROM
    cart_input_proc : process (clk)
@@ -478,10 +575,28 @@ begin
     cart_out_io1_n      <= not core_ioe;
     cart_out_io2_n      <= not core_iof;
       -- [main.vhd copy end]
+      cart_a_o       <= (others => '0');
+      cart_roml_o    <= '0';
+      cart_romh_o    <= '0';
+      cart_io1_o     <= '0';
+      cart_io2_o     <= '0';
+      cart_rw_o      <= '0';
       if c64_exp_port_mode_i(C_SIM_CRT) = '0' then
+      -- [main.vhd copy begin]
+      cart_a_o        <= cart_out_a_q;      -- Ultimax override is baked in via cart_out_a
+      cart_roml_o     <= cart_pin_roml_n_q;
+      cart_romh_o     <= cart_pin_romh_n_q;
+      cart_io1_o      <= cart_pin_io1_n_q;
+      cart_io2_o      <= cart_pin_io2_n_q;
+      cart_rw_o       <= cart_out_rw_q;
+      -- [main.vhd copy end]
       if cart_in_dma_n_q = '0' then
          null;
       -- [main.vhd copy begin]
+      elsif cart_quiet_q = '1' then
+        -- The C64 is in reset: the data bus is released like the other lines are quiet (cart_quiet_proc)
+        cart_data_oe_o <= '0';
+      -- exp_port_we instead of c64_ram_we: a waiting turbo-mode write behaves as a read (see exp_port_we)
       elsif (exp_port_we = '0' and cart_out_sel = '1') or (cart_out_rw_q = '1' and cart_out_sel_q = '1') then
         cart_data_oe_o <= '0';                  -- input (FPGA tri-stated, cart may drive)
         cart_in_data <= cart_in_d_q;
@@ -567,27 +682,25 @@ begin
    ---------------------------------------------------------------------------------------------
    -- Hardware cartridge model at the pins
    ---------------------------------------------------------------------------------------------
-   pin_change_proc : process (cart_out_a_q, cart_out_roml_n_q, cart_out_romh_n_q,
-                              cart_out_io1_n_q, cart_out_io2_n_q, cart_out_rw_q)
+   pin_change_proc : process (cart_a_o, cart_roml_o, cart_romh_o, cart_io1_o, cart_io2_o, cart_rw_o)
    begin
       pin_change <= now;
    end process;
 
-   cart_read_proc : process (cart_out_a_q, cart_out_roml_n_q, cart_out_romh_n_q,
-                             cart_out_io1_n_q, cart_out_io2_n_q, cart_out_rw_q)
+   cart_read_proc : process (cart_a_o, cart_roml_o, cart_romh_o, cart_io1_o, cart_io2_o, cart_rw_o)
       variable a   : unsigned(15 downto 0);
       variable v   : unsigned(7 downto 0);
       variable sel : boolean;
    begin
-      a := cart_out_a_q;
+      a := cart_a_o;
       sel := true;
-      if cart_out_romh_n_q = '0' then
+      if cart_romh_o = '0' then
          v := CART(8192 + to_integer(a(12 downto 0)));
-      elsif cart_out_roml_n_q = '0' then
+      elsif cart_roml_o = '0' then
          v := CART(to_integer(a(12 downto 0)));
-      elsif cart_out_io2_n_q = '0' then
+      elsif cart_io2_o = '0' then
          v := io2ram(to_integer(a(7 downto 0)));
-      elsif cart_out_io1_n_q = '0' then
+      elsif cart_io1_o = '0' then
          v := io1reg;
       elsif cart_ultimax and a(15 downto 8) = x"10" then
          v := uram(to_integer(a(7 downto 0)));
@@ -596,7 +709,7 @@ begin
       else
          sel := false;
       end if;
-      if CFG.simcrt = 0 and sel and cart_out_rw_q = '1' then
+      if CFG.simcrt = 0 and sel and cart_rw_o = '1' then
          cart_d_i <= v xor x"FF";
          cart_d_i <= transport v after T_ACC;
       else
@@ -623,13 +736,13 @@ begin
                io2ram(to_integer(ram_addr(7 downto 0))) <= ram_dout;
             end if;
          end if;
-         if CFG.simcrt = 0 and cyc_synced and cyc = 30 and core_phi2 = '1' and cart_out_rw_q = '0' then
-            a := cart_out_a_q;
+         if CFG.simcrt = 0 and cyc_synced and cyc = 30 and core_phi2 = '1' and cart_rw_o = '0' then
+            a := cart_a_o;
             d := cart_d_o;
             -- writes the cartridge decodes: IO1, IO2, ROML, ROMH (flash on real cartridges) and the
             -- Ultimax unmapped area (IDE64-like)
-            decoded := cart_out_io1_n_q = '0' or cart_out_io2_n_q = '0' or cart_out_roml_n_q = '0' or
-                       cart_out_romh_n_q = '0' or
+            decoded := cart_io1_o = '0' or cart_io2_o = '0' or cart_roml_o = '0' or
+                       cart_romh_o = '0' or
                        (cart_ultimax and ((a >= x"1000" and a <= x"7FFF") or (a >= x"A000" and a <= x"CFFF")));
             if decoded then
                cart_latch_cnt  <= cart_latch_cnt + 1;
@@ -644,27 +757,27 @@ begin
                   wr_setup_viol <= wr_setup_viol + 1;
                end if;
             end if;
-            if cart_out_io1_n_q = '0' then
+            if cart_io1_o = '0' then
                if a(7 downto 0) = x"00" then
                   io1reg <= d;
                elsif a(7 downto 0) = x"02" then
                   cart_m16 <= d(0);
                end if;
-            elsif cart_out_io2_n_q = '0' then
+            elsif cart_io2_o = '0' then
                io2ram(to_integer(a(7 downto 0))) <= d;
-            elsif cart_out_roml_n_q = '1' and cart_out_romh_n_q = '1' and a(15 downto 8) = x"10" and cart_ultimax then
+            elsif cart_roml_o = '1' and cart_romh_o = '1' and a(15 downto 8) = x"10" and cart_ultimax then
                uram(to_integer(a(7 downto 0))) <= d;
             end if;
          end if;
          -- hold side of the write window: in the clock after PHI2 fell, the pins must still show the
          -- write (address, R/W low, data driven) that the cartridge latched
          if CFG.simcrt = 0 and cyc_synced and cyc = 31 and cart_latch_cnt /= 0 and now - TCLK = last_latch_t then
-            if cart_out_rw_q /= '0' or cart_out_a_q /= cart_latch_addr or cart_data_oe /= '1' or
+            if cart_rw_o /= '0' or cart_a_o /= cart_latch_addr or cart_data_oe /= '1' or
                cart_d_o /= cart_latch_data then
                wr_window_viol <= wr_window_viol + 1;
             end if;
          end if;
-         if CFG.simcrt = 0 and cyc_synced and cyc = 30 and core_phi2 = '1' and cart_out_rw_q = '0' and decoded then
+         if CFG.simcrt = 0 and cyc_synced and cyc = 30 and core_phi2 = '1' and cart_rw_o = '0' and decoded then
             last_latch_t := now;
          end if;
          if reset_n = '0' then                        -- the cartridge sees /RESET
@@ -757,6 +870,7 @@ begin
       alias cs_cia2Loc   is <<signal .tb_turbo_core.dut.buslogic.cs_cia2Loc      : std_logic>>;
       alias cs_ioELoc    is <<signal .tb_turbo_core.dut.buslogic.cs_ioELoc       : std_logic>>;
       alias cs_ioFLoc    is <<signal .tb_turbo_core.dut.buslogic.cs_ioFLoc       : std_logic>>;
+      alias core_reset   is <<signal .tb_turbo_core.dut.reset        : std_logic>>;
 
       -- statistics, shared with the stimulus process for the final report
       type nat_arr is array (natural range <>) of natural;
@@ -793,6 +907,16 @@ begin
       signal tchg_n, tchg_max : natural := 0;
       signal first_d030_after_reset : integer := -1;
       signal reset_seen     : boolean := false;
+      -- pin monitor (pinchk): the select rule of issue #259 (checks S1 to S4 of tb_cartsel) and the quiet
+      -- port of issue #233 at the pins, with the turbo on or off
+      type pin_tab_t is array (0 to 3, 0 to 31) of natural;
+      type pin_len_t is array (0 to 3, 0 to 40) of natural;
+      signal pin_falls, pin_rises : pin_tab_t := (others => (others => 0));
+      signal pin_len        : pin_len_t := (others => (others => 0));   -- low time of selects that fell at tick 18
+      signal pin_fail       : nat_arr(1 to 6) := (others => 0);         -- S1, S2, S3, S4, tick of the fall, quiet port
+      signal pin_ticks, pin_quiet_ticks, pin_stale, pin_wrel0, pin_mapfall : natural := 0;
+      signal pin_pulse, pin_pulse_cpu : natural := 0;                   -- one-tick pulses of the registered decode
+      signal pin_cont_cpu, pin_cont_vic : natural := 0;                 -- ticks in which FPGA and cartridge drive the data bus
    begin
 
       monitor : process (clk)
@@ -865,7 +989,9 @@ begin
                pause_clocks <= pause_clocks + 1;
             end if;
 
-            if cyc_synced and reset_n = '1' then
+            -- the core's sampled reset, not the bench's reset input: the core takes reset_n once per
+            -- cycle (at CYCLE_CPUF), so a cycle in which reset_n falls is still a complete cycle
+            if cyc_synced and core_reset = '0' then
                -- I5: fixed enables (pre-edge values belong to the clock with index cyc)
                if (enableVic = '1') /= (cyc = 15 or cyc = 31) or
                   (enableCia_n = '1') /= (cyc = 29) or
@@ -1155,7 +1281,10 @@ begin
                          std_logic'image(cart_out_io2_n_q)(2) & std_logic'image(cart_out_rw_q)(2) &
                          std_logic'image(cart_out_sel)(2) & std_logic'image(cart_data_oe)(2) & " " &
                          hex(cart_d_o) & " " & hex(cart_in_data) & " " & std_logic'image(is_an_ef3)(2) &
-                         std_logic'image(exp_port_we)(2));
+                         std_logic'image(exp_port_we)(2) & " " &
+                         std_logic'image(cart_roml_o)(2) & std_logic'image(cart_romh_o)(2) &
+                         std_logic'image(cart_io1_o)(2) & std_logic'image(cart_io2_o)(2) &
+                         std_logic'image(cart_quiet)(2) & std_logic'image(cart_quiet_q)(2));
                writeline(tf, tl);
             end if;
          end if;
@@ -1218,7 +1347,7 @@ begin
             when others => t_speed := "00";
          end case;
 
-         reset_n <= '0';
+         reset_stim <= '0';
          if CFG.bios = 0 then                 -- custom Kernal: load it through the QNICE port
             for i in 0 to 16383 loop
                c64rom_addr <= std_logic_vector(to_unsigned(i, 14));
@@ -1231,7 +1360,7 @@ begin
          for i in 1 to 300 loop
             wait until rising_edge(clk);
          end loop;
-         reset_n <= '1';
+         reset_stim <= '1';
 
          -- phase 1: booted, the program runs from RAM: apply the turbo settings
          wait_phase(1, 20000);
@@ -1393,17 +1522,48 @@ begin
          kv("en_pattern_err", integer'image(en_pattern_err));
          kv("turbo_switch_n", integer'image(tchg_n));
          kv("turbo_switch_max_latency", integer'image(tchg_max));
+         -- pin monitor
+         kv("mid_resets", integer'image(n_mid_reset));
+         kv("pin_ticks", integer'image(pin_ticks));
+         kv("pin_fail", integer'image(pin_fail(1)) & "," & integer'image(pin_fail(2)) & "," & integer'image(pin_fail(3)) & "," &
+                        integer'image(pin_fail(4)) & "," & integer'image(pin_fail(5)) & "," & integer'image(pin_fail(6)));
+         kv("pin_quiet_ticks", integer'image(pin_quiet_ticks));
+         kv("pin_stale_romh", integer'image(pin_stale));
+         kv("pin_wrel0", integer'image(pin_wrel0));
+         kv("pin_mapfall", integer'image(pin_mapfall));
+         kv("pin_pulse", integer'image(pin_pulse) & "," & integer'image(pin_pulse_cpu));
+         kv("pin_contention", integer'image(pin_cont_cpu) & "," & integer'image(pin_cont_vic));
+         for i in 0 to 3 loop
+            results := null;
+            write(results, string'(":"));
+            for t in 0 to 31 loop
+               if pin_falls(i, t) > 0 then write(results, " " & integer'image(t) & "x" & integer'image(pin_falls(i, t))); end if;
+            end loop;
+            kv("pin_falls" & integer'image(i), "" & results.all);
+            results := null;
+            write(results, string'(":"));
+            for t in 0 to 31 loop
+               if pin_rises(i, t) > 0 then write(results, " " & integer'image(t) & "x" & integer'image(pin_rises(i, t))); end if;
+            end loop;
+            kv("pin_rises" & integer'image(i), "" & results.all);
+            results := null;
+            write(results, string'(":"));
+            for t in 0 to 40 loop
+               if pin_len(i, t) > 0 then write(results, " " & integer'image(t) & "x" & integer'image(pin_len(i, t))); end if;
+            end loop;
+            kv("pin_len" & integer'image(i), "" & results.all);
+         end loop;
 
          -- C128: a reset clears the $D030 bit
          if CFG.mode = 1 then
             kv("turbo_state_before_reset", std_logic'image(ts_before_reset)(2 to 2));
-            reset_n <= '0';
+            reset_stim <= '0';
             for i in 1 to 300 loop
                wait until rising_edge(clk);
             end loop;
             kv("turbo_state_in_reset", std_logic'image(turbo_state)(2 to 2));
             reset_seen <= true;
-            reset_n <= '1';
+            reset_stim <= '1';
             wait until rising_edge(clk);
             timeout := false;
             wait_phase(1, 20000);
@@ -1416,6 +1576,174 @@ begin
          wait for 10 * TCLK;
          stop;
          wait;
+      end process;
+
+
+      -------------------------------------------------------------------------------------------
+      -- Pin monitor: the select rule of issue #259 and the quiet port of issue #233 at the pins,
+      -- with the turbo on or off (hardware-slot mode only). The checks S1 to S4 follow the process
+      -- selchk of CORE/vhdl/test/tb_cartquiet/gen_tb.py (described in CORE/vhdl/test/tb_cartsel/run.sh);
+      -- the values are sampled once per tick, in its middle, so a tick index t means "after the edge
+      -- into tick t" (PHI2 rises at the edge into tick 17 and falls at the edge into tick 31).
+      --   S1  a select never falls at an edge at which an address pin or R/W changes (exception,
+      --       counted: /ROMH of a VIC-II fetch at tick 2 that replaces a stale VIC address that decoded
+      --       to ROMH too)
+      --   S2  every select pin is the registered decode ORed with its value one tick older: it falls one
+      --       tick after it, rises with it, and a one-tick pulse of the decode never reaches the pin
+      --   S3  an address or R/W change under a low select only where the registered decode is low on both
+      --       sides of the edge
+      --   S4  the data bus is released from the tick before a read select falls until it rises; the write
+      --       byte is driven from the tick before a write select falls until it rises (except tick 0 when
+      --       the live decode of a VIC-II fetch from the cartridge turns the bus, counted)
+      --   tick a select of a CPU access falls only at tick 18; /ROMH of a VIC-II fetch at 2, 3 or 19
+      --       (falls within 64 ticks after the cartridge switched the memory map are counted apart)
+      --   quiet in every tick after a tick in which the core's reset was active: address $0000, no
+      --       select, R/W high, data bus released
+      --   bus FPGA and cartridge never drive the data bus in the same tick while the pins show a CPU
+      --       access (the cartridge model drives while a select is low or, in Ultimax mode, for an
+      --       unmapped address while PHI2 is high, if R/W is high)
+      -- Lengths of the selects that fell at tick 18 and the tick tables are reported.
+      -------------------------------------------------------------------------------------------
+      pinchk : process (clk)
+         type b4_t is array (0 to 3) of unsigned(7 downto 0);
+         type i4_t is array (0 to 3) of integer;
+         variable s, sp, q, qp, qpp : std_logic_vector(0 to 3) := (others => '1');
+         variable qfa, seen : std_logic_vector(0 to 3) := (others => '0');
+         variable a, ap : unsigned(15 downto 0) := (others => '0');
+         variable rw, rwp, doe, doep : std_logic := '1';
+         variable dd, ddp : unsigned(7 downto 0) := x"00";
+         variable wbyte : b4_t := (others => x"00");
+         variable runlen : i4_t := (others => 0);
+         variable fallpos : i4_t := (others => -1);
+         variable hasbus_p, hasbus_pp, reset_p : std_logic := '1';
+         variable map_p : std_logic_vector(1 downto 0) := "11";
+         variable mapchg : natural := 0;
+         variable drv : boolean;
+         variable f : nat_arr(1 to 6) := (others => 0);
+         variable n_ticks, n_quiet, n_stale, n_wrel0, n_mapfall, n_pulse, n_pulse_cpu, n_cont_cpu, n_cont_vic : natural := 0;
+         variable falls, rises : pin_tab_t := (others => (others => 0));
+         variable lens : pin_len_t := (others => (others => 0));
+         procedure fail(k : natural; msg : string; i : natural) is
+         begin
+            f(k) := f(k) + 1;
+            if f(k) <= 4 then
+               report "pin check failure: " & msg & " (select " & integer'image(i) & ", tick " & integer'image(cyc) &
+                      ", address $" & hex(a) & " R/W " & std_logic'image(rw) & ")" severity note;
+            end if;
+         end procedure;
+      begin
+         if falling_edge(clk) then
+            if sim_crt = '0' and cyc_synced then
+               n_ticks := n_ticks + 1;
+               s := cart_roml_o & cart_romh_o & cart_io1_o & cart_io2_o;
+               q := cart_out_roml_n_q & cart_out_romh_n_q & cart_out_io1_n_q & cart_out_io2_n_q;
+               a := cart_a_o; rw := cart_rw_o; doe := cart_data_oe; dd := cart_d_o;
+               if (core_game & core_exrom) /= map_p then mapchg := 64; elsif mapchg > 0 then mapchg := mapchg - 1; end if;
+               map_p := core_game & core_exrom;
+               -- quiet port
+               if reset_p = '1' then
+                  n_quiet := n_quiet + 1;
+                  if a /= x"0000" or s /= "1111" or rw /= '1' or doe /= '0' then
+                     fail(6, "port not quiet after a tick with the core in reset", 0);
+                  end if;
+               end if;
+               -- data bus: FPGA and cartridge model both driving
+               drv := rw = '1' and (s /= "1111" or (cart_ultimax and core_phi2 = '1' and
+                                    ((a >= x"1000" and a <= x"7FFF") or (a >= x"A000" and a <= x"CFFF"))));
+               if drv and doe = '1' then
+                  if hasbus_p = '1' then
+                     n_cont_cpu := n_cont_cpu + 1;
+                     if n_cont_cpu <= 4 then
+                        report "pin check: FPGA and cartridge drive the data bus, tick " & integer'image(cyc) &
+                               ", address $" & hex(a) severity note;
+                     end if;
+                  else
+                     n_cont_vic := n_cont_vic + 1;
+                  end if;
+               end if;
+               for i in 0 to 3 loop
+                  if q(i) = '1' and qp(i) = '0' and qpp(i) = '1' then
+                     n_pulse := n_pulse + 1;
+                     if hasbus_pp = '1' then n_pulse_cpu := n_pulse_cpu + 1; end if;
+                  end if;
+                  if q(i) = '0' and qp(i) = '1' then
+                     if a /= ap or rw /= rwp then qfa(i) := '1'; else qfa(i) := '0'; end if;
+                  end if;
+                  -- S2
+                  if s(i) /= (q(i) or qp(i)) then
+                     fail(2, "S2: pin is not the registered decode ORed with its value one tick older", i);
+                  end if;
+                  -- fall
+                  if s(i) = '0' and sp(i) = '1' then
+                     falls(i, cyc) := falls(i, cyc) + 1;
+                     if a /= ap or rw /= rwp then
+                        if i = 1 and cyc = 2 and qp(i) = '0' then
+                           n_stale := n_stale + 1;
+                        else
+                           fail(1, "S1: select falls at an edge at which the address or R/W changes", i);
+                        end if;
+                     end if;
+                     if mapchg > 0 then
+                        n_mapfall := n_mapfall + 1;
+                     elsif not (cyc = 18 or (i = 1 and (cyc = 2 or cyc = 3 or cyc = 19))) then
+                        fail(5, "select falls at an unexpected tick", i);
+                     end if;
+                     seen(i) := qfa(i);
+                     if qfa(i) = '1' then
+                        if rw = '1' and (doe /= '0' or doep /= '0') then
+                           fail(4, "S4: data bus not released from the tick before the fall of a read select", i);
+                        end if;
+                        if rw = '0' and (doe /= '1' or doep /= '1' or dd /= ddp) then
+                           fail(4, "S4: write byte not driven from the tick before the fall of a write select", i);
+                        end if;
+                     end if;
+                     wbyte(i) := dd;
+                     runlen(i) := 0;
+                     fallpos(i) := cyc;
+                  end if;
+                  -- S3
+                  if s(i) = '0' and sp(i) = '0' and (a /= ap or rw /= rwp) then
+                     if q(i) /= '0' or qp(i) /= '0' then
+                        fail(3, "S3: address or R/W changes under a low select that the registered decode does not show", i);
+                     end if;
+                     if rw = '0' and rwp = '1' then wbyte(i) := dd; end if;
+                  end if;
+                  -- S4 while low
+                  if s(i) = '0' and sp(i) = '0' and seen(i) = '1' then
+                     if rw = '1' and doe /= '0' then
+                        fail(4, "S4: data bus driven by the FPGA under a read select", i);
+                     end if;
+                     if rw = '0' and (doe /= '1' or dd /= wbyte(i)) then
+                        if cyc = 0 and exp_port_we = '0' and cart_out_sel = '1' then
+                           n_wrel0 := n_wrel0 + 1;
+                        else
+                           fail(4, "S4: write byte not held under the select", i);
+                        end if;
+                     end if;
+                  end if;
+                  -- rise
+                  if s(i) = '1' and sp(i) = '0' then
+                     rises(i, cyc) := rises(i, cyc) + 1;
+                     if fallpos(i) = 18 then
+                        lens(i, minimum(runlen(i), 40)) := lens(i, minimum(runlen(i), 40)) + 1;
+                     end if;
+                  end if;
+                  if s(i) = '0' then
+                     runlen(i) := runlen(i) + 1;
+                  else
+                     seen(i) := '0';
+                     fallpos(i) := -1;
+                  end if;
+               end loop;
+               pin_fail <= f;
+               pin_ticks <= n_ticks; pin_quiet_ticks <= n_quiet; pin_stale <= n_stale; pin_wrel0 <= n_wrel0;
+               pin_mapfall <= n_mapfall; pin_pulse <= n_pulse; pin_pulse_cpu <= n_pulse_cpu;
+               pin_cont_cpu <= n_cont_cpu; pin_cont_vic <= n_cont_vic;
+               pin_falls <= falls; pin_rises <= rises; pin_len <= lens;
+            end if;
+            sp := s; qpp := qp; qp := q; ap := a; rwp := rw; doep := doe; ddp := dd;
+            hasbus_pp := hasbus_p; hasbus_p := cpuHasBus; reset_p := core_reset;
+         end if;
       end process;
 
       -- phase marker: RAM write to $0FF0

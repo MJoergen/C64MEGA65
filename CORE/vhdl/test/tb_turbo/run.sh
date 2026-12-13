@@ -4,8 +4,9 @@
 #
 #   CORE/vhdl/test/tb_turbo/run.sh [baseline|d6048db|new|smart|static|all] [--keep]
 #
-#   baseline  core bench (tb_turbo_core) on the baseline sources (git show of 55918e6 and of the
-#             submodule at 650c6b5), plus the latency mutants: S1-S5, S7, I5, I6, data integrity of
+#   baseline  core bench (tb_turbo_core) on the baseline sources (git show of c1ddab15 = branch
+#             reu1764, the Expansion Port of WIP-V6-A24X4 without the turbo work, and of the submodule
+#             at 98492d1 with the VIC-II of 1d3585b), plus the latency mutants: S1-S5, S7, I5, I6, data integrity of
 #             every source at its real latency, and F2 must be REPRODUCED (real-cartridge accesses
 #             directly after turbo accesses, short pin time, wrong data with a 150 ns cartridge)
 #   d6048db   baseline versus baseline + upstream d6048db (S8): per-clock traces must be identical
@@ -20,18 +21,30 @@
 #
 # Environment: NVC (default /usr/local/bin/nvc, 1.21; the core bench uses VHDL-2008 external
 # names, which GHDL 5.1.1 cannot elaborate), GHDL (default /usr/local/bin/ghdl, static target),
-# JOBS (parallel simulations, default 2, max 2).
+# JOBS (parallel simulations, default 2, max 4); MAIN (the main.vhd under test, default the working
+# tree's) and CORE_VHD (the bench, default tb_turbo_core.vhd next to this script): for mutants, both
+# changed in the same way, so that the copied blocks still match.
 # Prints every bench result and a final "RESULT: PASS" or "RESULT: FAIL ..." line; exit status 0
 # only on PASS. Build products go to a temporary directory.
 set -u
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 REPO="$(cd "$HERE/../../../.." && pwd -P)"
 SUB="$REPO/CORE/C64_MiSTerMEGA65"
-MAIN_REV=55918e6
-SUB_REV=650c6b5
+# The baseline is the tree without the turbo work that has the Expansion Port of this tree: branch
+# reu1764 (WIP-V6-A24X4: selects one tick after the address, quiet port in reset, issue #259/#233),
+# submodule 98492d1 (dma_grace, unconnected here). Until the merge of reu1764 into develop it was the
+# merge base 55918e6 / 650c6b5, whose port had neither.
+# The VIC-II of the baseline is the one of the VIC-II fix of issue #260 (submodule 1d3585b, a commit that
+# changes only rtl/video_vicII_656x.vhd and is not turbo work): it changes the VIC-II's fetches in NTSC, so
+# that I1 in NTSC compares the turbo work alone. In PAL the trace is the same with either VIC-II file.
+MAIN_REV=c1ddab15
+SUB_REV=98492d1
+VIC_REV=1d3585b
 NVC="${NVC:-/usr/local/bin/nvc}"
 GHDL="${GHDL:-/usr/local/bin/ghdl}"
-JOBS="${JOBS:-2}"; [ "$JOBS" -gt 2 ] && JOBS=2
+JOBS="${JOBS:-2}"; [ "$JOBS" -gt 4 ] && JOBS=4
+MAIN="${MAIN:-$REPO/CORE/vhdl/main.vhd}"
+CORE_VHD="${CORE_VHD:-$HERE/tb_turbo_core.vhd}"
 WHAT=all
 KEEP=0
 for a in "$@"; do
@@ -60,7 +73,8 @@ export_sources() {
    local D="$1" SRC="$2" f r
    mkdir -p "$D/src/t65" "$D/src/roms"
    for f in $CORE_FILES; do
-      if [ "$SRC" = base ]; then git -C "$SUB" show "$SUB_REV:rtl/$f" > "$D/src/$f" || return 1
+      if [ "$SRC" = base ] && [ "$f" = video_vicII_656x.vhd ]; then git -C "$SUB" show "$VIC_REV:rtl/$f" > "$D/src/$f" || return 1
+      elif [ "$SRC" = base ]; then git -C "$SUB" show "$SUB_REV:rtl/$f" > "$D/src/$f" || return 1
       else cp "$SUB/rtl/$f" "$D/src/$f" || return 1; fi
    done
    for r in $ROMS; do
@@ -119,7 +133,7 @@ build_set() {
       esac
    done
    # the bench connects cpu_deferred (core) and busy_o (cartridge_heuristics) only where they exist
-   python3 - "$HERE/tb_turbo_core.vhd" "$D/src/tb_turbo_core.vhd" "$D/src/fpga64_sid_iec.vhd" \
+   python3 - "$CORE_VHD" "$D/src/tb_turbo_core.vhd" "$D/src/fpga64_sid_iec.vhd" \
              "$D/src/cartridge_heuristics.vhd" <<'PYEOF'
 import re, sys
 src, dst, core, heur = sys.argv[1:5]
@@ -173,7 +187,7 @@ want new && SETS="baseline new"
 if [ -n "$SETS" ]; then
    echo "=== core bench (tb_turbo_core)"
    # the main.vhd glue of the bench must be a copy of the current CORE/vhdl/main.vhd
-   python3 - "$REPO/CORE/vhdl/main.vhd" "$HERE/tb_turbo_core.vhd" <<'PYEOF' || note_fail main_vhd_glue_copy
+   python3 - "$MAIN" "$CORE_VHD" <<'PYEOF' || note_fail main_vhd_glue_copy
 import sys
 def norm(lines):
     out = []
@@ -202,6 +216,45 @@ for b in blocks:
 print(f"  main.vhd glue: {len(blocks)} copied blocks, {len(blocks) - bad} found verbatim in CORE/vhdl/main.vhd")
 sys.exit(1 if bad or not blocks else 0)
 PYEOF
+   # The baseline set runs the same glue with core_cpu_deferred = '0' and cart_heur_busy = '0'. Then
+   # exp_port_we equals c64_ram_we, core_turbo_mode equals c64_turbo_mode_i (turbo_disk_access is '0' in
+   # this bench) and turbo_ef3_pause is '0': the glue must then be the main.vhd of the baseline, block by
+   # block, with exp_port_we read as c64_ram_we. So the I1 comparison is against the real baseline port.
+   git -C "$REPO" show "$MAIN_REV:CORE/vhdl/main.vhd" > "$BUILD/main_baseline.vhd" || note_fail baseline_main_vhd
+   python3 - "$BUILD/main_baseline.vhd" "$CORE_VHD" <<'PYEOF' || note_fail baseline_glue_copy
+import re, sys
+def norm(lines):
+    out = []
+    for l in lines:
+        l = l.split("--", 1)[0]
+        l = " ".join(l.split())
+        if l:
+            out.append(l)
+    return out
+m = norm(open(sys.argv[1]).read().splitlines())
+t = open(sys.argv[2]).read().splitlines()
+blocks, cur = [], None
+for l in t:
+    if "-- [main.vhd copy begin]" in l:
+        cur = []
+    elif "-- [main.vhd copy end]" in l:
+        blocks.append(norm(cur)); cur = None
+    elif cur is not None:
+        cur.append(l)
+TURBO_ONLY = ("exp_port_we <=", "core_turbo_mode(0) <=", "turbo_ef3_pause <=")
+bad = skipped = 0
+for b in blocks:
+    if b[0].startswith(TURBO_ONLY):
+        skipped += 1
+        continue
+    b = [re.sub(r"\bexp_port_we\b", "c64_ram_we", l) for l in b]
+    if not any(m[i:i + len(b)] == b for i in range(len(m) - len(b) + 1)):
+        bad += 1
+        print(f"  baseline glue NOT FOUND in the baseline main.vhd: {b[0][:100]} ...")
+print(f"  baseline glue: {len(blocks) - skipped - bad} of {len(blocks) - skipped} blocks found verbatim in the "
+      f"baseline main.vhd (exp_port_we read as c64_ram_we; {skipped} turbo-only blocks are identities there)")
+sys.exit(1 if bad else 0)
+PYEOF
    python3 "$HERE/gen_cart.py" "$BUILD/cart.hex" "$BUILD/cart.lst" || note_fail gen_cart
    build_ok=1
    for s in $SETS; do
@@ -224,7 +277,7 @@ fi
 if want smart; then
    echo "=== Smart detector bench (tb_turbo_smart)"
    mkdir -p "$BUILD/smart"
-   python3 - "$REPO/CORE/vhdl/main.vhd" "$HERE/tb_turbo_smart.vhd" <<'EOF'
+   python3 - "$MAIN" "$HERE/tb_turbo_smart.vhd" <<'EOF'
 import sys
 m = open(sys.argv[1]).read().splitlines()
 t = open(sys.argv[2]).read().splitlines()

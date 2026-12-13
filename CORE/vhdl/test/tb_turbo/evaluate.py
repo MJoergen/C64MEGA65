@@ -18,27 +18,44 @@ BUILD = sys.argv[1]
 SETS = sys.argv[2:]
 JOBS_ONLY = BUILD == "--jobs"
 
-# name: mode speed simcrt tacc_ps trace maxcycles bios ram_lat crt_lat board
-# (board 3 = MEGA65_R3: EF3 detection and its turbo pause active in hardware-cartridge mode)
+# name: mode speed simcrt tacc_ps trace maxcycles bios ram_lat crt_lat board rst ntsc
+# (board 3 = MEGA65_R3: EF3 detection and its turbo pause active in hardware-cartridge mode; rst = resets
+# in the middle of phase 7, each beginning at another offset to an Ultimax unmapped CPU write that waits for
+# its clean cycle, the program then runs again from the boot; ntsc = 1: NTSC clock and VIC-II)
 SCEN = {
-    "off_hw":        "0 0 0 150000 1 15000 0 1 1 3",
-    "off_sim":       "0 0 1 0 1 15000 1 1 1 3",
-    "c128_2x_hw":    "1 0 0 150000 1 15000 0 1 1 3",
-    "c128_3x_hw":    "1 1 0 150000 1 15000 0 1 1 3",
-    "c128_4x_hw":    "1 2 0 150000 1 15000 0 1 1 3",
-    "c128_2x_hw250": "1 0 0 250000 0 15000 0 1 1 3",
-    "smart_2x_hw":   "2 0 0 150000 1 15000 0 1 1 3",
-    "smart_4x_hw":   "2 2 0 150000 1 15000 0 1 1 3",
-    "c128_4x_hw_r6": "1 2 0 150000 0 15000 0 1 1 6",
-    "c128_4x_sim":   "1 2 1 0 1 15000 1 1 1 3",
-    "smart_3x_sim":  "2 1 1 0 1 15000 1 1 1 3",
+    "off_hw":        "0 0 0 150000 1 15000 0 1 1 3 0 0",
+    "off_sim":       "0 0 1 0 1 15000 1 1 1 3 0 0",
+    "c128_2x_hw":    "1 0 0 150000 1 15000 0 1 1 3 0 0",
+    "c128_3x_hw":    "1 1 0 150000 1 15000 0 1 1 3 0 0",
+    "c128_4x_hw":    "1 2 0 150000 1 15000 0 1 1 3 0 0",
+    "c128_2x_hw250": "1 0 0 250000 0 15000 0 1 1 3 0 0",
+    "smart_2x_hw":   "2 0 0 150000 1 15000 0 1 1 3 0 0",
+    "smart_4x_hw":   "2 2 0 150000 1 15000 0 1 1 3 0 0",
+    "c128_4x_hw_r6": "1 2 0 150000 0 15000 0 1 1 6 0 0",
+    "c128_4x_sim":   "1 2 1 0 1 15000 1 1 1 3 0 0",
+    "smart_3x_sim":  "2 1 1 0 1 15000 1 1 1 3 0 0",
+    # the merged port (select one tick after the address, quiet port in reset) with the turbo on
+    "c128_4x_hw250":     "1 2 0 250000 0 15000 0 1 1 3 0 0",
+    "smart_3x_hw250_r6": "2 1 0 250000 0 15000 0 1 1 6 0 0",
+    "off_hw_ntsc":       "0 0 0 150000 1 15000 0 1 1 3 0 1",
+    "c128_4x_hw_ntsc":   "1 2 0 150000 0 15000 0 1 1 3 0 1",
+    "smart_2x_hw250_ntsc_r6": "2 0 0 250000 0 15000 0 1 1 6 0 1",
+    "off_hw_rst":        "0 0 0 150000 0 150000 0 1 1 3 8 0",
+    "smart_4x_hw_rst":   "2 2 0 150000 0 150000 0 1 1 3 8 0",
+    "c128_2x_hw_rst_r6": "1 0 0 150000 0 150000 0 1 1 6 8 0",
+    "smart_3x_hw_rst_ntsc_r6": "2 1 0 150000 0 150000 0 1 1 6 8 1",
 }
 MUTANTS = {
-    "mut_ram3": "1 2 0 0 0 15000 0 3 1 6",   # RAM data 3 clocks after the address: still in budget
-    "mut_ram4": "1 2 0 0 0 15000 0 4 1 6",   # 4 clocks: stale data in turbo, must be detected
-    "mut_crt4": "1 2 1 0 0 15000 1 1 4 6",   # SIMCRT cache 4 clocks: must be detected
+    "mut_ram3": "1 2 0 0 0 15000 0 3 1 6 0 0",   # RAM data 3 clocks after the address: still in budget
+    "mut_ram4": "1 2 0 0 0 15000 0 4 1 6 0 0",   # 4 clocks: stale data in turbo, must be detected
+    "mut_crt4": "1 2 1 0 0 15000 1 1 4 6 0 0",   # SIMCRT cache 4 clocks: must be detected
 }
 TURBO_SETS = ("baseline", "d6048db", "new")
+# Pin time of a hardware-cartridge access: from the last change of an address pin, R/W or a select to the
+# edge at which PHI2 falls and the data bus is sampled. The selects are asserted one tick after the address
+# and R/W (issue #259, doc/dev-idun/README.md "The price": every time that starts at a select is one tick
+# shorter): 13 ticks (412 ns PAL) on the port of reu1764 and of this tree; 14 on the port before it.
+PIN_CLK = 13
 
 
 def scenarios(s):
@@ -63,10 +80,18 @@ def num(d, k, default=-1):
         return default
 
 
+def runs_in(s, cfg):
+    """The runs with resets in the middle of phase 7 and the turbo on need the turbo work: on the baseline
+    sources F2 corrupts the program once it runs again from the boot with the turbo on (Smart)."""
+    f = cfg.split()
+    return not (s in ("baseline", "d6048db") and f[10] != "0" and f[0] != "0")
+
+
 if JOBS_ONLY:
     for s in SETS:
         for name, cfg in (MUTANTS if s == "mutants" else SCEN).items():
-            print(s, name, cfg)
+            if runs_in(s, cfg):
+                print(s, name, cfg)
     sys.exit(0)
 
 results = []
@@ -122,8 +147,15 @@ def eval_scenario(s, name, d):
     check(f"{tag}: S3 no CPU and no turbo access while DMA is requested, turbo resumes afterwards", ok,
           f"DMA cycles {d.get('dma_cyc')}, CPU accesses {d.get('dma_cpu')}, turbo {d.get('dma_turbo')}, "
           f"turbo cycles after DMA {d.get('dma_after_turbo')}")
+    rst = cfg[10]
+    if rst:
+        check(f"{tag}: {rst} resets in the middle of phase 7 done, the program completes after the last one",
+              num(d, "mid_resets") == rst and d.get("completed") == "yes",
+              f"{d.get('mid_resets')} resets, completed {d.get('completed')}")
     # S4
-    if mode == 1:
+    if rst:
+        print(f"  note  {tag}: S4 and S5/I6 not judged (the program ran {rst + 1} times)")
+    elif mode == 1:
         ok = (d.get("d030_reads") == "FF,FE,FF" and d.get("d030_on") == "2/2" and d.get("d030_off") == "1/1"
               and d.get("turbo_state_before_reset") == "1" and d.get("turbo_state_in_reset") == "0"
               and d.get("reboot_completed") == "yes" and num(d, "d030_after_reset") == 254)
@@ -135,7 +167,7 @@ def eval_scenario(s, name, d):
               d.get("d030_reads") == "FF,FF,FF" and (mode == 2 or d.get("d030_on") == "2/2"),
               f"reads {d.get('d030_reads')}, no turbo after writes of 1: {d.get('d030_on')}")
     # I6 / S5 at the core input
-    if mode == 2:
+    if mode == 2 and not rst:
         check(f"{tag}: S5/I6 turbo_mode(1) changes take effect within one 1 MHz cycle",
               num(d, "turbo_switch_n") == 5 and 0 <= num(d, "turbo_switch_max_latency") <= 1,
               f"{d.get('turbo_switch_n')} switches, max latency {d.get('turbo_switch_max_latency')} cycle(s)")
@@ -172,8 +204,8 @@ def eval_scenario(s, name, d):
         return
     # hardware cartridge: F2 / I2 / S6
     if not hw_turbo:
-        check(f"{tag}: hardware cartridge at 1 MHz: every access in a clean cycle, pins stable 14 clocks, data correct",
-              num(d, "cart_viol") == 0 and num(d, "cart_min0_clk") == 14 and num(d, "cart_rd_err") == 0
+        check(f"{tag}: hardware cartridge at 1 MHz: every access in a clean cycle, pins stable {PIN_CLK} clocks, data correct",
+              num(d, "cart_viol") == 0 and num(d, "cart_min0_clk") == PIN_CLK and num(d, "cart_rd_err") == 0
               and num(d, "cart_wr_setup_viol") == 0 and d.get("completed") == "yes"
               and d.get("cart_sums_ok") == "yes" and d.get("cartcode_ok") == "yes",
               f"min {d.get('cart_min0_ns')} ns")
@@ -189,10 +221,10 @@ def eval_scenario(s, name, d):
     else:
         ok = (num(d, "cart_viol") == 0 and num(d, "cart_addr_late") == 0
               and all(num(d, f"cart_acc{i}", 0) == 0 for i in (1, 2, 3))
-              and num(d, "cart_min0_clk") == 14 and num(d, "cart_rd_err") == 0 and num(d, "cart_wr_setup_viol") == 0
+              and num(d, "cart_min0_clk") == PIN_CLK and num(d, "cart_rd_err") == 0 and num(d, "cart_wr_setup_viol") == 0
               and d.get("completed") == "yes" and d.get("cart_sums_ok") == "yes" and d.get("cartcode_ok") == "yes")
         check(f"{tag}: S6/F2 fixed: every real-cartridge access at CPUC of a clean cycle, address from the "
-              f"previous cycle, pins stable 14 clocks as at 1 MHz, data correct", ok,
+              f"previous cycle, pins stable {PIN_CLK} clocks as at 1 MHz, data correct", ok,
               f"{d.get('cart_viol')} not clean, {d.get('cart_addr_late')} late addresses, min {d.get('cart_min0_ns')} ns, "
               f"{d.get('cart_rd_err')} wrong reads, {d.get('cart_wr_setup_viol')} short writes, "
               f"{d.get('strobe_unsampled')} /ROML,/ROMH pulses without a CPU sample (RESEARCH 5.3)")
@@ -204,6 +236,32 @@ def eval_scenario(s, name, d):
           and num(d, "cart_wr_window_viol") == 0,
           f"{d.get('cart_phantom_wr')} phantom, {d.get('cart_missing_wr')} missing, {d.get('cart_wr_data_err')} wrong data, "
           f"{d.get('cart_wr_window_viol')} drive-window violations")
+    # the pins (pin monitor pinchk of tb_turbo_core.vhd): the select rule of issue #259 and the quiet port
+    # of issue #233 hold with the turbo on as with the turbo off
+    pf = [int(x) for x in d.get("pin_fail", "-1,-1,-1,-1,-1,-1").split(",")]
+    pc = [int(x) for x in d.get("pin_contention", "-1,-1").split(",")]
+    pp = [int(x) for x in d.get("pin_pulse", "-1,-1").split(",")]
+    check(f"{tag}: pins: every select falls one tick after its address and R/W and never with them, is the registered "
+          f"decode ORed with its value one tick older, keeps address and R/W under it, data bus direction covers it "
+          f"(S1-S4 of tb_cartsel)", pf[0:4] == [0, 0, 0, 0] and num(d, "pin_ticks") > 100000,
+          f"failures S1/S2/S3/S4 {pf[0:4]} in {d.get('pin_ticks')} ticks, stale VIC /ROMH falls {d.get('pin_stale_romh')}, "
+          f"write released at tick 0 {d.get('pin_wrel0')}")
+    check(f"{tag}: pins: quiet port in every tick after a tick with the core in reset",
+          pf[5] == 0 and num(d, "pin_quiet_ticks") > 0, f"{pf[5]} failures in {d.get('pin_quiet_ticks')} ticks")
+    if f2_expected:
+        check(f"{tag}: pins: F2 reproduced: selects of accesses in turbo slots fall at other ticks than 18",
+              pf[4] > 0, f"{pf[4]} falls; falls by tick /ROML{d.get('pin_falls0')} /ROMH{d.get('pin_falls1')}")
+    else:
+        check(f"{tag}: pins: a select of a CPU access falls only at tick 18, /ROMH of a VIC-II fetch at 2, 3 or 19",
+              pf[4] == 0, f"{pf[4]} other falls ({d.get('pin_mapfall')} within 64 ticks of a memory map switch not judged); "
+                          f"falls by tick /ROML{d.get('pin_falls0')} /ROMH{d.get('pin_falls1')} /IO1{d.get('pin_falls2')} /IO2{d.get('pin_falls3')}")
+        check(f"{tag}: pins: no one-tick decode pulse of a CPU access (the pin filter would swallow it)",
+              pp[1] == 0, f"{pp[0]} one-tick pulses of the registered decode, {pp[1]} of them CPU accesses")
+    check(f"{tag}: pins: FPGA and cartridge never drive the data bus in the same tick while the pins show a CPU access",
+          pc[0] == 0, f"{pc[0]} ticks (CPU), {pc[1]} ticks while the VIC-II has the bus (informational)")
+    print(f"  info  {tag}: select lengths (ticks x count) after a fall at tick 18: /ROML{d.get('pin_len0')} "
+          f"/ROMH{d.get('pin_len1')} /IO1{d.get('pin_len2')} /IO2{d.get('pin_len3')}; rises by tick /ROML{d.get('pin_rises0')} "
+          f"/ROMH{d.get('pin_rises1')} /IO1{d.get('pin_rises2')} /IO2{d.get('pin_rises3')}")
     check(f"{tag}: no /ROML or /ROMH pulse at the pins without a CPU read",
           num(d, "strobe_unsampled") == 0,
           f"{d.get('strobe_unsampled')} pulses; Ultimax unmapped addresses without a CPU access (no strobe, "
@@ -249,10 +307,14 @@ def same_trace(a, b):
 for s in SETS:
     print(f"=== evaluation: {s}")
     for name in scenarios(s):
+        if not runs_in(s, scenarios(s)[name]):
+            continue
         d = load(s, name)
         if s != "mutants":
             summary(s, name, d)
     for name in scenarios(s):
+        if not runs_in(s, scenarios(s)[name]):
+            continue
         d = load(s, name)
         if s == "mutants":
             summary(s, name, d)
@@ -272,7 +334,7 @@ for s in SETS:
 # I1: new versus baseline with turbo Off
 if "new" in SETS and "baseline" in SETS:
     print("=== I1: cycle trace with turbo Off, baseline versus new")
-    for name in ("off_hw", "off_sim"):
+    for name in ("off_hw", "off_sim", "off_hw_ntsc"):
         ok, why = same_trace(f"baseline/{name}", f"new/{name}")
         check(f"I1 {name}: per-clock trace identical (state, CPU address/WE/enable, RAM port, core cartridge outputs, "
               f"main.vhd port address/strobes/R-W/data direction/data, exp_port_we versus c64_ram_we, PHI2, BA, EF3 flag)",
