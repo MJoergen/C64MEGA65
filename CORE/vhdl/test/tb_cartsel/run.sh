@@ -98,7 +98,9 @@ run() { # tag
     q2|q3|q4|q5|q6|q7|q8) g=("-gSCEN=$tag") ;;
     q5r3) g=("-gSCEN=q5" "-gG_BOARD=MEGA65_R3") ;;
     q5r4) g=("-gSCEN=q5" "-gG_BOARD=MEGA65_R4") ;;
-    q[2-8]r[3-6]) g=("-gSCEN=${tag%r?}" "-gG_BOARD=MEGA65_R${tag##*r}") ;;   # any scenario on another board, e.g. q3r3
+    # any scenario on another board, e.g. q3r3; q2 and q6 need a cartridge on /RESET, which R3/R4 do not sense
+    # (on R3/R4 they fail their coverage by construction)
+    q[2-8]r[3-6]) g=("-gSCEN=${tag%r?}" "-gG_BOARD=MEGA65_R${tag##*r}") ;;
     *) echo "unknown run $tag"; return ;;
   esac
   local t0; t0=$(date +%s)
