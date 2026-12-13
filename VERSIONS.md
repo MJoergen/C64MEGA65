@@ -141,6 +141,17 @@ Version 6 - MONTH DAY, 2026
   core saw floating data in some memory ranges instead of cartridge-provided
   RAM/ROM).
 
+* The hardware cartridge port now provides a 50 % dot clock like a real C64,
+  and during VIC-II bus pauses the core handles the BA line and the REU's
+  accesses in the first cycles of a pause (its final write, and the reads it
+  keeps making while a real C64 still answers the bus) the way a real C64
+  does. Before, REU transfers could lose bytes, REU swaps could store a wrong
+  byte and REU verify commands reported errors whenever the VIC-II
+  interrupted them. This improvement
+  should improve the compatibility beyond REUs to active and DMA-heavy
+  hardware cartridges.
+  (GitHub issue https://github.com/MJoergen/C64MEGA65/issues/259)
+
 * Increased simulated REU accuracy and therefore compatibility: fREUd demo by
   Hoaxers and TreuLove by Booze Design both now work flawlessly.
   (GitHub issues https://github.com/MJoergen/C64MEGA65/issues/150 and
@@ -187,22 +198,22 @@ Version 6 - MONTH DAY, 2026
   - Chat64 Cartridge
     (GitHub issue https://github.com/MJoergen/C64MEGA65/issues/177)
 
+  - FM-YAM
+
   - IDE64
     (GitHub issue https://github.com/MJoergen/C64MEGA65/issues/176)
 
   - Idun
     (GitHub issue https://github.com/MJoergen/C64MEGA65/issues/204)
 
+  - Kung Fu Flash 2 (KFF2)
+    (GitHub issue https://github.com/MJoergen/C64MEGA65/issues/233) 
+
   - Magic Formel
     (GitHub issue https://github.com/MJoergen/C64MEGA65/issues/211)
 
-  - FM-YAM
-
   - Meatloaf
     (GitHub issue https://github.com/MJoergen/C64MEGA65/issues/219)
-
-  - TeensyROM and TeensyROM+
-    (GitHub issue https://github.com/MJoergen/C64MEGA65/issues/143)
 
   - RR-Net MK3
     (GitHub issue https://github.com/MJoergen/C64MEGA65/issues/115)
@@ -213,8 +224,12 @@ Version 6 - MONTH DAY, 2026
   - Super Smash
     (GitHub issue https://github.com/MJoergen/C64MEGA65/issues/131)
 
-  - Various REUs such as: REU 1750, REU Grande, RAD Expansion Unit
-    (GitHub issue https://github.com/MJoergen/C64MEGA65/issues/205)
+  - TeensyROM and TeensyROM+
+    (GitHub issue https://github.com/MJoergen/C64MEGA65/issues/143)    
+
+  - Various REUs such as: REU 1750, REU 1764, REU Grande, RAD Expansion Unit
+    (GitHub issues https://github.com/MJoergen/C64MEGA65/issues/205 and
+     https://github.com/MJoergen/C64MEGA65/issues/259)
 
 * Simulated cartridges (`*.crt`) are now supporting:
 
@@ -253,6 +268,11 @@ Version 6 - MONTH DAY, 2026
   the newer machines benefit from slightly improved compatibility and an even
   lower amount of glitches.
   (GitHub issue https://github.com/MJoergen/C64MEGA65/issues/206)
+
+* The Kung Fu Flash 2 (KFF2) works seamlessly on these machines, just as you
+  would expect it: No workarounds are needed. Learn more about the KFF2 and
+  about what applies to older machines at https://c64.mega65.org
+  (GitHub issue https://github.com/MJoergen/C64MEGA65/issues/233)
 
 * Bi-directional joystick ports: The C64 can now pull the lines of both
   joystick ports low, as a real C64 does. That is what devices need that are

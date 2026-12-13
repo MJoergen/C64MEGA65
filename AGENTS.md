@@ -732,9 +732,14 @@ Routing for hardware mode (`c64_exp_port_mode_i(C_SIM_CRT) = '0'`) lives in
   → `fpga64_buslogic`) and are **registered** through `cart_*_q` (see the
   `cart_output_pipeline_proc` block) before being driven onto the slot —
   this is critical because real cartridges sample these on PHI2 edges and
-  glitches break them.
-- `cart_phi2_o`, `cart_dotclock_o`, `cart_ba_o` go out **combinationally**
-  (must be in lockstep with the C64's clock).
+  glitches break them. The four selects pass a second register
+  (`cart_pin_*_n_q`) and are asserted one tick after the address, see
+  "Address before select" below.
+- `cart_phi2_o` and `cart_ba_o` go out **combinationally** (must be in
+  lockstep with the C64's clock); in hardware-DMA mode `cart_ba_o` is
+  additionally driven by the registered BA recharge logic. `cart_dotclock_o`
+  is the registered 50 % square wave from `cart_dotclk_shape_proc` (issue
+  #259), not the core's one-tick pixel enable.
 - `cart_a_o` carries the registered address. In Ultimax + VIC fetch the
   upper bits are forced via `cart_out_a` so the cart sees `$3xxx` mapped to
   the ROMH window.
@@ -751,6 +756,63 @@ Routing for hardware mode (`c64_exp_port_mode_i(C_SIM_CRT) = '0'`) lives in
   remaining limit for *fully* busmastering modules that need to drive those
   control lines.
 
+**Address before select (issue #259).** One C64 cycle is 32 `clk_main_i` ticks
+(31.7 ns each in PAL, 30.6 ns in NTSC); PHI2 rises at the clock edge into tick
+17 and falls at the edge into tick 31. The address and R/W of a CPU cycle reach
+the pins at the edge at which PHI2 rises and stay until the edge into tick 1 of
+the next cycle. /ROML, /ROMH, /IO1 and /IO2 of a CPU access are asserted one
+tick later, at the edge into tick 18, and released together with the address.
+Each select has a second register in `cart_output_pipeline_proc`
+(`cart_pin_roml_n_q`, `cart_pin_romh_n_q`, `cart_pin_io1_n_q`,
+`cart_pin_io2_n_q`) that samples the decode ORed with its registered copy, so
+that it falls one tick after the registered copy and rises with it; a decode
+that is low for a single tick does not reach the pin. On a real C64 the PLA and
+the I/O decoder derive the selects from the address, which is therefore valid
+25 to 40 ns before /ROML and /ROMH and longer before /IO1 and /IO2. From
+WIP-V6-A12 (and its test builds A9X2 and A9X3) to WIP-V6-A24X3 address and
+selects left the FPGA at the same clock edge, so a few nanoseconds of routing
+and driver delay, different for every line and every build, decided which of
+them a cartridge saw first: the Idun cartridge, which looks at its pins every
+10 ns and answers ROM reads with one handler per level of A8, then answered
+with both handlers at once and the C64 read two bytes ORed together
+(WIP-V6-A24X2 and A24X3 on an R6). Never move a select back onto the edge of
+its address. PHI2, the address, R/W, the write data, the data bus direction,
+the sample points and the release of the selects are not affected. Two things
+to know: (1) the rule costs one tick of every time that starts at a select;
+cartridges that time their bus access from the falling PHI2 edge (Kung Fu
+Flash 1 and 2) find the select 19 instead of 18 ticks after that edge, still
+earlier than on the real C64s that were measured, but with less margin than
+before, so do not delay the selects any further; (2) /ROMH of an Ultimax VIC
+fetch is delayed in the same way, but the address of a VIC fetch reaches the
+pins one tick after the bus switched to the VIC-II (before that the pins show
+the VIC-II's address of the cycle before), so /ROMH usually falls at the edge
+at which the fetch address appears (before the rule: one tick ahead of it).
+Record: `doc/dev-idun/README.md`; benches: `CORE/vhdl/test/tb_idun/run.sh` (a
+model of the Idun cartridge on the real RTL) and
+`CORE/vhdl/test/tb_cartsel/run.sh` (the rule itself); mutants:
+`doc/dev-idun/tools/mutants_cartsel.py`.
+
+**Quiet port in reset (issue #233).** In hardware-slot mode the port is quiet
+in every C64 cycle in which the core's sampled reset is active: the address
+lines show `$0000` (what the CPU half of a reset cycle shows anyway), /ROML,
+/ROMH, /IO1, /IO2 and R/W are high and the data bus is released; PHI2, the dot
+clock, BA, /RESET, the sensing of the cartridge's lines and the /DMA handling
+are unchanged (during a DMA in reset only /ROML and /ROMH stay high).
+`cart_quiet_proc` samples `reset_core_n` in the tick in which PHI2 falls, the
+tick in which `fpga64_sid_iec` samples it, in every Expansion Port mode;
+`cart_quiet` gates the inputs of the pin-facing registers in
+`cart_output_pipeline_proc`, so the pins switch at the edge into tick 1, where
+they change from one cycle to the next anyway, and `cart_quiet_q` releases the
+data bus in `handle_hardware_expansion_proc`. Without the rule the VIC-II's
+fetches switch the port twice per cycle in reset, and on an R5/R6 the Kung Fu
+Flash 2, which holds the C64 in reset until it has measured 100 clean PHI2
+periods, does not finish that check (likely cause, not proven; with the rule
+the KFF2 starts on an R6, confirmed on hardware with WIP-V6-A24X3). The address
+is not held at its last value: a 1541 Ultimate with Kernal replacement probes,
+outside Ultimax mode, every PHI2-high read of `$E000`-`$FFFF` with BA high.
+Record: `doc/dev-kff2/STATUS.md`; bench: `CORE/vhdl/test/tb_cartquiet/run.sh`;
+mutants: `doc/dev-kff2/tools/mutants_cartquiet.py`.
+
 **DMA bus-mastering (V6 — "Full DMA support for hardware cartridges").** Despite
 the read-only control lines above, the core **does** support cartridges that
 take over the bus via the `/DMA` line (REU Grande, 1541 Ultimate II+, IDE64,
@@ -761,13 +823,56 @@ boards including R3 — it is not an R5/R6-only feature. When a cartridge pulls
    `core_dma_v := not cart_in_dma_n` in
    `handle_cores_expansion_port_signals_proc`;
 2. tri-states the FPGA's own `cart_ctrl_oe_o` / `cart_addr_oe_o` /
-   `cart_data_oe_o` so the cartridge can drive address/data/RW;
+   `cart_data_oe_o` so the cartridge can drive address/data/RW (the
+   BA/R/W//IO1//IO2 transceiver a few ticks later than the other two, see 4);
 3. samples the cart-driven bus into the core's DMA interface
    (`core_dma_addr <= cart_in_a_q`, `core_dma_dout <= cart_in_d_q`,
    `core_dma_we <= not cart_in_rw_q`) and returns read data via
    `cart_d_o <= core_dma_din`; and
 4. yields to the VIC when `core_ba = '0'` (drives safe values, lets the VIC
-   take its cycle).
+   take its cycle), with four refinements from issue #259 (see the comment
+   block at `cart_dma_ba_proc` in `main.vhd`): after a served cartridge access
+   the core keeps serving the cartridge in the BA-low cycles in which a real
+   C64 still answers the bus, i.e. before the VIC takes it in the fourth
+   (`core_dma_grace`, a `dma_grace` input of `fpga64_sid_iec`), because a MOS
+   8726 REC still accesses it: after a fetch's write, the next write in the
+   first BA-low cycle (gated on the cartridge addressing the byte after the
+   previous write); after a read, the held read of a stash or a verify in all
+   three cycles, and after a swap's write the swap's next read, which the REC
+   performs in the first cycle and holds through the other two (read data
+   driven, no address gate; the REC latches that data in every cycle, so a
+   floating bus makes a verify report a FAULT and a swap store `$FF` in the
+   REU), unless it is the last read of the transfer: then the REC writes that
+   byte in the second cycle and is done, so in the second cycle after a swap's
+   write the core keeps off the data bus, releases the BA/R/W transceiver for
+   two ticks in the middle of PHI2 high to see R/W (the two lines share one
+   direction pin) and serves the write or the held read
+   (`core_dma_sense_cyc`); nothing after a swap's read, which follows a write
+   and is followed by one; after each
+   stall BA is driven actively high for a few ticks (`cart_ba_recharge`,
+   `cart_ba_drive_high`) instead of being released from a driven low (the VIC
+   model releases BA at the start of the VIC half for badlines and sprites
+   alike); a DMA begins in the same way, with the transceiver kept for those
+   few ticks and R/W, /IO1 and /IO2 driven high, because a REC takes the bus
+   right after the CPU's write to its command register, while the FPGA may
+   still drive /IO2 and R/W low, and lines released while low only crawl up
+   through the 4.7 kOhm pull-ups against the transceiver's bus hold (a real
+   C64 drives /IO1 and /IO2 at all times); and the cartridge-port dot
+   clock is a 50 % square wave with its edges one tick away from the PHI2
+   edges (`cart_dotclk_shape_proc`), while the core's internal pixel enable
+   stays a one-tick pulse. `CORE/vhdl/test/tb_cartport/run.sh` simulates both
+   mechanisms with the real process text spliced out of `main.vhd` and
+   `fpga64_sid_iec.vhd`; `CORE/vhdl/test/tb_vicdma/run.sh` puts the real VIC-II,
+   bus logic and C64 RAM around the same spliced processes with a behavioral 8726
+   under badline and sprite stalls (about four minutes, GHDL);
+   `CORE/vhdl/test/tb_recirq/run.sh` runs the interrupt step of the CMD REU
+   test on the real CPU in front of the same port logic;
+   `CORE/vhdl/test/tb_cartquiet/run.sh` checks the quiet port in reset (see
+   above) against the port of the base commit, tick by tick, and
+   `CORE/vhdl/test/tb_ef3reset/run.sh` the EasyFlash 3's start after its own
+   reset (needs `EF3_SRC`); `CORE/vhdl/test/tb_cartsel/run.sh` and
+   `CORE/vhdl/test/tb_idun/run.sh` check the select rule (see "Address before
+   select" above). Run them after touching either file.
 
 The same `core_dma` interface is shared with SIMREU and the `.crt` cacher (see
 `handle_cores_expansion_port_signals_proc`). So the older statement "MEGA65
@@ -1420,6 +1525,7 @@ Notes:
 | `.crt` exec stalls / glitch| `crt_cacher.vhd` (bank_wait_o), `main.vhd:957` (DMA pause), HyperRAM contention |
 | `.crt` game flickers at its raster splits | more banks in use than the bank cache holds: `C_CACHE_SIZE` in `sw_cartridge_wrapper.vhd`, bench `CORE/vhdl/test/tb_crt_cacher/` (issue #255) |
 | Hardware cart port        | `main.vhd` `handle_hardware_expansion_proc` (lines 884–940), `cart_output_pipeline_proc` |
+| A hardware cartridge reads or answers wrongly at the start of an access, or works with one build and fails with the next (Idun: BASIC starts with 30719 bytes free instead of the cartridge) | the order of address and selects at the pins: `cart_output_pipeline_proc` in `main.vhd` (`cart_pin_*_n_q`, a select is asserted one tick after its address), section 4.2 "Address before select", `doc/dev-idun/README.md`; benches `CORE/vhdl/test/tb_idun/` and `CORE/vhdl/test/tb_cartsel/`. The port outputs are fabric flip-flops without output constraints, so lines that switch at the same clock edge arrive in an order that differs from build to build |
 | EF3 / KFF doesn't reset C64 (R3/R3A/R4) | `cartridge_heuristics.vhd`, `main.vhd:1004-1054`         |
 | Cart won't autostart / can't be exited  | `main.vhd` `cpu_data_in_proc` (\$8xxx mask), `cold_start_done` flag |
 | `.crt` unload (Space on `CRT:`) misbehaves | `UNLOAD_CRTROM` + `OSM_SEL_PRE` (`m2m-rom.asm`), `CRTROM_M_UNLD` (`crts-and-roms.asm`), `HANDLE_MOUNTING` (`shell.asm`), `req_eject` in `sw_cartridge_csr.vhd` / `crt_parser.vhd`; benches `CORE/vhdl/test/tb_crt_eject/run.sh` and `M2M/rom/tests/crt_unload_test.py` (issue #153) |

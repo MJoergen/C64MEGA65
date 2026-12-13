@@ -1,0 +1,1410 @@
+[
+{
+"knob": "VICSTART",
+"test": 2,
+"std": "PAL",
+"crit": "vic",
+"extra": {
+"MEM": 0
+},
+"rel": 220,
+"lo": 86,
+"lo_open": false,
+"hi": 328,
+"hi_open": false,
+"rel_pass": true,
+"start": 220,
+"runs": 24,
+"seen": [
+[
+65,
+false
+],
+[
+85,
+false
+],
+[
+86,
+true
+],
+[
+87,
+true
+],
+[
+90,
+true
+],
+[
+95,
+true
+],
+[
+105,
+true
+],
+[
+145,
+true
+],
+[
+185,
+true
+],
+[
+205,
+true
+],
+[
+215,
+true
+],
+[
+220,
+true
+],
+[
+225,
+true
+],
+[
+235,
+true
+],
+[
+255,
+true
+],
+[
+295,
+true
+],
+[
+315,
+true
+],
+[
+325,
+true
+],
+[
+327,
+true
+],
+[
+328,
+true
+],
+[
+329,
+false
+],
+[
+330,
+false
+],
+[
+335,
+false
+],
+[
+375,
+false
+]
+],
+"variant": "B2"
+},
+{
+"knob": "VICDHOLD",
+"test": 2,
+"std": "PAL",
+"crit": "vic",
+"extra": {
+"MEM": 0
+},
+"rel": 370,
+"lo": 345,
+"lo_open": false,
+"hi": 736,
+"hi_open": false,
+"rel_pass": true,
+"start": 370,
+"runs": 24,
+"seen": [
+[
+335,
+false
+],
+[
+340,
+false
+],
+[
+342,
+false
+],
+[
+343,
+false
+],
+[
+344,
+false
+],
+[
+345,
+true
+],
+[
+355,
+true
+],
+[
+365,
+true
+],
+[
+370,
+true
+],
+[
+375,
+true
+],
+[
+385,
+true
+],
+[
+405,
+true
+],
+[
+445,
+true
+],
+[
+525,
+true
+],
+[
+685,
+true
+],
+[
+718,
+true
+],
+[
+734,
+true
+],
+[
+736,
+true
+],
+[
+737,
+false
+],
+[
+738,
+false
+],
+[
+742,
+false
+],
+[
+751,
+false
+],
+[
+817,
+false
+],
+[
+950,
+false
+]
+],
+"variant": "B2"
+},
+{
+"knob": "VICDHOLD",
+"test": 3,
+"std": "PAL",
+"crit": "vic",
+"extra": {
+"MEM": 0
+},
+"rel": 370,
+"lo": 345,
+"lo_open": false,
+"hi": 736,
+"hi_open": false,
+"rel_pass": true,
+"start": 370,
+"runs": 24,
+"seen": [
+[
+335,
+false
+],
+[
+340,
+false
+],
+[
+342,
+false
+],
+[
+343,
+false
+],
+[
+344,
+false
+],
+[
+345,
+true
+],
+[
+355,
+true
+],
+[
+365,
+true
+],
+[
+370,
+true
+],
+[
+375,
+true
+],
+[
+385,
+true
+],
+[
+405,
+true
+],
+[
+445,
+true
+],
+[
+525,
+true
+],
+[
+685,
+true
+],
+[
+718,
+true
+],
+[
+734,
+true
+],
+[
+736,
+true
+],
+[
+737,
+false
+],
+[
+738,
+false
+],
+[
+742,
+false
+],
+[
+751,
+false
+],
+[
+817,
+false
+],
+[
+950,
+false
+]
+],
+"variant": "B2"
+},
+{
+"knob": "VICSTART",
+"test": 3,
+"std": "PAL",
+"crit": "vic",
+"extra": {
+"MEM": 0
+},
+"rel": 220,
+"lo": 86,
+"lo_open": false,
+"hi": 328,
+"hi_open": false,
+"rel_pass": true,
+"start": 220,
+"runs": 24,
+"seen": [
+[
+65,
+false
+],
+[
+85,
+false
+],
+[
+86,
+true
+],
+[
+87,
+true
+],
+[
+90,
+true
+],
+[
+95,
+true
+],
+[
+105,
+true
+],
+[
+145,
+true
+],
+[
+185,
+true
+],
+[
+205,
+true
+],
+[
+215,
+true
+],
+[
+220,
+true
+],
+[
+225,
+true
+],
+[
+235,
+true
+],
+[
+255,
+true
+],
+[
+295,
+true
+],
+[
+315,
+true
+],
+[
+325,
+true
+],
+[
+327,
+true
+],
+[
+328,
+true
+],
+[
+329,
+false
+],
+[
+330,
+false
+],
+[
+335,
+false
+],
+[
+375,
+false
+]
+],
+"variant": "B2"
+},
+{
+"knob": "VICSTART",
+"test": 3,
+"std": "PAL",
+"crit": "vic",
+"extra": {},
+"rel": 220,
+"lo": 86,
+"lo_open": false,
+"hi": 328,
+"hi_open": false,
+"rel_pass": true,
+"start": 220,
+"runs": 24,
+"seen": [
+[
+65,
+false
+],
+[
+85,
+false
+],
+[
+86,
+true
+],
+[
+87,
+true
+],
+[
+90,
+true
+],
+[
+95,
+true
+],
+[
+105,
+true
+],
+[
+145,
+true
+],
+[
+185,
+true
+],
+[
+205,
+true
+],
+[
+215,
+true
+],
+[
+220,
+true
+],
+[
+225,
+true
+],
+[
+235,
+true
+],
+[
+255,
+true
+],
+[
+295,
+true
+],
+[
+315,
+true
+],
+[
+325,
+true
+],
+[
+327,
+true
+],
+[
+328,
+true
+],
+[
+329,
+false
+],
+[
+330,
+false
+],
+[
+335,
+false
+],
+[
+375,
+false
+]
+],
+"variant": "B2"
+},
+{
+"knob": "VICSTART",
+"test": 2,
+"std": "PAL",
+"crit": "vic",
+"extra": {},
+"rel": 220,
+"lo": 86,
+"lo_open": false,
+"hi": 328,
+"hi_open": false,
+"rel_pass": true,
+"start": 220,
+"runs": 24,
+"seen": [
+[
+65,
+false
+],
+[
+85,
+false
+],
+[
+86,
+true
+],
+[
+87,
+true
+],
+[
+90,
+true
+],
+[
+95,
+true
+],
+[
+105,
+true
+],
+[
+145,
+true
+],
+[
+185,
+true
+],
+[
+205,
+true
+],
+[
+215,
+true
+],
+[
+220,
+true
+],
+[
+225,
+true
+],
+[
+235,
+true
+],
+[
+255,
+true
+],
+[
+295,
+true
+],
+[
+315,
+true
+],
+[
+325,
+true
+],
+[
+327,
+true
+],
+[
+328,
+true
+],
+[
+329,
+false
+],
+[
+330,
+false
+],
+[
+335,
+false
+],
+[
+375,
+false
+]
+],
+"variant": "B2"
+},
+{
+"knob": "VICDHOLD",
+"test": 2,
+"std": "PAL",
+"crit": "vic",
+"extra": {},
+"rel": 370,
+"lo": 255,
+"lo_open": false,
+"hi": 736,
+"hi_open": false,
+"rel_pass": true,
+"start": 370,
+"runs": 28,
+"seen": [
+[
+215,
+false
+],
+[
+235,
+false
+],
+[
+245,
+false
+],
+[
+250,
+false
+],
+[
+252,
+false
+],
+[
+253,
+false
+],
+[
+254,
+false
+],
+[
+255,
+true
+],
+[
+295,
+true
+],
+[
+335,
+true
+],
+[
+355,
+true
+],
+[
+365,
+true
+],
+[
+370,
+true
+],
+[
+375,
+true
+],
+[
+385,
+true
+],
+[
+405,
+true
+],
+[
+445,
+true
+],
+[
+525,
+true
+],
+[
+685,
+true
+],
+[
+718,
+true
+],
+[
+734,
+true
+],
+[
+736,
+true
+],
+[
+737,
+false
+],
+[
+738,
+false
+],
+[
+742,
+false
+],
+[
+751,
+false
+],
+[
+817,
+false
+],
+[
+950,
+false
+]
+],
+"variant": "B2"
+},
+{
+"knob": "VICDHOLD",
+"test": 3,
+"std": "PAL",
+"crit": "vic",
+"extra": {},
+"rel": 370,
+"lo": 255,
+"lo_open": false,
+"hi": 736,
+"hi_open": false,
+"rel_pass": true,
+"start": 370,
+"runs": 28,
+"seen": [
+[
+215,
+false
+],
+[
+235,
+false
+],
+[
+245,
+false
+],
+[
+250,
+false
+],
+[
+252,
+false
+],
+[
+253,
+false
+],
+[
+254,
+false
+],
+[
+255,
+true
+],
+[
+295,
+true
+],
+[
+335,
+true
+],
+[
+355,
+true
+],
+[
+365,
+true
+],
+[
+370,
+true
+],
+[
+375,
+true
+],
+[
+385,
+true
+],
+[
+405,
+true
+],
+[
+445,
+true
+],
+[
+525,
+true
+],
+[
+685,
+true
+],
+[
+718,
+true
+],
+[
+734,
+true
+],
+[
+736,
+true
+],
+[
+737,
+false
+],
+[
+738,
+false
+],
+[
+742,
+false
+],
+[
+751,
+false
+],
+[
+817,
+false
+],
+[
+950,
+false
+]
+],
+"variant": "B2"
+},
+{
+"knob": "VICDHOLD",
+"test": 2,
+"std": "PAL",
+"crit": "vic",
+"extra": {
+"MEM": -1
+},
+"rel": 370,
+"lo": 0,
+"lo_open": true,
+"hi": 736,
+"hi_open": false,
+"rel_pass": true,
+"start": 370,
+"runs": 23,
+"seen": [
+[
+0,
+true
+],
+[
+55,
+true
+],
+[
+215,
+true
+],
+[
+295,
+true
+],
+[
+335,
+true
+],
+[
+355,
+true
+],
+[
+365,
+true
+],
+[
+370,
+true
+],
+[
+375,
+true
+],
+[
+385,
+true
+],
+[
+405,
+true
+],
+[
+445,
+true
+],
+[
+525,
+true
+],
+[
+685,
+true
+],
+[
+718,
+true
+],
+[
+734,
+true
+],
+[
+736,
+true
+],
+[
+737,
+false
+],
+[
+738,
+false
+],
+[
+742,
+false
+],
+[
+751,
+false
+],
+[
+817,
+false
+],
+[
+950,
+false
+]
+],
+"variant": "B2"
+},
+{
+"knob": "VICDHOLD",
+"test": 3,
+"std": "PAL",
+"crit": "vic",
+"extra": {
+"MEM": -1
+},
+"rel": 370,
+"lo": 0,
+"lo_open": true,
+"hi": 736,
+"hi_open": false,
+"rel_pass": true,
+"start": 370,
+"runs": 23,
+"seen": [
+[
+0,
+true
+],
+[
+55,
+true
+],
+[
+215,
+true
+],
+[
+295,
+true
+],
+[
+335,
+true
+],
+[
+355,
+true
+],
+[
+365,
+true
+],
+[
+370,
+true
+],
+[
+375,
+true
+],
+[
+385,
+true
+],
+[
+405,
+true
+],
+[
+445,
+true
+],
+[
+525,
+true
+],
+[
+685,
+true
+],
+[
+718,
+true
+],
+[
+734,
+true
+],
+[
+736,
+true
+],
+[
+737,
+false
+],
+[
+738,
+false
+],
+[
+742,
+false
+],
+[
+751,
+false
+],
+[
+817,
+false
+],
+[
+950,
+false
+]
+],
+"variant": "B2"
+},
+{
+"knob": "VICSTART",
+"test": 2,
+"std": "PAL",
+"crit": "vic",
+"extra": {
+"MEM": -1
+},
+"rel": 220,
+"lo": 86,
+"lo_open": false,
+"hi": 328,
+"hi_open": false,
+"rel_pass": true,
+"start": 220,
+"runs": 24,
+"seen": [
+[
+65,
+false
+],
+[
+85,
+false
+],
+[
+86,
+true
+],
+[
+87,
+true
+],
+[
+90,
+true
+],
+[
+95,
+true
+],
+[
+105,
+true
+],
+[
+145,
+true
+],
+[
+185,
+true
+],
+[
+205,
+true
+],
+[
+215,
+true
+],
+[
+220,
+true
+],
+[
+225,
+true
+],
+[
+235,
+true
+],
+[
+255,
+true
+],
+[
+295,
+true
+],
+[
+315,
+true
+],
+[
+325,
+true
+],
+[
+327,
+true
+],
+[
+328,
+true
+],
+[
+329,
+false
+],
+[
+330,
+false
+],
+[
+335,
+false
+],
+[
+375,
+false
+]
+],
+"variant": "B2"
+},
+{
+"knob": "VICSTART",
+"test": 3,
+"std": "PAL",
+"crit": "vic",
+"extra": {
+"MEM": -1
+},
+"rel": 220,
+"lo": 86,
+"lo_open": false,
+"hi": 328,
+"hi_open": false,
+"rel_pass": true,
+"start": 220,
+"runs": 24,
+"seen": [
+[
+65,
+false
+],
+[
+85,
+false
+],
+[
+86,
+true
+],
+[
+87,
+true
+],
+[
+90,
+true
+],
+[
+95,
+true
+],
+[
+105,
+true
+],
+[
+145,
+true
+],
+[
+185,
+true
+],
+[
+205,
+true
+],
+[
+215,
+true
+],
+[
+220,
+true
+],
+[
+225,
+true
+],
+[
+235,
+true
+],
+[
+255,
+true
+],
+[
+295,
+true
+],
+[
+315,
+true
+],
+[
+325,
+true
+],
+[
+327,
+true
+],
+[
+328,
+true
+],
+[
+329,
+false
+],
+[
+330,
+false
+],
+[
+335,
+false
+],
+[
+375,
+false
+]
+],
+"variant": "B2"
+}
+]

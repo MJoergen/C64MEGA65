@@ -231,6 +231,85 @@ Vivado build:
 
 * @TODO Timing is met on R3 and R6 in every clock domain. Compare the utilization with the WIP-V6-A22X3 build: the read-ahead buffer is a 512-byte RAM (one block RAM or about a hundred LUTs of distributed RAM), the rest of the changes a few hundred LUTs and flip-flops in the 50 MHz domain.
 
+Version WIP-V6-A24X4 - TBD
+--------------------------
+
+@TODO: Fix for the Idun cartridge of issue #259, on top of WIP-V6-A24X3. Up to WIP-V6-A24X3 the address and the select lines (/ROML, /ROMH, /IO1, /IO2) of a CPU access left the FPGA at the same clock edge, so a few nanoseconds of routing, different in every build, decided which of them a cartridge saw first; the Idun then answered ROM reads with two of its handlers at once (BASIC with 30719 bytes free instead of the cartridge, freezes). Now a select is asserted one clock tick (about 32 ns) after the address, as the PLA of a real C64 does it, and released as before; nothing else on the port changes. The price is one tick of margin for cartridges that time their bus access from the falling PHI2 edge (Kung Fu Flash 1 and 2), so they are tested right after the Idun. Record: `doc/dev-idun/README.md`. Everything listed under WIP-V6-A24X3 applies unchanged; in addition:
+
+* @TODO Idun on R6 (and on R3/R3A if available), PAL and NTSC: 20 resets with the cartridge's button and 5 starts of the core: the cartridge starts every time (WIP-V6-A24X2: one start in ten, WIP-V6-A24X3: none). The reload of its ROM by NMI works. A longer session with file transfers runs without a freeze.
+* @TODO Kung Fu Flash 2 on R6, NTSC first, then PAL, with its PHI2 offset at 0 (its diagnostic screen shows any other value in yellow): the launcher (browse, start a PRG, mount a D64 and load from it), an EasyFlash CRT, a normal 8K or 16K CRT, an Ultimax CRT, a Magic Desk or Ocean CRT, a freezer CRT (Action Replay, Final Cartridge III or Super Snapshot) including a freeze, its REU emulation; once more on a warm machine. A regression would show as sporadic wrong bytes (garbage in the launcher, corrupted loads, crashes), not as a cartridge that does not start. To measure the margin, store negative PHI2 offsets step by step in its diagnostic tool and note the first one that fails, on WIP-V6-A24X3 and on this version (about 9 counts apart are expected; if both fail at the same offset, the release of the read data is what limits it, which this version does not change).
+* @TODO Kung Fu Flash 1 on R3/R3A and on R6: the same list, NTSC first.
+* @TODO Genuine 1764/1750: the round-5 disk (`doc/fix-issue-259/tests/round5/reu-tests5.d64`), `17-START` of the C128 core's test disk and the CMD `REUTEST` report what they reported on WIP-V6-A24X3. The REU's registers are now selected through an /IO2 that is one tick shorter and falls at a rising edge of the port's dot clock (before: one tick ahead of it).
+* @TODO EasyFlash 1 and EasyFlash 3 on R3/R3A and R6: start EasyFlash images with bank switching (Eye of the Beholder, Sam's Journey with saving to the flash), flash an image with EasyProg, the EasyFlash 3's menu, slots and buttons.
+* @TODO Plain ROM cartridges, 8K, 16K and Ultimax (for example Jupiter Lander, Radar Rat Race, Pinball Spectacular): they start, and Ultimax games show their graphics without stray pixels (the VIC-II fetches them from the cartridge with a /ROMH that falls one tick later).
+* @TODO TeensyROM+ and SideKick64: menu, a CRT, a PRG by DMA, the REU emulation, and one Ultimax game each in PAL and NTSC.
+* @TODO 1541 Ultimate II+: cartridge images, its REU, its freezer, a PRG loaded by DMA.
+* @TODO Cartridges with discrete logic: Action Replay or Retro Replay, Final Cartridge III, Super Snapshot (freeze, fastloader, monitor), Epyx FastLoad (stays active through several loads), a Magic Desk or Ocean game, Simons' BASIC, a GeoRAM or NeoRAM under GEOS.
+* @TODO Cartridges with I/O chips or logic that is not public: IDE64, SwiftLink or Link232-WiFi, a MIDI interface, a SID expansion at `$DE00` or `$DF00`, the CP/M cartridge, GMod2 games with saving, Turbo Chameleon, BackBit.
+
+Version WIP-V6-A24X3 - TBD
+--------------------------
+
+@TODO: Fix for the last byte of a REU swap of issue #259, on top of WIP-V6-A24X2. When the VIC-II pulls BA low right after the write half of a swap and the byte that follows is the last one of the transfer, a MOS 8726 REC reads it in the first BA-low cycle and writes it to the C64 in the second; WIP-V6-A24X2 served that cycle as a read, so the C64 kept its old byte (about one swap in 800 with the display on). The core now senses R/W in the second BA-low cycle after a swap's write and serves a write there. Second change: when a cartridge takes the bus, the core keeps driving BA, R/W, /IO1 and /IO2 at their inactive levels for four ticks before it releases them; WIP-V6-A24X2 released them at once, possibly while /IO2 and R/W were still low from the CPU's write to the REU's command register.
+
+* @TODO Genuine 1764/1750, display on, after a cold start: every program of `doc/fix-issue-259/tests/round5/reu-tests5.d64` reports what it reported on WIP-V6-A24X2 (`doc/fix-issue-259/STATUS.md` section 1e), in particular `13-SWAPCHK`: `RUNS OK: 20 OF 20, WRONG C64: 0 REU: 0`.
+* @TODO Genuine 1764/1750: `17-START` of the C128 core's test disk (`doc/fix-issue-259/PROTOCOL-round6.md`), three runs: `0 0` in every line, in particular `SWAP ON: 0 0 / 0 0 OF 2000`. On WIP-V6-A24X2 the second number of that line is above zero in most runs.
+* @TODO The CMD `REUTEST`, at least ten runs with the display on: OK in every step; count `Interrupt Register: err 1` (about one run in five on WIP-V6-A24X2). The second change is a candidate for its cause, not a proven one.
+* @TODO Modern DMA cartridges (REU Grande, RAD, TeensyROM+, 1541 Ultimate II+; for the Kung Fu Flash 2 see below): no change against WIP-V6-A24X2. Two differences at the port: for the first four ticks after a cartridge pulled /DMA low the core still drives BA, R/W, /IO1 and /IO2 (R/W high); and in the second BA-low cycle after a cartridge write that followed a cartridge read the core no longer drives read data from the start of that cycle, lets go of BA and R/W for two ticks (about 63 ns) in the middle of PHI2 high, accepts a write there and otherwise drives the read data for the rest of the cycle.
+
+@TODO: Candidate fix for the Kung Fu Flash 2 of issue #233, the third change of this version. On the R6 (the R5 has the same circuit and is untested) the Kung Fu Flash 2 holds the C64 in reset until it has measured 100 clean PHI2 periods in a row, and it does not finish that check: its LED blinks about nine times per second and the screen stays dark. While the C64 is in reset the Expansion Port is now quiet: the address lines show `$0000`, /ROML, /ROMH, /IO1, /IO2 and R/W are high and the data bus is released; PHI2, the dot clock, BA and /RESET are as before, and outside of reset nothing changes. The cause is likely, not proven, and the change is not tested on hardware yet. Background, what is proven and what is not, and the full test protocol: `doc/dev-kff2/STATUS.md`.
+
+* @TODO Kung Fu Flash 2 on R6, plugged in directly, the core started with No Scroll from the core menu (the automatic start by the cartridge detection failed already on 5.2 and is a separate case): its LED goes dark for about 0.3 s and then stays on, and its menu appears a few seconds after the core started (the core holds the C64 in reset for about two seconds at its start). From its menu start a PRG and a CRT (a CRT start runs the PHI2 check twice), press its MENU button, its reset button and the MEGA65's reset button: the cartridge comes back every time. Note the firmware version of the cartridge. If the LED still blinks: note PAL or NTSC, repeat once with HDMI flicker-free off and report both.
+* @TODO Kung Fu Flash 2 on R3/R3A: no change against WIP-V6-A24X2 is expected (on R3 it always started; note any difference in starting a PRG or a CRT and in its buttons).
+* @TODO EasyFlash 3 on R3/R3A and on R6: from its menu start an EasyFlash image, the C64 mode without a cartridge, an Action Replay and a Super Snapshot slot; then its menu button and its reset button. The EF3 lets go of /GAME at the first /ROMH access after its own reset; that access now comes from the first cycles after the reset (`CORE/vhdl/test/tb_ef3reset/run.sh` simulates it with the EF3's own logic).
+* @TODO 1541 Ultimate II+ on R6, with its Kernal replacement off and on: power-on, the MEGA65's reset button pressed for about one second (shorter than 1.5 s: a longer press restarts the whole core), "Reset C64" from its menu, a cartridge started from its menu, a PRG loaded by DMA, its REU.
+* @TODO TeensyROM+ on R6: its menu shows the right video standard at power-on (it measures PHI2 while it holds the C64 in reset); a reset from its menu, a CRT and a PRG.
+* @TODO Cartridges with their own reset button (Action Replay, Final Cartridge III, KCS Power Cartridge, Retro Replay): start at power-on, press the cartridge's reset button, then freeze. Plain ROM cartridges (an Ultimax game, Sam's Journey with saving): start at power-on and after the MEGA65's reset button.
+* @TODO A GEOS RAM disk on a GeoRAM / NeoRAM or on a genuine 1764/1750 is intact after a reset of about one second.
+* @TODO Cartridges whose logic is not public (SideKick64, IDE64, Idun, Turbo Chameleon, TurboMaster V3, the CP/M cartridge, a SuperCPU): start at power-on and after the MEGA65's reset button.
+* @TODO A hardware cartridge in the slot while the video standard is switched between PAL and NTSC (the core resets the C64 for 32 cycles): the cartridge starts again.
+
+Version WIP-V6-A24X2 - TBD
+--------------------------
+
+@TODO: Fix for REU swaps of issue #259, on top of WIP-V6-A24X1. When the VIC-II pulls BA low right after the write half of a swap, a MOS 8726 REC reads the next byte in the first BA-low cycle and keeps that read on the bus for the next two cycles, latching the data lines again in each; WIP-V6-A24X1 served only the first cycle, so the REU stored `$FF` for that byte (one byte per VIC-II bus pause, the C64 side was correct). The core now serves all three cycles after a swap's write, exactly as after any other cartridge read. Everything listed under WIP-V6-A24X1 and WIP-V6-A23 applies unchanged; in addition:
+
+* @TODO Genuine 1764/1750, display on, after a cold start: every program of `doc/fix-issue-259/tests/round5/reu-tests5.d64` (`PROTOCOL-round5.md`) prints `REU CHECK OK` at its start and at its end; `15-HEALTH` reports `REU AWAKE`; `16-SOAK` reports no wrong register write in 30 minutes; `3-VERIFY` and `9-VALUES` report zero faults; `12-POSITION` shows `80 255 1` in every run with about 318 cycles at line 50 and 275 at line 52; `13-SWAPCHK` ends with `RUNS OK: 20 OF 20, WRONG C64: 0 REU: 0`; `1-FETCH` and `2-STASH` end with `RUNS OK: 20 OF 20, BAD BYTES: 0`; the patched CMD `REUTEST` reports OK in every step.
+* @TODO Modern DMA cartridges (REU Grande, RAD, TeensyROM+, 1541 Ultimate II+, Kung Fu Flash 2): no change against WIP-V6-A24X1. The only difference is that the core keeps driving read data in the second and third BA-low cycle when the cartridge's last two accesses were a read and then a write (a swap).
+
+Version WIP-V6-A24X1 - TBD
+--------------------------
+
+@TODO: Fix for the REU verify faults of issue #259, superseding the WIP-V6-A24 candidate. A MOS 8726 REC keeps its read on the bus for the three cycles after the VIC-II pulls BA low, during which a real C64 still answers (AEC stays high), and its verify compares the data of every one of them; the core now serves all three cycles (WIP-V6-A24 served only the first and left the data bus floating in the other two, which the port pull-ups turn into `$FF`). Everything listed under WIP-V6-A23 applies unchanged; in addition:
+
+* @TODO Genuine 1764/1750, display on: `3-VERIFY` (round-2 disk), `9-VALUES` and `12-POSITION` (round-3 disk) from `doc/fix-issue-259/tests/` report zero faults (`12-POSITION`: every line-50 run ends with `80 255 1`), the patched CMD `REUTEST` reports OK in every step, including `Block/Page Addressing`, `Byte Addressing`, `Address Control` and `CBR Refresh Integrity`, and the round-4 programs of `doc/fix-issue-259/tests/round4/` (`PROTOCOL-round4.md`) report no wrong byte after swaps with the display on.
+* @TODO Modern DMA cartridges (REU Grande, RAD, TeensyROM+, 1541 Ultimate II+, Kung Fu Flash 2): no change against WIP-V6-A23. The core now drives read data onto the port in the first three BA-low cycles after a cartridge read, which a master that stops at once simply ignores.
+* @TODO The config file is named after `CORE_VERSION`, so `c64mega65-WIP-V6-A24X1.cfg` must be generated with `M2M/tools/make_config.sh`.
+
+Version WIP-V6-A24 - TBD
+------------------------
+
+@TODO: Candidate fix for the REU verify faults of issue #259. In the first cycle after the VIC-II pulls BA low, the core now also serves the read that a MOS 8726 REC repeats after the pause (WIP-V6-A23 served only the REC's extra write). Everything listed under WIP-V6-A23 applies unchanged; in addition:
+
+* @TODO Genuine 1764/1750, display on: `3-VERIFY` (round-2 disk) and `9-VALUES` (round-3 disk) from `doc/fix-issue-259/tests/` report zero faults, and the patched CMD `REUTEST` reports OK in every step, including `Block/Page Addressing`, `Byte Addressing`, `Address Control` and `CBR Refresh Integrity`.
+* @TODO The round-3 programs `8-SWAP` to `12-POSITION` are run on WIP-V6-A23 first (they measure the REC's behavior, not the fix); their outcome is recorded in `doc/fix-issue-259/STATUS.md`.
+* @TODO Modern DMA cartridges (REU Grande, RAD, TeensyROM+, 1541 Ultimate II+, Kung Fu Flash 2): no change against WIP-V6-A23. The core now drives read data onto the port in the first BA-low cycle after a cartridge read, which a master that stops at once simply ignores.
+* @TODO The config file is named after `CORE_VERSION`, so `c64mega65-WIP-V6-A24.cfg` must be generated with `M2M/tools/make_config.sh`.
+
+Version WIP-V6-A23 - TBD
+------------------------
+
+@TODO: Hardware REU regression for issue #259. The core now shapes the Expansion Port dot clock to a 50 % square wave, drives BA high after every VIC-II bus pause during a hardware DMA and serves the one extra write a MOS 8726 REC performs after BA dropped. Test with a genuine Commodore REU (1764 or 1750) and with the modern REUs that worked before.
+
+* @TODO Genuine 1764/1750: CMD `REUTEST` from the CMD 1750XL disk, patched so that it does not stop at the first error (lines 90 to 194, see issue #259), with the display on. Every step must report OK, in particular `Byte Addressing`, `Address Control`, `$FF00 Option` and `CBR Refresh Integrity`. Repeat with the display off (`55 POKE 53265,11`).
+* @TODO Genuine 1764/1750: Turbo REU Tester 1.2 must stay in its size detection forever (title screen only). That is the correct behavior on a 512 KB REU; leaving the loop means a REU-to-C64 copy lost a byte.
+* @TODO Genuine 1764/1750: the 10 second retention program from issue #259 (stash 64 KB, wait 10 s, verify) reports fault bit 0 with the display on and off.
+* @TODO REU Grande, RAD and TeensyROM+ as REU: the four reference demos (EXPAND, QI, Treu Love, fREUd) behave exactly as in WIP-V6-A22; GEOS with the REU as RAM disk; the patched CMD `REUTEST` with the display on, including `Bit Fill` (swap transfers) and the bytes just before and after a fetched block (a REU test that fills the buffer with a different pattern first). Partly done: Kugelblitz360, 2026-11-04 (issue #259): TeensyROM+ in NTSC and PAL runs its internal REU, its Expansion Port test, 1 MB EasyFlash images with bank switching and BA halt, and the Gameboy and Doom virtual machines exactly as before, no functional change against WIP-V6-A22.
+* @TODO DMA cartridges that write C64 RAM: TeensyROM (large `.crt`), Kung Fu Flash 2 (PRG load), 1541 Ultimate II+ (REU and DMA load); Sidekick64 if available. Kung Fu Flash 2: Kugelblitz360's unit did not work before WIP-V6-A23 and does not work with it, no change (2026-11-04).
+* @TODO Cartridges known to work in WIP-V6-A22: Idun, Kung Fu Flash, EasyFlash 3, KCS Power Cartridge, 64NIC+, RR-Net MK3, IDE64 must behave exactly as before on R3 and R6 (the dot clock on the port now looks different). A Swiftlink reproduction cartridge (issue #165) needs the dot clock and may start working.
+* @TODO The config file is named after `CORE_VERSION`, so `c64mega65-WIP-V6-A23.cfg` must be generated with `M2M/tools/make_config.sh`; verify that the settings persist across reboots.
+* @TODO Re-test issues #238 (CP/M Z80 card, clocked from the dot clock), #235 (TurboMaster V3) and #232 (Turbo Chameleon) once the REU tests pass.
+
 Version WIP-V6-A22X3 - TBD
 --------------------------
 

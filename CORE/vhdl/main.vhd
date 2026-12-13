@@ -877,18 +877,56 @@ architecture synthesis of main is
   signal   core_dma_we    : std_logic;
   signal   core_irq_ext_n : std_logic;
 
+  -- Hardware DMA cartridges and the VIC-II (issue #259): see comment block at cart_dma_ba_proc below
+  constant C_CART_BA_RECHARGE_TICKS : natural := 4;             -- clk_main_i ticks BA is driven high after a VIC stall
+  constant C_CART_DMA_GRACE_RD_CYCLES : natural := 3;           -- BA-low cycles in which a cartridge read is still served: the VIC takes the bus in the fourth
+  constant C_CART_DMA_SENSE_TICK  : natural := 23;              -- cart_phi_low_cnt of the first tick in which the BA/R/W transceiver is released to sense R/W (6 ticks after PHI2 rose)
+  constant C_CART_DMA_SENSE_TICKS : natural := 2;               -- ... and the number of such ticks; R/W is valid in the input register in the tick after them
+  signal   core_dotclk_d1       : std_logic := '0';             -- dot clock pulse delay line, see cart_dotclk_shape_proc
+  signal   core_dotclk_d2       : std_logic := '0';
+  signal   core_dotclk_d3       : std_logic := '0';
+  signal   cart_dotclk_q        : std_logic := '0';             -- 50 % duty cycle dot clock for the Expansion Port
+  signal   core_ba_q            : std_logic := '1';             -- core_ba one tick ago (edge detection)
+  signal   core_dma_cycle_q     : std_logic := '0';             -- core_dma_cycle one tick ago (edge detection)
+  signal   core_dma_last_we     : std_logic := '0';             -- last served hardware DMA cycle was a write
+  signal   core_dma_last_valid  : std_logic := '0';             -- ... and there was such a cycle since /DMA was asserted
+  signal   core_dma_last_addr_p1: unsigned(15 downto 0) := (others => '0'); -- address of that cycle plus one (registered: keeps the adder off the write-enable path)
+  signal   core_dma_prev_we     : std_logic := '0';             -- direction of the served cycle before the last one
+  signal   core_dma_prev_valid  : std_logic := '0';
+  signal   core_dma_grace_armed : std_logic := '0';             -- a served access arms the grace cycles (not a swap's read)
+  signal   core_dma_grace       : std_logic := '0';             -- BA-low cycle(s) after a served access: keep serving the cartridge
+  signal   core_dma_grace_rd    : std_logic := '0';             -- ... as C_CART_DMA_GRACE_RD_CYCLES reads (stash, verify, swap) instead of one write (fetch)
+  signal   core_dma_grace_cnt   : natural range 0 to C_CART_DMA_GRACE_RD_CYCLES - 1 := 0; -- grace cycles served so far
+  signal   core_dma_grace_sw    : std_logic := '0';             -- the grace follows a write that followed a read (a swap)
+  signal   core_dma_sense_cyc   : std_logic := '0';             -- second grace cycle after a swap's write: the cartridge holds its read or writes, R/W is sensed
+  signal   core_dma_sense_rel   : std_logic := '0';             -- ... the BA/R/W transceiver is released right now (C_CART_DMA_SENSE_TICKS)
+  signal   core_dma_sense_dec   : std_logic := '0';             -- ... R/W is known: the transceiver is driven again, R/W at the level that was read
+  signal   core_dma_sense_wr    : std_logic := '0';             -- ... the cartridge was found writing (the grace ends with this cycle)
+  signal   core_dma_sense_rd    : std_logic := '0';             -- ... the cartridge was found reading: the held read gets its data
+  signal   cart_ba_recharge     : std_logic := '0';             -- BA was driven low and must be driven high again
+  signal   cart_ba_drive_high   : std_logic := '0';             -- drive BA high right now (C_CART_BA_RECHARGE_TICKS)
+  signal   cart_ba_recharge_cnt : natural range 0 to C_CART_BA_RECHARGE_TICKS - 1 := 0;
+  signal   cart_phi_low_cnt     : natural range 0 to 31 := 0;   -- ticks since the last PHI2 falling edge (saturating)
+  signal   cart_phi2_q          : std_logic := '0';             -- core_phi2 one tick ago (edge detection; core_phi2_prev is R3/R4 only)
+
   -- Cart-port output registration: see comment block at cart_output_pipeline_proc below
   signal   cart_out_a        : unsigned(15 downto 0); -- combinational, includes Ultimax override
-  signal   cart_out_a_q      : unsigned(15 downto 0);
-  signal   cart_out_roml_n_q : std_logic;
-  signal   cart_out_romh_n_q : std_logic;
-  signal   cart_out_io1_n_q  : std_logic;
-  signal   cart_out_io2_n_q  : std_logic;
-  signal   cart_out_rw_q     : std_logic;
+  signal   cart_out_a_q      : unsigned(15 downto 0) := (others => '0'); -- initial values: quiet port
+  signal   cart_out_roml_n_q : std_logic := '1';
+  signal   cart_out_romh_n_q : std_logic := '1';
+  signal   cart_out_io1_n_q  : std_logic := '1';
+  signal   cart_out_io2_n_q  : std_logic := '1';
+  signal   cart_out_rw_q     : std_logic := '1';
+  signal   cart_pin_roml_n_q : std_logic := '1';      -- the four selects as they go to the pins: asserted one tick
+  signal   cart_pin_romh_n_q : std_logic := '1';      -- after their registered decode cart_out_*_n_q, released with
+  signal   cart_pin_io1_n_q  : std_logic := '1';      -- it (see comment block at cart_output_pipeline_proc)
+  signal   cart_pin_io2_n_q  : std_logic := '1';
   signal   cart_out_d_q      : unsigned( 7 downto 0); -- held copy of the C64's outgoing write byte
   signal   cart_out_sel      : std_logic;             -- combinational: any cart-window access decoded RIGHT NOW
   signal   cart_out_sel_q    : std_logic;             -- registered:    any cart-window access still showing at the pin
   signal   exp_port_we       : std_logic;             -- C64 write enable as the expansion port sees it, see below
+  signal   cart_quiet        : std_logic := '1';      -- the core's sampled reset: quiet port (cart_quiet_proc)
+  signal   cart_quiet_q      : std_logic := '1';      -- cart_quiet one tick later, in phase with the pins
 
   -- Cart-port input registration: see comment block at cart_input_pipeline_proc below
   signal   cart_in_dma_n_q   : std_logic;
@@ -1361,6 +1399,7 @@ begin
       dma_dout      => core_dma_dout,      -- input
       dma_din       => core_dma_din,       -- output
       dma_we        => core_dma_we,        -- input
+      dma_grace     => core_dma_grace,     -- input, issue #259
       irq_ext_n     => core_irq_ext_n,     -- input
 
       -- paddle interface
@@ -1443,8 +1482,9 @@ begin
                 else c64_ram_addr_o;
 
   -- Live (combinational) and registered (one-cycle-held) "is the current access targeting
-  -- the cart"? The live view leads the cart pins by one clk_main_i tick; the registered
-  -- view is in phase with what the cartridge physically sees on /ROML, /ROMH, /IO1, /IO2.
+  -- the cart"? The live view leads the address and R/W pins by one clk_main_i tick; the
+  -- registered view is in phase with them and with the release of /ROML, /ROMH, /IO1, /IO2
+  -- (these four are asserted one tick later, see cart_output_pipeline_proc).
   -- The data-direction envelope below uses both: live opens the window for early release /
   -- early write-data setup, registered holds the window closed through the pin tail.
   cart_out_sel <= '1' when cart_out_roml_n   = '0' or cart_out_romh_n   = '0' or
@@ -1469,30 +1509,124 @@ begin
   -- ROML, ROMH, IO1, IO2, and R/W and would corrupt edge-triggered cart sampling.
   --
   -- We register the six pin-facing signals here through a single flip-flop stage, which
-  -- filters out the transient values and presents only stable, post-settling values at the
-  -- cart pin (cart_out_a_q, cart_out_roml_n_q, cart_out_romh_n_q, cart_out_io1_n_q, cart_out_io2_n_q, cart_out_rw_q).
+  -- filters out the transient values and keeps only stable, post-settling values
+  -- (cart_out_a_q, cart_out_roml_n_q, cart_out_romh_n_q, cart_out_io1_n_q, cart_out_io2_n_q, cart_out_rw_q).
+  --
+  -- Address before select (issue #259, doc/dev-idun/README.md): the address and R/W go to the pins
+  -- from this stage, but /ROML, /ROMH, /IO1 and /IO2 go there from a second register each
+  -- (cart_pin_roml_n_q, cart_pin_romh_n_q, cart_pin_io1_n_q, cart_pin_io2_n_q), which samples the
+  -- decode ORed with its registered copy: it falls one tick after the registered copy and rises
+  -- with it. So the select of a CPU access is asserted one clk_main_i tick after the address and
+  -- R/W of that access reach the pins (the edge at which PHI2 rises), and it is released at the
+  -- edge at which they change again. A decode that is low for a single tick does not reach the
+  -- pin. On a real C64 the PLA and the I/O decoder derive the selects from the address, which is
+  -- therefore valid 25 to 40 ns before /ROML and /ROMH and longer before /IO1 and /IO2. If address
+  -- and selects leave the FPGA at the same clock edge instead, a few nanoseconds of routing and
+  -- driver delay, different for every line and every build, decide which of them a cartridge sees
+  -- first, and a cartridge that reacts to a select at once may still see the address of the bus
+  -- phase before: the Idun cartridge then answered a ROM read with two of its handlers at the same
+  -- time. One tick (31.7 ns in PAL, 30.6 ns in NTSC) is several times what these differences are
+  -- expected to be (a few nanoseconds; they were not measured on a build). PHI2, the address, R/W,
+  -- the write data, the data bus direction, the sample points of the read data and the release of
+  -- the selects are not affected by this rule.
+  --
+  -- The price is one tick of every time that starts at a select. In particular a cartridge that
+  -- times its bus access from the falling edge of PHI2 (Kung Fu Flash) finds the select of a CPU
+  -- access 19 instead of 18 ticks after that edge, which is still earlier than measured on real C64s but
+  -- leaves such a cartridge less margin than before: do not delay the selects any further.
+  --
+  -- /ROMH of a VIC-II fetch in Ultimax mode is delayed in the same way, but there the rule is not
+  -- exact: the address of the fetch reaches the pins one tick after the bus has switched to the
+  -- VIC-II, and in the tick before the pins show the VIC-II's address of the cycle before. If that
+  -- address selects ROMH as well (the usual case), /ROMH falls at the edge at which the address of
+  -- the fetch appears (without the second register: one tick ahead of it), otherwise one tick
+  -- after it. A VIC-II fetch from ROMH that is followed by a CPU access of ROMH keeps /ROMH low
+  -- across the change of the address.
   --
   -- We also register cart_out_d_q, a one-cycle-delayed copy of the C64's outgoing write byte,
   -- to hold valid write data during the registered tail of a cart write.
   --
-  -- BA and dotclock are NOT registered because they come from clean register outputs in
-  -- the core (VIC-II output and clock divider respectively) with no combinational mux
-  -- upstream that could glitch.
+  -- BA is NOT registered because it comes from a clean register output in the core (VIC-II
+  -- output); in hardware-DMA mode it is additionally driven by the registered BA recharge
+  -- logic (cart_dma_ba_proc, issue #259). The dot clock is shaped and registered in
+  -- cart_dotclk_shape_proc below (issue #259).
   --
   -- PHI2 is NOT registered as it is already generated cart-port-faithful in fpga64_sid_iec.vhd
+  --
+  -- While the C64 is in reset (cart_quiet, see cart_quiet_proc) the registers keep the port quiet:
+  -- the address is $0000, /ROML, /ROMH, /IO1, /IO2 and R/W are high. The gate acts on the inputs of
+  -- the registers, so the pins remain plain register outputs. The data bus is released by
+  -- handle_hardware_expansion_proc (cart_quiet_q), which makes cart_out_sel_q irrelevant meanwhile.
   cart_output_pipeline_proc : process (clk_main_i)
   begin
     if rising_edge(clk_main_i) then
-      cart_out_a_q      <= cart_out_a;            -- includes Ultimax override
-      cart_out_roml_n_q <= cart_out_roml_n;
-      cart_out_romh_n_q <= cart_out_romh_n;
-      cart_out_io1_n_q  <= cart_out_io1_n;
-      cart_out_io2_n_q  <= cart_out_io2_n;
-      cart_out_rw_q     <= not exp_port_we;   -- R/W stays high for a waiting turbo-mode access (see exp_port_we)
+      if cart_quiet = '1' then
+        cart_out_a_q      <= (others => '0');
+        cart_out_roml_n_q <= '1';
+        cart_out_romh_n_q <= '1';
+        cart_out_io1_n_q  <= '1';
+        cart_out_io2_n_q  <= '1';
+        cart_out_rw_q     <= '1';
+        cart_pin_roml_n_q <= '1';
+        cart_pin_romh_n_q <= '1';
+        cart_pin_io1_n_q  <= '1';
+        cart_pin_io2_n_q  <= '1';
+      else
+        cart_out_a_q      <= cart_out_a;          -- includes Ultimax override
+        cart_out_roml_n_q <= cart_out_roml_n;
+        cart_out_romh_n_q <= cart_out_romh_n;
+        cart_out_io1_n_q  <= cart_out_io1_n;
+        cart_out_io2_n_q  <= cart_out_io2_n;
+        cart_out_rw_q     <= not exp_port_we; -- R/W stays high for a waiting turbo-mode access (see exp_port_we)
+        cart_pin_roml_n_q <= cart_out_roml_n or cart_out_roml_n_q;  -- falls one tick after cart_out_roml_n_q, rises with it
+        cart_pin_romh_n_q <= cart_out_romh_n or cart_out_romh_n_q;
+        cart_pin_io1_n_q  <= cart_out_io1_n  or cart_out_io1_n_q;
+        cart_pin_io2_n_q  <= cart_out_io2_n  or cart_out_io2_n_q;
+      end if;
       cart_out_d_q      <= c64_ram_data_o;
       cart_out_sel_q    <= cart_out_sel;
     end if;
   end process cart_output_pipeline_proc;
+
+  -- ---------------------------------------------------------------------------------------------
+  -- A quiet Expansion Port while the C64 is in reset (issue #233, doc/dev-kff2/STATUS.md)
+  --
+  -- In hardware-slot mode, in the C64 cycles in which the core's reset is active, the address lines
+  -- show $0000 (what the CPU half of a reset cycle shows anyway), /ROML, /ROMH, /IO1, /IO2 and R/W
+  -- are high and the data bus is released. PHI2, the dot clock, BA, /RESET, the sensing of the
+  -- cartridge's lines and the handling of /DMA are not affected by this rule; during a DMA only
+  -- /ROML and /ROMH stay high. Without this rule the VIC-II keeps fetching in reset, so the address
+  -- bus, the data bus direction and, in Ultimax mode, /ROMH switch twice per cycle. The Kung Fu
+  -- Flash 2 holds the C64 in reset until it has measured 100 clean PHI2 periods and on an R5/R6 does
+  -- not finish that check on such a port; on the C128 core, whose port is static in reset, it does.
+  -- Likely cause, not proven (issue #233). The address is not held at its last value: after a reset
+  -- at READY that is a Kernal address, and a 1541 Ultimate with Kernal replacement probes, outside
+  -- Ultimax mode, every PHI2-high read of $E000-$FFFF with BA high, select or not.
+  --
+  -- cart_quiet is the core's sampled reset: fpga64_sid_iec samples reset_n once per cycle, in the
+  -- tick in which PHI2 falls (CYCLE_CPUF), and cart_quiet_proc samples reset_core_n, the same input,
+  -- in the same tick, in every Expansion Port mode. Both change at the edge into tick 0. cart_quiet
+  -- gates the inputs of the pin-facing registers, so the pins go quiet and come back at the edge into
+  -- tick 1, the edge at which they change from the CPU half of one cycle to the VIC half of the next:
+  -- the last cycle before a reset and the first cycle after it appear on the port as complete as any
+  -- other. cart_quiet_q is one tick later, in phase with the pins, and releases the data bus. Both
+  -- start as '1', like the core's reset, and so do the registers: the port is quiet from the start.
+  --
+  -- The two samplers agree as long as the core is not paused: with pause_i = '1' PHI2 stops, so
+  -- cart_quiet keeps its value, while fpga64_sid_iec goes on sampling reset_n. A reset that begins
+  -- or ends during a pause would reach the port only with the first PHI2 fall after the pause. This
+  -- core never pauses the C64 (OPTM_PAUSE in config.vhd is false); whoever changes that has to give
+  -- cart_quiet_proc a sampling condition that does not depend on PHI2.
+  -- ---------------------------------------------------------------------------------------------
+  cart_quiet_proc : process (clk_main_i)
+  begin
+    if rising_edge(clk_main_i) then
+      if core_phi2 = '0' and cart_phi2_q = '1' then
+        cart_quiet <= not reset_core_n;
+      end if;
+      cart_quiet_q <= cart_quiet;
+    end if;
+  end process cart_quiet_proc;
 
   -- Cartridge input ports are treated as asynchronuous to clk_main_i and must be registered to avoid metastability.
   -- From UG473 Chapter 1 we have this wonderful paragraph:
@@ -1518,6 +1652,279 @@ begin
       cart_in_d_q       <= cart_d_i;
     end if;
   end process cart_input_pipeline_proc;
+
+  -- ---------------------------------------------------------------------------------------------
+  -- Hardware DMA cartridges and the VIC-II (issue #259)
+  --
+  -- Three things that a real C64 does and that the MOS 8726 REC in the Commodore 1700/1764/1750
+  -- REUs turned out to depend on. Modern DMA cartridges (REU Grande, RAD, TeensyROM, Ultimate)
+  -- are indifferent to all three, which is why they worked before:
+  --
+  --   1. DOTCLK is a 50 % square wave on a real C64 and the REC derives its DRAM control timing
+  --      from it. The core's internal pixel enable (core_dotclk) is a single clk_main_i pulse,
+  --      i.e. a 25 % duty cycle, and its rising edge coincides with the falling edge of PHI2.
+  --      cart_dotclk_shape_proc turns it into a square wave (2 ticks high, 2 ticks low) and
+  --      places it so that both PHI2 edges sit one full clk_main_i tick away from the nearest
+  --      DOTCLK edge: PHI2 rises one tick after a DOTCLK falling edge and falls one tick after a
+  --      DOTCLK rising edge. The internal pixel enable is untouched.
+  --
+  --   2. The VIC-II drives BA actively high when it releases the bus. During a hardware DMA the
+  --      FPGA keeps the BA/R/W/IO1/IO2 transceiver in input mode to sense R/W, so after a VIC
+  --      stall the FPGA used to release BA from a driven low and the line crawled up through
+  --      its pull-up, right into the window in which the cartridge samples it. Now the FPGA
+  --      drives BA high for C_CART_BA_RECHARGE_TICKS before it hands the transceiver back to
+  --      input mode (cart_ba_recharge, cart_ba_drive_high). The VIC model releases BA at the
+  --      start of the VIC half of a cycle, for badlines and sprites alike, so this happens at
+  --      once and the cartridge sees a clean high long before PHI2 rises, like on a real C64;
+  --      the core serves the CPU half of that very cycle. Should BA ever rise at the very end of
+  --      the VIC half instead (a DMA write to $D011 can do that), the core serves only the next
+  --      cycle: then BA is kept low until that cycle starts and driven high at its beginning.
+  --      While the FPGA drives the transceiver, R/W is driven high, the fail-safe level (the
+  --      cartridge does not drive R/W in the VIC half, and a line left high after the release
+  --      can never turn a floating bus into a RAM write), and no RAM write is performed.
+  --
+  --   3. After BA drops, the REC keeps accessing the bus. A real C64 accepts this because the
+  --      VIC only takes the bus in the fourth BA-low cycle (AEC stays high in the CPU half of the
+  --      first three, the RAM answers; the VIC model does the same: baCnt, addrValid). Measured
+  --      (VICE x64sc, reu_clk_inc_post_write; dw/style's badoublewrite test; the test programs
+  --      of issue #259 on a 1764): after a write the REC performs one more counted access in the
+  --      first BA-low cycle, i.e. the next write of a fetch, or the next read of a swap, and then
+  --      stops. A read that is on the bus while BA is low is held like a 6510 holds a read cycle
+  --      with RDY low: the REC keeps it on the bus until the VIC takes it and latches the data of
+  --      every such cycle. For a stash or a verify this is the read of the next byte, which does
+  --      not count (stashes are never corrupted by stalls) and whose data the verify comparator
+  --      judges. For a swap it is the counted read of the first BA-low cycle, whose latch the REC
+  --      writes into the REU after the stall. One exception: if that read of a swap is the last
+  --      one of the transfer, the REC does not hold it. It writes the byte to the C64 in the
+  --      second BA-low cycle and the transfer is over (real C64s in VICE's test programs
+  --      REU/reutiming2, reference data f3, f4, g3, g4: such a transfer ends before the stall
+  --      does and stores the value of the first BA-low cycle; found on a 1764 by the C128 core,
+  --      eilers/c128Mega65 commit 76077dd). Where the FPGA releases the data bus in such a
+  --      cycle, the port pull-ups pull it to $FF within the cycle: every verify that a stall
+  --      interrupts then reports a FAULT on the first stalled byte (uniform $FF data never does,
+  --      the REU data stays intact, and serving the first BA-low cycle alone changes nothing),
+  --      and a swap stores $FF in the REU for the byte it read in the first BA-low cycle, while
+  --      the C64 receives the correct byte. cart_dma_ba_proc therefore raises core_dma_grace
+  --      after every served access except a swap's read (a read that follows a write: the REC
+  --      stops at once there, its next access is a write, and a served read could fight it):
+  --      fpga64_sid_iec grants the CPU half of each grace cycle and handle_hardware_expansion_proc
+  --      serves it in the cartridge's direction, told apart by the direction of the two
+  --      preceding served cycles. After a fetch's write: exactly one grace cycle, served as a
+  --      write, gated on the cartridge addressing the byte after the previous write (an idle
+  --      cartridge that merely leaves its last address on the bus is never served, and a fetch
+  --      to a fixed C64 address still loses this one write). After a read (stash, verify, the
+  --      first access of a session) and after a swap's write: C_CART_DMA_GRACE_RD_CYCLES = 3
+  --      grace cycles, the whole AEC window of a real C64, each served as a read with the read
+  --      data driven for whatever address the cartridge shows (a fixed-C64-address transfer
+  --      reads the same address again; read data driven at an idle cartridge harms nothing).
+  --      After a swap's write the second of these cycles can be the REC's last write instead
+  --      of a held read, and BA shares its transceiver direction with R/W, so the FPGA cannot
+  --      watch R/W while it drives BA low. In that one cycle it keeps off the data bus, lets
+  --      go of the transceiver for C_CART_DMA_SENSE_TICKS in the middle of PHI2 high, reads
+  --      R/W two ticks after the release (one tick is not safely enough for the transceiver
+  --      to turn around) and from that tick on drives the transceiver again, BA low and R/W
+  --      at the level it reads: a write goes to the RAM in the tick of every DMA write and
+  --      ends the grace; a held read gets its read data one tick later, which is later than
+  --      in the other grace cycles and does not need to be in time: the REC stores what it
+  --      latches in the third BA-low cycle. BA is without a driver for about 63 ns, in which
+  --      the 4.7 kOhm pull-up works against the transceiver's bus hold; how far the line
+  --      rises in that time depends on the board. So the two ticks lie where a REC is least
+  --      likely to look at BA: six ticks away from both PHI2 edges and between two rising
+  --      edges of the dot clock, one tick away from each, with the falling edge between them
+  --      one tick after the release (the C128 core lets go of BA for three ticks at this
+  --      point of the cycle on a MEGA65, with a 1764).
+  --      The grace ends early if BA rises before that.
+  --
+  --   4. On a real C64 the PLA and the address decoder drive /IO1 and /IO2 at all times. Here
+  --      they share the transceiver with BA and R/W, which is in input mode while a cartridge
+  --      has the bus. A REC takes the bus right after the CPU's write to its command register,
+  --      and if its /DMA arrives while the FPGA still drives that write at the pins (until two
+  --      ticks after PHI2 fell), releasing the transceiver at once would leave /IO2 and R/W
+  --      low, with nothing but the 4.7 kOhm pull-ups to raise them against the transceiver's
+  --      bus hold (the crawl of item 2), possibly into the PHI2 phase of the REC's first DMA
+  --      cycle, where a low /IO2 means a register access. So a DMA begins like a stall ends:
+  --      for C_CART_BA_RECHARGE_TICKS the FPGA keeps the transceiver and drives BA as the VIC
+  --      has it and R/W, /IO1 and /IO2 high, and only then lets go (cart_dma_ba_proc primes
+  --      cart_ba_recharge while no cartridge has the bus). No access that the core serves
+  --      falls into these ticks: a /DMA that fpga64_sid_iec takes at its second sampling
+  --      point, tick 9, is served from tick 16 of that cycle, and the transceiver is released
+  --      in tick 13 then.
+  --
+  -- 2, 3 and 4 are confined to c64_exp_port_mode_i(C_SIM_CRT) = '0' with /DMA asserted, 1 to the
+  -- DOTCLK pin. SIMCRT, SIMREU and non-DMA cartridges see no change apart from the dot clock.
+  -- ---------------------------------------------------------------------------------------------
+  cart_dotclk_shape_proc : process (clk_main_i)
+  begin
+    if rising_edge(clk_main_i) then
+      core_dotclk_d1 <= core_dotclk;
+      core_dotclk_d2 <= core_dotclk_d1;
+      core_dotclk_d3 <= core_dotclk_d2;
+      cart_dotclk_q  <= core_dotclk_d2 or core_dotclk_d3;
+    end if;
+  end process cart_dotclk_shape_proc;
+
+  cart_dma_ba_proc : process (clk_main_i)
+    variable v_grace_end : boolean;
+  begin
+    if rising_edge(clk_main_i) then
+      core_ba_q        <= core_ba;
+      core_dma_cycle_q <= core_dma_cycle;
+      cart_phi2_q      <= core_phi2;
+
+      -- Ticks since the last PHI2 falling edge, saturating: 0..15 is the VIC half of the cycle
+      -- (CYCLE_EXT0..CYCLE_VIC3 in fpga64_sid_iec), 16 and above the CPU half
+      if core_phi2 = '0' and cart_phi2_q = '1' then
+        cart_phi_low_cnt <= 0;
+      elsif cart_phi_low_cnt < 31 then
+        cart_phi_low_cnt <= cart_phi_low_cnt + 1;
+      end if;
+
+      if c64_exp_port_mode_i(C_SIM_CRT) = '0' and cart_in_dma_n_q = '0' then
+        -- Remember what the cartridge did in its last served cycle (not during a grace cycle,
+        -- where the FPGA drives R/W itself) and in the one before. A served access arms the grace
+        -- cycles, except a read that follows a write (a swap's read: the REC stops at
+        -- once when BA drops after it, and the FPGA must not drive read data against the write
+        -- a DMA master of another make might perform there). The history is shifted in the
+        -- first tick of the served cycle, so from the second tick on core_dma_prev_* describe
+        -- the cycle before this one; the last tick decides.
+        if core_dma_cycle = '1' and core_ba = '1' and core_dma_grace = '0' then
+          if core_dma_cycle_q = '0' then          -- first tick of a served cycle: shift the history
+            core_dma_prev_we    <= core_dma_last_we;
+            core_dma_prev_valid <= core_dma_last_valid;
+            core_dma_last_valid <= '1';
+          end if;
+          core_dma_last_we      <= not cart_in_rw_q;
+          core_dma_last_addr_p1 <= cart_in_a_q + 1;
+          core_dma_grace_armed  <= (not cart_in_rw_q) or not (core_dma_prev_valid and core_dma_prev_we);
+        end if;
+
+        -- 3. BA dropped right after a served access: keep serving the cartridge, as reads for
+        --    C_CART_DMA_GRACE_RD_CYCLES cycles after a read (stash, verify, or the first access of
+        --    a session) and after a write that followed a read (a swap, whose next access is a
+        --    read that the REC holds like any other, or follows with its last write), as one
+        --    write after a write that followed a write (a fetch).
+        if core_ba = '0' and core_ba_q = '1' and core_dma_grace_armed = '1' then
+          core_dma_grace       <= '1';
+          core_dma_grace_cnt   <= 0;
+          core_dma_grace_rd    <= (not core_dma_last_we) or (core_dma_prev_valid and not core_dma_prev_we);
+          core_dma_grace_sw    <= core_dma_last_we and core_dma_prev_valid and not core_dma_prev_we;
+          core_dma_sense_wr    <= '0';
+          core_dma_sense_rd    <= '0';
+          core_dma_grace_armed <= '0';
+        end if;
+        -- The second grace cycle after a swap's write (core_dma_sense_cyc): the REC holds its read,
+        -- or it writes, if that read was the last one of its transfer. The FPGA cannot sense R/W
+        -- while it drives BA (one transceiver direction for both), so it releases the transceiver
+        -- for C_CART_DMA_SENSE_TICKS in the middle of PHI2 high (core_dma_sense_rel). In the tick
+        -- after them cart_in_rw_q holds the cartridge's R/W, read two ticks after the release:
+        -- from that tick on (core_dma_sense_dec) the transceiver is driven again, with R/W at the
+        -- level of cart_in_rw_q, which from then on reads back what the FPGA drives. One tick
+        -- later the direction is registered for the data bus and for the end of the grace
+        -- (core_dma_sense_rd, core_dma_sense_wr). Each port function depends on one registered
+        -- flag at a time, so that the transceiver controls change without decode glitches.
+        if core_dma_grace = '1' and core_dma_sense_cyc = '1' then
+          if cart_phi_low_cnt = C_CART_DMA_SENSE_TICK - 1 then
+            core_dma_sense_rel <= '1';
+          elsif cart_phi_low_cnt = C_CART_DMA_SENSE_TICK + C_CART_DMA_SENSE_TICKS - 1 then
+            core_dma_sense_rel <= '0';
+            core_dma_sense_dec <= '1';
+          elsif cart_phi_low_cnt = C_CART_DMA_SENSE_TICK + C_CART_DMA_SENSE_TICKS then
+            core_dma_sense_wr  <= not cart_in_rw_q;
+            core_dma_sense_rd  <= cart_in_rw_q;
+          end if;
+        end if;
+        -- ... which ends with the served DMA cycle for a write, after C_CART_DMA_GRACE_RD_CYCLES
+        -- served cycles for a read (the VIC takes the bus in the next one), or as soon as BA rises
+        -- (never within a VIC stall, which keeps BA low for at least three cycles). Grace reads
+        -- count as a served read for the history (the swap continues with a write); after a grace
+        -- write core_dma_last_we stays set, the fetch continues with writes; a write found in
+        -- the second grace cycle after a swap's write ends the grace as a write after a read.
+        if core_dma_grace = '1' then
+          v_grace_end := false;
+          if core_ba = '1' then
+            v_grace_end := true;
+          elsif core_dma_cycle = '0' and core_dma_cycle_q = '1' then   -- a grace cycle has just been served
+            if core_dma_grace_rd = '1' and core_dma_sense_wr = '0' and core_dma_grace_cnt < C_CART_DMA_GRACE_RD_CYCLES - 1 then
+              core_dma_grace_cnt <= core_dma_grace_cnt + 1;
+              if core_dma_grace_sw = '1' and core_dma_grace_cnt = 0 then
+                core_dma_sense_cyc <= '1';
+              else
+                core_dma_sense_cyc <= '0';
+              end if;
+              core_dma_sense_dec <= '0';
+            else
+              v_grace_end := true;
+            end if;
+          end if;
+          if v_grace_end then
+            core_dma_grace     <= '0';
+            core_dma_grace_cnt <= 0;
+            if core_dma_sense_wr = '1' then
+              core_dma_prev_we    <= '0';
+              core_dma_prev_valid <= '1';
+              core_dma_last_we    <= '1';
+            elsif core_dma_grace_rd = '1' then
+              core_dma_prev_we    <= core_dma_last_we;
+              core_dma_prev_valid <= core_dma_last_valid;
+              core_dma_last_we    <= '0';
+            end if;
+          end if;
+        else
+          -- one tick after the grace: the port has left the grace branch by then
+          core_dma_sense_cyc <= '0';
+          core_dma_sense_rel <= '0';
+          core_dma_sense_dec <= '0';
+        end if;
+
+        -- 2. BA recharge: we drive BA low during the stall ...
+        if core_ba = '0' then
+          cart_ba_recharge     <= '1';
+          cart_ba_drive_high   <= '0';
+          cart_ba_recharge_cnt <= 0;
+        elsif cart_ba_recharge = '1' then
+          -- ... and then high for C_CART_BA_RECHARGE_TICKS: at once when the VIC released BA in
+          -- its own half of the cycle (the normal case: the core serves the CPU half of this very
+          -- cycle, and the cartridge sees BA high long before PHI2 rises, like on a real C64),
+          -- otherwise (BA released at the very end of the VIC half, which the core serves only
+          -- one cycle later) at the start of the first served DMA cycle
+          if (core_ba_q = '0' and cart_phi_low_cnt <= 15) or (core_dma_cycle = '1' and core_dma_cycle_q = '0') then
+            cart_ba_drive_high <= '1';
+          end if;
+          if cart_ba_drive_high = '1' then
+            if cart_ba_recharge_cnt = C_CART_BA_RECHARGE_TICKS - 1 then
+              cart_ba_recharge <= '0'; -- cart_ba_drive_high follows one tick later: no decode glitch on BA
+            else
+              cart_ba_recharge_cnt <= cart_ba_recharge_cnt + 1;
+            end if;
+          end if;
+        else
+          cart_ba_drive_high   <= '0';
+          cart_ba_recharge_cnt <= 0;
+        end if;
+      else
+        core_dma_grace       <= '0';
+        core_dma_grace_rd    <= '0';
+        core_dma_grace_cnt   <= 0;
+        core_dma_grace_sw    <= '0';
+        core_dma_sense_cyc   <= '0';
+        core_dma_sense_rel   <= '0';
+        core_dma_sense_dec   <= '0';
+        core_dma_sense_wr    <= '0';
+        core_dma_sense_rd    <= '0';
+        core_dma_grace_armed <= '0';
+        core_dma_last_we     <= '0';
+        core_dma_last_valid  <= '0';
+        core_dma_prev_we     <= '0';
+        core_dma_prev_valid  <= '0';
+        -- 4. No cartridge on the bus: keep the recharge primed, so that the first ticks of a
+        --    DMA are spent like the ticks after a stall, with the transceiver driven: BA as the
+        --    VIC has it, R/W, /IO1 and /IO2 high. See the comment block above.
+        cart_ba_recharge     <= '1';
+        cart_ba_drive_high   <= core_ba;
+        cart_ba_recharge_cnt <= 0;
+      end if;
+    end if;
+  end process cart_dma_ba_proc;
 
   -- Handle signals that go to the Expansion Port hardware
   handle_hardware_expansion_proc : process (all)
@@ -1616,20 +2023,23 @@ begin
       cart_reset_o    <= reset_core_int_n when cart_reset_counter = 0 and cart_res_flckr_ign = 0 else '1';
       cart_reset_oe_o <= not cart_reset_o;
 
-      -- Directly use the core's phi2, dotclock and BA signal for the physical output...
+      -- Directly use the core's phi2 and BA signal for the physical output, the dot clock
+      -- shaped to a 50 % square wave (see cart_dotclk_shape_proc, issue #259)...
       cart_phi2_o     <= core_phi2;
-      cart_dotclock_o <= core_dotclk;
+      cart_dotclock_o <= cart_dotclk_q;
       cart_ba_o       <= core_ba;
 
       -- ...but use registered versions of address, ROML, ROMH, IO1, IO2 and RW to avoid glitches.
+      -- ROML, ROMH, IO1 and IO2 come from registers of their own (cart_pin_*_n_q), so that the select
+      -- of a CPU access is asserted one tick after its address.
       --
       -- See comment block before cart_output_pipeline_proc to understand the separation
       -- of unregistered and registered signals here.
       cart_a_o        <= cart_out_a_q;      -- Ultimax override is baked in via cart_out_a
-      cart_roml_o     <= cart_out_roml_n_q;
-      cart_romh_o     <= cart_out_romh_n_q;
-      cart_io1_o      <= cart_out_io1_n_q;
-      cart_io2_o      <= cart_out_io2_n_q;
+      cart_roml_o     <= cart_pin_roml_n_q;
+      cart_romh_o     <= cart_pin_romh_n_q;
+      cart_io1_o      <= cart_pin_io1_n_q;
+      cart_io2_o      <= cart_pin_io2_n_q;
       cart_rw_o       <= cart_out_rw_q;
 
       -- Connect physical input lines (use registered signals to avoid metastability)
@@ -1647,13 +2057,14 @@ begin
       --
       -- Envelope on the level-shifter direction (cart_data_oe_o) AND on the outgoing
       -- write data (cart_d_o): the live decode opens the cart-read / cart-write window
-      -- one clk_main_i tick before the cart pins (/ROML, /ROMH, /IO1, /IO2, R/W, A0..A15)
-      -- update, and the registered decode keeps it open for one tick after the pins
-      -- update again. That gives the cart "release early" / "drive early" at the leading
-      -- edge of an access (a small bus-settle margin before /ROML asserts) and "hold
-      -- late" at the trailing edge (no FPGA-vs-cart contention while /ROML still shows
-      -- asserted at the connector). Also kills combinational-glitch propagation onto
-      -- F_DATA_DIR for the same reason the strobe pipeline kills it onto the strobes.
+      -- one clk_main_i tick before the cart pins R/W and A0..A15 update and two ticks
+      -- before /ROML, /ROMH, /IO1 or /IO2 is asserted, and the registered decode keeps
+      -- it open until the pins update again (the edge into tick 1, at which the selects
+      -- rise). That gives the cart "release early" / "drive early" at the leading edge
+      -- of an access (a bus-settle margin before /ROML asserts) and "hold late" at the
+      -- trailing edge (the FPGA drives the data bus again only at the edge at which
+      -- /ROML rises). Also kills combinational-glitch propagation onto F_DATA_DIR for
+      -- the same reason the strobe pipeline kills it onto the strobes.
 
       if cart_in_dma_n_q = '0' then
         -- When changing to DMA mode, we first set the FPGA pins to input (tristate)
@@ -1670,18 +2081,77 @@ begin
         cart_d_o       <= core_dma_din;
         cart_data_oe_o <= cart_in_rw_q;
 
-        if core_ba = '0' then
-          -- When in DMA mode we need to sense the cart_in_rw_q pin. However, we also need to drive the cart_ba_o output.
-          -- Due to a hardware limitation, we can not do both at the same time. Fortunately, we don't need to,
-          -- since when BA is to be driven low, we don't care about the RW signal.
-          -- When VIC needs the bus, set cartridge signals to safe values
+        if core_ba = '0' and core_dma_grace = '1' then
+          -- Issue #259: grace cycle(s) after a served cartridge access, the part of a VIC stall in
+          -- which a real C64 still answers the bus (AEC high). The MOS 8726 REC still accesses the
+          -- bus there: the next write of a fetch in the first BA-low cycle, or a read that it
+          -- holds through the first three (the next read of a stash or a verify, or the read a
+          -- swap performs in the first one; see comment block at cart_dma_ba_proc). Serve it in
+          -- the cartridge's own direction, and drive R/W like the cartridge does, so there is no
+          -- bus fight.
           cart_ctrl_oe_o <= '1';
           cart_ba_o      <= '0';
           cart_io1_o     <= '1';
           cart_io2_o     <= '1';
+          core_dma_we    <= '0';
+          cart_data_oe_o <= '0';
+          if core_dma_grace_rd = '1' then
+            -- stash, verify, swap: the cartridge reads, in this and in the next grace cycles.
+            -- Drive the read data (cart_d_o carries core_dma_din for the address the cartridge
+            -- shows, see above) without an address gate: a fixed-C64-address transfer reads the
+            -- same address again, and read data driven at an idle cartridge harms nothing.
+            cart_rw_o      <= '1';
+            cart_data_oe_o <= '1';
+            if core_dma_sense_cyc = '1' then
+              -- The second grace cycle after a swap's write. The REC holds the read of the first
+              -- BA-low cycle here, unless that read was the last one of its transfer: then it
+              -- writes the byte in this cycle and the transfer is over (see comment block at
+              -- cart_dma_ba_proc). So the data bus is left to the cartridge, the transceiver is
+              -- released for C_CART_DMA_SENSE_TICKS to sense R/W, and from the tick after them
+              -- the cycle is served in the direction that cart_in_rw_q shows: BA low again and
+              -- R/W driven at that level (cart_in_rw_q then reads back the FPGA's own drive and
+              -- keeps it), a write reaches the RAM like any DMA write, a held read gets its data
+              -- one tick later for the rest of the cycle (the REC latches again in the third
+              -- BA-low cycle, which is served as a read from its start).
+              cart_ctrl_oe_o <= not core_dma_sense_rel;
+              cart_data_oe_o <= core_dma_sense_rd;
+              if core_dma_sense_dec = '1' then
+                cart_rw_o   <= cart_in_rw_q;
+                core_dma_we <= not cart_in_rw_q;
+              end if;
+            end if;
+          else
+            -- fetch: accept the write of the next byte. The same address gate keeps an idle
+            -- cartridge (bus-held previous address) from writing stale data into RAM; a fetch to
+            -- a fixed C64 address therefore still loses this one write, as before.
+            cart_rw_o <= '0';
+            if cart_in_a_q = core_dma_last_addr_p1 then
+              core_dma_we <= '1';
+            end if;
+          end if;
+        elsif core_ba = '0' or cart_ba_recharge = '1' then
+          -- When in DMA mode we need to sense the cart_in_rw_q pin. However, we also need to drive the cart_ba_o output.
+          -- Due to a hardware limitation, we can not do both at the same time. Fortunately, we don't need to,
+          -- since when BA is to be driven low, we don't care about the RW signal.
+          -- When VIC needs the bus, set cartridge signals to safe values.
+          -- Issue #259: after the stall the same branch drives BA actively HIGH for
+          -- C_CART_BA_RECHARGE_TICKS (cart_ba_recharge, cart_ba_drive_high, see comment block at
+          -- cart_dma_ba_proc). As long as the FPGA drives the transceiver, cart_in_rw_q only
+          -- reads back our own level, so the RAM write enable is forced off explicitly.
+          -- BA is never driven high against the VIC: when a stall begins while a DMA is being
+          -- handed over, cart_ba_drive_high (primed with core_ba while no cartridge has the bus,
+          -- cleared one tick after BA fell) is one tick behind.
+          cart_ctrl_oe_o <= '1';
+          cart_ba_o      <= cart_ba_drive_high and core_ba;
+          cart_io1_o     <= '1';
+          cart_io2_o     <= '1';
           cart_rw_o      <= '1';
+          core_dma_we    <= '0';
           cart_data_oe_o <= '0'; -- Leave data bus floating
         end if;
+      elsif cart_quiet_q = '1' then
+        -- The C64 is in reset: the data bus is released like the other lines are quiet (cart_quiet_proc)
+        cart_data_oe_o <= '0';
       -- exp_port_we instead of c64_ram_we: a waiting turbo-mode write behaves as a read (see exp_port_we)
       elsif (exp_port_we = '0' and cart_out_sel = '1') or (cart_out_rw_q = '1' and cart_out_sel_q = '1') then
         cart_data_oe_o <= '0';                  -- input (FPGA tri-stated, cart may drive)

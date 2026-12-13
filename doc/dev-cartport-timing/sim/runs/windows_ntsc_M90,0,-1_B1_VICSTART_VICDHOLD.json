@@ -1,0 +1,1378 @@
+[
+{
+"knob": "VICDHOLD",
+"test": 3,
+"std": "NTSC",
+"crit": "vic",
+"extra": {
+"MEM": 0
+},
+"rel": 370,
+"lo": 362,
+"lo_open": false,
+"hi": 699,
+"hi_open": false,
+"rel_pass": true,
+"start": 370,
+"runs": 21,
+"seen": [
+[
+355,
+false
+],
+[
+360,
+false
+],
+[
+361,
+false
+],
+[
+362,
+true
+],
+[
+365,
+true
+],
+[
+370,
+true
+],
+[
+375,
+true
+],
+[
+385,
+true
+],
+[
+405,
+true
+],
+[
+445,
+true
+],
+[
+525,
+true
+],
+[
+685,
+true
+],
+[
+693,
+true
+],
+[
+697,
+true
+],
+[
+699,
+true
+],
+[
+700,
+false
+],
+[
+701,
+false
+],
+[
+718,
+false
+],
+[
+751,
+false
+],
+[
+817,
+false
+],
+[
+950,
+false
+]
+],
+"variant": "B1"
+},
+{
+"knob": "VICDHOLD",
+"test": 2,
+"std": "NTSC",
+"crit": "vic",
+"extra": {
+"MEM": 0
+},
+"rel": 370,
+"lo": 362,
+"lo_open": false,
+"hi": 699,
+"hi_open": false,
+"rel_pass": true,
+"start": 370,
+"runs": 21,
+"seen": [
+[
+355,
+false
+],
+[
+360,
+false
+],
+[
+361,
+false
+],
+[
+362,
+true
+],
+[
+365,
+true
+],
+[
+370,
+true
+],
+[
+375,
+true
+],
+[
+385,
+true
+],
+[
+405,
+true
+],
+[
+445,
+true
+],
+[
+525,
+true
+],
+[
+685,
+true
+],
+[
+693,
+true
+],
+[
+697,
+true
+],
+[
+699,
+true
+],
+[
+700,
+false
+],
+[
+701,
+false
+],
+[
+718,
+false
+],
+[
+751,
+false
+],
+[
+817,
+false
+],
+[
+950,
+false
+]
+],
+"variant": "B1"
+},
+{
+"knob": "VICSTART",
+"test": 2,
+"std": "NTSC",
+"crit": "vic",
+"extra": {
+"MEM": 0
+},
+"rel": 220,
+"lo": 82,
+"lo_open": false,
+"hi": 323,
+"hi_open": false,
+"rel_pass": true,
+"start": 220,
+"runs": 24,
+"seen": [
+[
+65,
+false
+],
+[
+75,
+false
+],
+[
+80,
+false
+],
+[
+81,
+false
+],
+[
+82,
+true
+],
+[
+85,
+true
+],
+[
+105,
+true
+],
+[
+145,
+true
+],
+[
+185,
+true
+],
+[
+205,
+true
+],
+[
+215,
+true
+],
+[
+220,
+true
+],
+[
+225,
+true
+],
+[
+235,
+true
+],
+[
+255,
+true
+],
+[
+295,
+true
+],
+[
+315,
+true
+],
+[
+320,
+true
+],
+[
+322,
+true
+],
+[
+323,
+true
+],
+[
+324,
+false
+],
+[
+325,
+false
+],
+[
+335,
+false
+],
+[
+375,
+false
+]
+],
+"variant": "B1"
+},
+{
+"knob": "VICSTART",
+"test": 3,
+"std": "NTSC",
+"crit": "vic",
+"extra": {
+"MEM": 0
+},
+"rel": 220,
+"lo": 82,
+"lo_open": false,
+"hi": 323,
+"hi_open": false,
+"rel_pass": true,
+"start": 220,
+"runs": 24,
+"seen": [
+[
+65,
+false
+],
+[
+75,
+false
+],
+[
+80,
+false
+],
+[
+81,
+false
+],
+[
+82,
+true
+],
+[
+85,
+true
+],
+[
+105,
+true
+],
+[
+145,
+true
+],
+[
+185,
+true
+],
+[
+205,
+true
+],
+[
+215,
+true
+],
+[
+220,
+true
+],
+[
+225,
+true
+],
+[
+235,
+true
+],
+[
+255,
+true
+],
+[
+295,
+true
+],
+[
+315,
+true
+],
+[
+320,
+true
+],
+[
+322,
+true
+],
+[
+323,
+true
+],
+[
+324,
+false
+],
+[
+325,
+false
+],
+[
+335,
+false
+],
+[
+375,
+false
+]
+],
+"variant": "B1"
+},
+{
+"knob": "VICSTART",
+"test": 2,
+"std": "NTSC",
+"crit": "vic",
+"extra": {},
+"rel": 220,
+"lo": 82,
+"lo_open": false,
+"hi": 323,
+"hi_open": false,
+"rel_pass": true,
+"start": 220,
+"runs": 24,
+"seen": [
+[
+65,
+false
+],
+[
+75,
+false
+],
+[
+80,
+false
+],
+[
+81,
+false
+],
+[
+82,
+true
+],
+[
+85,
+true
+],
+[
+105,
+true
+],
+[
+145,
+true
+],
+[
+185,
+true
+],
+[
+205,
+true
+],
+[
+215,
+true
+],
+[
+220,
+true
+],
+[
+225,
+true
+],
+[
+235,
+true
+],
+[
+255,
+true
+],
+[
+295,
+true
+],
+[
+315,
+true
+],
+[
+320,
+true
+],
+[
+322,
+true
+],
+[
+323,
+true
+],
+[
+324,
+false
+],
+[
+325,
+false
+],
+[
+335,
+false
+],
+[
+375,
+false
+]
+],
+"variant": "B1"
+},
+{
+"knob": "VICSTART",
+"test": 3,
+"std": "NTSC",
+"crit": "vic",
+"extra": {},
+"rel": 220,
+"lo": 82,
+"lo_open": false,
+"hi": 323,
+"hi_open": false,
+"rel_pass": true,
+"start": 220,
+"runs": 24,
+"seen": [
+[
+65,
+false
+],
+[
+75,
+false
+],
+[
+80,
+false
+],
+[
+81,
+false
+],
+[
+82,
+true
+],
+[
+85,
+true
+],
+[
+105,
+true
+],
+[
+145,
+true
+],
+[
+185,
+true
+],
+[
+205,
+true
+],
+[
+215,
+true
+],
+[
+220,
+true
+],
+[
+225,
+true
+],
+[
+235,
+true
+],
+[
+255,
+true
+],
+[
+295,
+true
+],
+[
+315,
+true
+],
+[
+320,
+true
+],
+[
+322,
+true
+],
+[
+323,
+true
+],
+[
+324,
+false
+],
+[
+325,
+false
+],
+[
+335,
+false
+],
+[
+375,
+false
+]
+],
+"variant": "B1"
+},
+{
+"knob": "VICDHOLD",
+"test": 3,
+"std": "NTSC",
+"crit": "vic",
+"extra": {},
+"rel": 370,
+"lo": 272,
+"lo_open": false,
+"hi": 699,
+"hi_open": false,
+"rel_pass": true,
+"start": 370,
+"runs": 27,
+"seen": [
+[
+215,
+false
+],
+[
+255,
+false
+],
+[
+265,
+false
+],
+[
+270,
+false
+],
+[
+271,
+false
+],
+[
+272,
+true
+],
+[
+275,
+true
+],
+[
+295,
+true
+],
+[
+335,
+true
+],
+[
+355,
+true
+],
+[
+365,
+true
+],
+[
+370,
+true
+],
+[
+375,
+true
+],
+[
+385,
+true
+],
+[
+405,
+true
+],
+[
+445,
+true
+],
+[
+525,
+true
+],
+[
+685,
+true
+],
+[
+693,
+true
+],
+[
+697,
+true
+],
+[
+699,
+true
+],
+[
+700,
+false
+],
+[
+701,
+false
+],
+[
+718,
+false
+],
+[
+751,
+false
+],
+[
+817,
+false
+],
+[
+950,
+false
+]
+],
+"variant": "B1"
+},
+{
+"knob": "VICDHOLD",
+"test": 2,
+"std": "NTSC",
+"crit": "vic",
+"extra": {},
+"rel": 370,
+"lo": 272,
+"lo_open": false,
+"hi": 699,
+"hi_open": false,
+"rel_pass": true,
+"start": 370,
+"runs": 27,
+"seen": [
+[
+215,
+false
+],
+[
+255,
+false
+],
+[
+265,
+false
+],
+[
+270,
+false
+],
+[
+271,
+false
+],
+[
+272,
+true
+],
+[
+275,
+true
+],
+[
+295,
+true
+],
+[
+335,
+true
+],
+[
+355,
+true
+],
+[
+365,
+true
+],
+[
+370,
+true
+],
+[
+375,
+true
+],
+[
+385,
+true
+],
+[
+405,
+true
+],
+[
+445,
+true
+],
+[
+525,
+true
+],
+[
+685,
+true
+],
+[
+693,
+true
+],
+[
+697,
+true
+],
+[
+699,
+true
+],
+[
+700,
+false
+],
+[
+701,
+false
+],
+[
+718,
+false
+],
+[
+751,
+false
+],
+[
+817,
+false
+],
+[
+950,
+false
+]
+],
+"variant": "B1"
+},
+{
+"knob": "VICSTART",
+"test": 2,
+"std": "NTSC",
+"crit": "vic",
+"extra": {
+"MEM": -1
+},
+"rel": 220,
+"lo": 82,
+"lo_open": false,
+"hi": 323,
+"hi_open": false,
+"rel_pass": true,
+"start": 220,
+"runs": 24,
+"seen": [
+[
+65,
+false
+],
+[
+75,
+false
+],
+[
+80,
+false
+],
+[
+81,
+false
+],
+[
+82,
+true
+],
+[
+85,
+true
+],
+[
+105,
+true
+],
+[
+145,
+true
+],
+[
+185,
+true
+],
+[
+205,
+true
+],
+[
+215,
+true
+],
+[
+220,
+true
+],
+[
+225,
+true
+],
+[
+235,
+true
+],
+[
+255,
+true
+],
+[
+295,
+true
+],
+[
+315,
+true
+],
+[
+320,
+true
+],
+[
+322,
+true
+],
+[
+323,
+true
+],
+[
+324,
+false
+],
+[
+325,
+false
+],
+[
+335,
+false
+],
+[
+375,
+false
+]
+],
+"variant": "B1"
+},
+{
+"knob": "VICDHOLD",
+"test": 2,
+"std": "NTSC",
+"crit": "vic",
+"extra": {
+"MEM": -1
+},
+"rel": 370,
+"lo": 0,
+"lo_open": true,
+"hi": 699,
+"hi_open": false,
+"rel_pass": true,
+"start": 370,
+"runs": 23,
+"seen": [
+[
+0,
+true
+],
+[
+55,
+true
+],
+[
+215,
+true
+],
+[
+295,
+true
+],
+[
+335,
+true
+],
+[
+355,
+true
+],
+[
+365,
+true
+],
+[
+370,
+true
+],
+[
+375,
+true
+],
+[
+385,
+true
+],
+[
+405,
+true
+],
+[
+445,
+true
+],
+[
+525,
+true
+],
+[
+685,
+true
+],
+[
+693,
+true
+],
+[
+697,
+true
+],
+[
+699,
+true
+],
+[
+700,
+false
+],
+[
+701,
+false
+],
+[
+718,
+false
+],
+[
+751,
+false
+],
+[
+817,
+false
+],
+[
+950,
+false
+]
+],
+"variant": "B1"
+},
+{
+"knob": "VICSTART",
+"test": 3,
+"std": "NTSC",
+"crit": "vic",
+"extra": {
+"MEM": -1
+},
+"rel": 220,
+"lo": 82,
+"lo_open": false,
+"hi": 323,
+"hi_open": false,
+"rel_pass": true,
+"start": 220,
+"runs": 24,
+"seen": [
+[
+65,
+false
+],
+[
+75,
+false
+],
+[
+80,
+false
+],
+[
+81,
+false
+],
+[
+82,
+true
+],
+[
+85,
+true
+],
+[
+105,
+true
+],
+[
+145,
+true
+],
+[
+185,
+true
+],
+[
+205,
+true
+],
+[
+215,
+true
+],
+[
+220,
+true
+],
+[
+225,
+true
+],
+[
+235,
+true
+],
+[
+255,
+true
+],
+[
+295,
+true
+],
+[
+315,
+true
+],
+[
+320,
+true
+],
+[
+322,
+true
+],
+[
+323,
+true
+],
+[
+324,
+false
+],
+[
+325,
+false
+],
+[
+335,
+false
+],
+[
+375,
+false
+]
+],
+"variant": "B1"
+},
+{
+"knob": "VICDHOLD",
+"test": 3,
+"std": "NTSC",
+"crit": "vic",
+"extra": {
+"MEM": -1
+},
+"rel": 370,
+"lo": 0,
+"lo_open": true,
+"hi": 699,
+"hi_open": false,
+"rel_pass": true,
+"start": 370,
+"runs": 23,
+"seen": [
+[
+0,
+true
+],
+[
+55,
+true
+],
+[
+215,
+true
+],
+[
+295,
+true
+],
+[
+335,
+true
+],
+[
+355,
+true
+],
+[
+365,
+true
+],
+[
+370,
+true
+],
+[
+375,
+true
+],
+[
+385,
+true
+],
+[
+405,
+true
+],
+[
+445,
+true
+],
+[
+525,
+true
+],
+[
+685,
+true
+],
+[
+693,
+true
+],
+[
+697,
+true
+],
+[
+699,
+true
+],
+[
+700,
+false
+],
+[
+701,
+false
+],
+[
+718,
+false
+],
+[
+751,
+false
+],
+[
+817,
+false
+],
+[
+950,
+false
+]
+],
+"variant": "B1"
+}
+]
