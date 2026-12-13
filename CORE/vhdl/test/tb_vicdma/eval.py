@@ -247,11 +247,11 @@ for r in DMA_RUNS:
           f"BA driven high while the VIC has it low: {v(r, 'ba_hi_vic_lo')} ticks")
 
 print("C10 the turbo mode (issue #87) with a DMA cartridge: no access waits in a DMA cycle, /IO1 and /IO2 only in clean cycles "
-      "and never while a cartridge holds /DMA, R/W never low for an access that waits, every /IO1 pulse one write (CPU_LOOP)")
+      "and never while a cartridge holds /DMA, R/W never low for an access that waits nor in ticks 1 to 16, every /IO1 pulse one write (CPU_LOOP)")
 for r in RUNS:
     viol = {k: v(r, k) for k in ('viol_deferred_in_dma', 'viol_select_after_turbo', 'viol_rw_deferred', 'viol_select_in_dma',
-                                  'viol_io1_shape')}
-    check(f"C10 {r}", all(n == 0 for n in viol.values()) and 'viol_io1_shape' in S[r] and v(r, 'io1_pulses') == v(r, 'io1_writes'),
+                                  'viol_io1_shape', 'viol_rw_vic_half')}
+    check(f"C10 {r}", all(n == 0 for n in viol.values()) and 'viol_rw_vic_half' in S[r] and v(r, 'io1_pulses') == v(r, 'io1_writes'),
           f"turbo cycles {v(r, 'turbo_cycles')}, accesses waiting in {v(r, 'deferred_cycles')} cycles; DMAs {v(r, 'dma_starts')}, begun "
           f"after a turbo cycle {v(r, 'dma_starts_after_turbo')}, with an access waiting {v(r, 'dma_starts_with_deferred')} (a write to $DE00 "
           f"done after the DMA: {v(r, 'deferred_write_across_dma')}); first CPU cycle after a DMA with turbo slots "

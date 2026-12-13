@@ -1294,7 +1294,8 @@ MON = r'''
   -- (2) /IO1 or /IO2 low at the pins (the FPGA drives them, no DMA) only in a cycle in which the CPU has not
   -- completed an access before CYCLE_CPUC; (3) R/W low at the pins (no DMA) never for an access that waits; (4) every
   -- /IO1 pulse at the pins is one completed write to $DE00: low in ticks 18 to 31 and tick 0 of the next cycle, R/W
-  -- low throughout, and as many pulses as writes; (5) /IO1 and /IO2 never low while a cartridge holds /DMA.
+  -- low throughout, and as many pulses as writes; (5) /IO1 and /IO2 never low while a cartridge holds /DMA; (6) R/W never
+  -- low at the pins (the FPGA drives it, no DMA) in ticks 1 to 16: the core's write enable is on in the CPU half only.
   tb_cpu_loop <= CPU_LOOP = 1;
   tb_turbo_mon : process (clk_main_i)
     variable t : natural;
@@ -1305,7 +1306,7 @@ MON = r'''
     variable p_len, p_start : integer := -1;
     variable p_rwbad : boolean := false;
     variable n_turbo, n_def_ticks, n_def_cycles, n_v_def, n_v_sel, n_v_rw, n_v_dmasel, n_dma, n_dma_after_turbo,
-             n_dma_with_def, n_first_turbo, n_io1_pulses, n_io1_writes, n_io1_badshape, n_def_across : natural := 0;
+             n_dma_with_def, n_first_turbo, n_io1_pulses, n_io1_writes, n_io1_badshape, n_def_across, n_v_rwvic : natural := 0;
   begin
     if rising_edge(clk_main_i) then
       t := tb_p_cycle;
@@ -1334,6 +1335,7 @@ MON = r'''
       end if;
       if cart_ctrl_oe_o = '1' and cart_in_dma_n_q = '1' and cart_rw_o = '0' and def_q then n_v_rw := n_v_rw + 1; end if;
       if cart_ctrl_oe_o = '1' and cart_in_dma_n_q = '0' and (cart_io1_o = '0' or cart_io2_o = '0') then n_v_dmasel := n_v_dmasel + 1; end if;
+      if cart_ctrl_oe_o = '1' and cart_in_dma_n_q = '1' and cart_rw_o = '0' and t >= 1 and t <= 16 then n_v_rwvic := n_v_rwvic + 1; end if;
       def_q := core_cpu_deferred = '1';
       -- /IO1 pulses at the pins (as the cartridge sees the line: FPGA driven, no DMA)
       if cart_ctrl_oe_o = '1' and cart_in_dma_n_q = '1' and cart_io1_o = '0' then
@@ -1374,6 +1376,7 @@ MON = r'''
         report "STAT " & TAG & " viol_select_after_turbo " & integer'image(n_v_sel);
         report "STAT " & TAG & " viol_rw_deferred " & integer'image(n_v_rw);
         report "STAT " & TAG & " viol_select_in_dma " & integer'image(n_v_dmasel);
+        report "STAT " & TAG & " viol_rw_vic_half " & integer'image(n_v_rwvic);
       end if;
     end if;
   end process;
