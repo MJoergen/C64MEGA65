@@ -4,11 +4,10 @@ The C64 pulls the lines of its control ports low on R4, R5 and R6, and the 1 ms 
 
 ## 0. State
 
-As of 2026-12-11:
+As of 2026-12-13:
 
-* The change is on `develop` as WIP-V6-A30, on top of `8398d05` (WIP-V6-A29). It is simulated and reviewed. It is not synthesized with Vivado and not tested on any hardware.
-* Next is the Vivado build of the four boards (`SPEC.md` section 8 says what it has to show), then the hardware test with the section "Version WIP-V6-A30" of `tests/README.md`. paich64 has a SNES pad on a "Trap Them" adapter and a keypad; the author of Joyride (dillof on GitHub) wrote in issue #98 that he gave such hardware to paich64 and to MJoergen, and offered his help.
-* The documentation issue for the user's manual is https://github.com/Kugelblitz360/C64MEGA65DOCS/issues/44; it gets a comment with the confirmed devices after the hardware test. It offers a sentence on devices with strong outputs (section 4) and leaves the choice to the author of the manual.
+* The change is on `develop` as WIP-V6-A30, on top of `8398d05` (WIP-V6-A29), built from `d738a0e`. It is simulated, reviewed and confirmed on hardware (section 3.5); issue #98 is closed.
+* The documentation issue for the user's manual is https://github.com/Kugelblitz360/C64MEGA65DOCS/issues/44, with the confirmed devices in a comment. It offers a sentence on devices with strong outputs (section 4) and leaves the choice to the author of the manual.
 
 | Commits | Content |
 |---|---|
@@ -52,7 +51,7 @@ Run times on the Mac Studio (M5 Max) under `taskpolicy -b`: `tb_joyports/run.sh 
 
 ## 3. Verification record
 
-Everything below is simulation with GHDL (and nvc for the bench of issue #266). Nothing is synthesized with Vivado and nothing is tested on hardware.
+Sections 3.1 to 3.4 are simulation with GHDL (and nvc for the bench of issue #266). Section 3.5 is the test on hardware.
 
 The logic and its bench were written by one agent on a clone of its own, from `SPEC.md`. A second agent adapted the existing benches. A third, the reviewer, got the specification and the commits only and looked three times, each time with mutants of its own; its findings went back for follow-up commits.
 
@@ -140,9 +139,24 @@ On `c48bc2e6`, which changes `tb_amiga_ports.vhd` only, with 12 jobs: `CORE/vhdl
 
 The commits after `c48bc2e6` change no file that a bench reads, apart from the version string in `CORE/vhdl/config.vhd`, which no bench of this list compiles.
 
+### 3.5 Hardware test of WIP-V6-A30
+
+Reported in issue #98 on 2026-12-12 by dillof (R6) and paich64 (R6 and R3A), with the protocol of the comment there.
+
+| Test | Board | Result |
+|---|---|---|
+| SNES pad on the Trap Them adapter in Joyride 1.8 | R6 (both testers) | works in both ports and with `Flip joystick ports` on: every button and every combination, the pad is found when it is plugged in, no button appears by itself |
+| Atari CX21 keypad in Joyride | R6 (both testers) | every key, no other key with it |
+| `joylow.prg` | R6 (dillof) | pulls each line of each port low; lines that were not chosen stayed high in the combinations that were checked |
+| `joyecho.prg`, nothing in the ports | R6 (both testers), R3A (paich64) | 0 low reads of 200 on both ports |
+| `joyecho.prg` with the turbo | R6, R3A (paich64) | 0 on both ports, but Caps Lock could only be switched on after the port was entered, so the count (about 8 ms) was most likely over before the turbo was on: this step did not test the mask in turbo mode |
+| A game with two joysticks, typing with both plugged in | R6, R3A (paich64); a joystick with three buttons on R6 (dillof) | as in WIP-V6-A29 |
+
+Not tested on hardware: R4 and R5, the mask in turbo mode, a multimeter reading of the voltages (dillof does not say how he observed the lines), and the devices other than the two above.
+
 ## 4. Open points
 
-* Nobody on the team has measured a line on the hardware yet; section 9 of `SPEC.md` lists what the hardware has to show.
+* The rise time of a line is not measured on the hardware; what is known is that a released line reads high again 3.9 µs later on R6 and R3A with nothing plugged in (section 3.5).
 * The schematics of R4 and R5 are not public; their output circuit is taken to be the one of R6 (`RESEARCH-board.md` section 6).
 * The rise time of a released line is an estimate (0.14 to 1.84 µs, `RESEARCH-board.md` section 7); on socket 2 the bus hold of the level shifter works against the pull-up. `tests/input-devices/joyecho.prg` shows on the hardware whether a line is high again 3.9 µs after its release; if it is not, `G_GUARD` is the value to raise.
 * A device that drives a line high with a push-pull output works against the board's driver while a program holds that line low (`RESEARCH-board.md` section 7). The keyboard scan of the KERNAL does that on socket 2 sixty times per second (38 cycles, more while a key is held), so every running C64 program is such a program. The data output of a SNES pad on its adapter is such an output too, but a weak one: about 6 mA by the model of that section, against about 5.5 mA on a real C64. The case to watch is a strong output of a device that was never meant for a C64 port; the review names a Sega Mega Drive pad (74HC157) as an example, which nobody checked against a schematic. The MEGA65 core has the same exposure on the same boards.
