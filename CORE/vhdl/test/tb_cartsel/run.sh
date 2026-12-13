@@ -58,9 +58,13 @@
 #            in this scenario), q5, q7
 #   full     default plus q3 (random, about 7 minutes alone), q5r3, q5r4, q6
 #
+# With the turbo work (issue #87) in main.vhd, the generator splices exp_port_we and ties the turbo off
+# (see the header of tb_cartquiet/run.sh); the bench holds for the turbo off only.
+#
 # Environment: GHDL (default /usr/local/bin/ghdl); JOBS (parallel simulations, default 2); MAIN (the
-# main.vhd under test, default the working tree's); RUNS (overrides the scenario list); KEEP=1 keeps the
-# build directory. Prints "RESULT: PASS" or "RESULT: FAIL ..."; exit status 0 only on PASS.
+# main.vhd under test, default the working tree's); RUNS (overrides the scenario list; a board suffix
+# runs a scenario on another board, e.g. q8r3); CORE_RTL (core files from another folder, see
+# tb_cartquiet/run.sh); KEEP=1 keeps the build directory. Prints "RESULT: PASS" or "RESULT: FAIL ..."; exit status 0 only on PASS.
 set -u
 MODE="${1:-default}"
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
@@ -79,7 +83,7 @@ RUNOPTS=(--max-stack-alloc=0 --ieee-asserts=disable)
 BUILD="$(mktemp -d "${TMPDIR:-/tmp}/tb_cartsel.XXXXXX")"
 if [ "${KEEP:-0}" = 1 ]; then echo "build directory: $BUILD"; else trap 'rm -rf "$BUILD"' EXIT; fi
 fail() { echo "RESULT: FAIL $*"; exit 1; }
-RTL="$REPO/CORE/C64_MiSTerMEGA65/rtl"
+RTL="${CORE_RTL:-$REPO/CORE/C64_MiSTerMEGA65/rtl}"   # CORE_RTL: the core files from another folder (fpga64_sid_iec, bus logic, VIC-II, spram, dprom)
 SELF=1 python3 -I "$HERE/../tb_cartquiet/gen_tb.py" "$MAIN" "$MAIN" "$RTL/fpga64_sid_iec.vhd" "$BUILD" || fail "bench generation"
 cd "$BUILD" || exit 2
 for f in "$RTL/spram.vhd" "$RTL/dprom.vhd" "$REPO/M2M/vhdl/tdp_ram.vhd" "$REPO/M2M/vhdl/2port2clk_ram.vhd" \
@@ -94,6 +98,7 @@ run() { # tag
     q2|q3|q4|q5|q6|q7|q8) g=("-gSCEN=$tag") ;;
     q5r3) g=("-gSCEN=q5" "-gG_BOARD=MEGA65_R3") ;;
     q5r4) g=("-gSCEN=q5" "-gG_BOARD=MEGA65_R4") ;;
+    q[2-8]r[3-6]) g=("-gSCEN=${tag%r?}" "-gG_BOARD=MEGA65_R${tag##*r}") ;;   # any scenario on another board, e.g. q3r3
     *) echo "unknown run $tag"; return ;;
   esac
   local t0; t0=$(date +%s)

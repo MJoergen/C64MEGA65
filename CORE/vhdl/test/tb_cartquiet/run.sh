@@ -47,10 +47,28 @@
 # cannot tell a select that falls one tick after the address from one that falls half a tick after it
 # (CORE/vhdl/test/tb_idun checks that property).
 #
+# The turbo mode (issue #87): in a main.vhd that has it, gen_tb.py splices exp_port_we (the write enable of
+# the port: R/W register and data bus direction) and the turbo mode as the core gets it, and ties the turbo
+# OFF (c64_turbo_mode_i = c64_turbo_speed_i = "00", EF3 heuristics and Smart detector idle). The expectations
+# of this bench hold for the turbo off only, and the checker also requires, in every tick after the
+# power-up cycle, core_cpu_deferred = '0' (no metavalue either), exp_port_we = c64_ram_we, io_enable = '1'
+# while the CPU has the bus and at CYCLE_CPUC (so the io_enable gates of fpga64_buslogic.vhd and the CPUC
+# clause of cpu_cyc are transparent) and turbo_m = "000" ("STAT turbo off" line, with the power-up cycle
+# counted apart). Running it with the turbo on would need a reference that knows exp_port_we and a CPU stub
+# with the turbo slots.
+#
+# SELF=1 DIFF=1 REF=c1ddab15 is the direct differential against a text that already has both rules
+# (WIP-V6-A24X4): no transformation of the reference, no exception inside the quiet window, every output
+# of the reference processes and the four pin registers compared in every tick.
+#
 # Environment: GHDL (default /usr/local/bin/ghdl); JOBS (parallel simulations, default 4); MAIN (the
 # main.vhd under test, default the working tree's); REF (a commit for the reference text, default
-# af35472) or REF_FILE (a file); DIFF=1 (see above); RUNS (subset, e.g. "q4 q5"); KEEP=1 keeps the build
-# directory.
+# af35472) or REF_FILE (a file); DIFF=1 (see above); SELF=1 (no transformation of the reference, see
+# tb_cartsel); RUNS (subset, e.g. "q4 q5"; any scenario takes a board suffix, e.g. q3r3 or q8r4); CORE_RTL
+# (a folder with the core files fpga64_sid_iec.vhd, fpga64_buslogic.vhd, video_vicII_656x.vhd, spram.vhd,
+# dprom.vhd, default the submodule's rtl); DUMP=1 (gen_tb.py writes a trace of the port, one line per tick
+# in which a port output, the C64 RAM interface or the reset changes, to dump_<scenario>_<board>.txt in
+# the build directory: for comparing two trees on the same stimulus); KEEP=1 keeps the build directory.
 # Prints "RESULT: PASS" or "RESULT: FAIL ..."; exit status 0 only on PASS.
 set -u
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
@@ -65,7 +83,7 @@ RUNOPTS=(--max-stack-alloc=0 --ieee-asserts=disable)
 BUILD="$(mktemp -d "${TMPDIR:-/tmp}/tb_cartquiet.XXXXXX")"
 if [ "${KEEP:-0}" = 1 ]; then echo "build directory: $BUILD"; else trap 'rm -rf "$BUILD"' EXIT; fi
 fail() { echo "RESULT: FAIL $*"; exit 1; }
-RTL="$REPO/CORE/C64_MiSTerMEGA65/rtl"
+RTL="${CORE_RTL:-$REPO/CORE/C64_MiSTerMEGA65/rtl}"   # CORE_RTL: the core files from another folder (fpga64_sid_iec, bus logic, VIC-II, spram, dprom)
 if [ -n "${REF_FILE:-}" ]; then
   cp "$REF_FILE" "$BUILD/main_ref.vhd" || fail "reference file"
 else
@@ -85,6 +103,7 @@ run() { # tag
     q2|q3|q4|q5|q6|q7|q8) g=("-gSCEN=$tag") ;;
     q5r3) g=("-gSCEN=q5" "-gG_BOARD=MEGA65_R3") ;;
     q5r4) g=("-gSCEN=q5" "-gG_BOARD=MEGA65_R4") ;;
+    q[2-8]r[3-6]) g=("-gSCEN=${tag%r?}" "-gG_BOARD=MEGA65_R${tag##*r}") ;;   # any scenario on another board, e.g. q3r3
     *) echo "unknown run $tag"; return ;;
   esac
   local t0; t0=$(date +%s)

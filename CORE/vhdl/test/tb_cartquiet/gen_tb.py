@@ -32,7 +32,8 @@ Spliced from both main.vhd texts: cpu_data_in_proc, c64_ram_we_o, cart_out_a, ca
 cart_output_pipeline_proc, cart_input_pipeline_proc, cart_dotclk_shape_proc, cart_dma_ba_proc,
 handle_hardware_expansion_proc, handle_cores_expansion_port_signals_proc, hard_reset_proc,
 mode_change_reset_proc, mode_reset, combined_reset_proc, handle_cold_start_proc,
-handle_cartridge_triggered_resets_proc, and cart_quiet_proc where the text has it.
+handle_cartridge_triggered_resets_proc, and cart_quiet_proc where the text has it; in a text with the
+turbo work (issue #87) also exp_port_we, core_turbo_mode and turbo_ef3_pause, with the turbo tied off.
 If an anchor disappears from the RTL, this script fails loudly."""
 import os, random, re, sys
 
@@ -234,6 +235,10 @@ tb_p_cpuHasBus  <= cpuHasBus;
 tb_p_dma_active <= dma_active;
 tb_p_enableCpu  <= enableCpu;
 tb_p_enableVic  <= enableVic;
+-- turbo work (issue #87): with the turbo off, io_enable is '1' while the CPU has the bus, and turbo_m is "000"
+tb_p_io_enable  <= io_enable;
+tb_p_turbo_m    <= turbo_m;
+tb_p_sysEnable  <= sysEnable;
 '''
 k = red.rindex("end architecture;")
 red = red[:k] + STUBS + "\n" + red[k:]
@@ -272,6 +277,17 @@ PORT_PIECES = [
     ("handle_cartridge_triggered_resets_proc", "  handle_cartridge_triggered_resets_proc : process (clk_main_i)", "  end process handle_cartridge_triggered_resets_proc;"),
 ]
 QUIET_PIECE = ("cart_quiet_proc", "  cart_quiet_proc : process (clk_main_i)", "  end process cart_quiet_proc;")
+# Pieces of the turbo work (issue #87) that the port reads, in a text that has them: exp_port_we, the write
+# enable of the port (the R/W register and the data bus direction take it instead of c64_ram_we), and the
+# turbo mode as the core gets it. A piece is spliced whenever the text declares the signal it drives (and
+# then its anchor must be there); otherwise the generator would tie the signal to a default ('1' for
+# exp_port_we: R/W low in every tick). The inputs of the turbo mode are tied below (TIE, turbo off).
+OPT_PIECES = [
+    ("exp_port_we", "exp_port_we", "  exp_port_we <= "),
+    ("core_turbo_mode(0)", "core_turbo_mode", "  core_turbo_mode(0) <= "),
+    ("core_turbo_mode(1)", "core_turbo_mode", "  core_turbo_mode(1) <= "),
+    ("turbo_ef3_pause", "turbo_ef3_pause", "  turbo_ef3_pause <= "),
+]
 
 
 def pieces_of(text, who, with_core):
@@ -282,6 +298,11 @@ def pieces_of(text, who, with_core):
         ps.append((name, between(text, a, b, who) if b else statement(text, a, who)))
     if QUIET_PIECE[1] in text:
         ps.append((QUIET_PIECE[0], between(text, QUIET_PIECE[1], QUIET_PIECE[2], who)))
+    for name, sig, a in OPT_PIECES:
+        if re.search(r'^\s*signal\s+' + re.escape(sig) + r'\s*:', strip_comments(text), re.M | re.I):
+            if text.count(a) != 1:
+                die(f"{who} declares {sig} but its assignment {a.strip()!r} is not there exactly once")
+            ps.append((name, statement(text, a, who)))
     return ps
 
 
@@ -383,6 +404,12 @@ TIE = {'pause_i': "'0'", 'clk_main_speed_i': "31527778", 'c64_rom_i': '"01"',
        'c64_cia_ver_i': "'0'", 'c64rom_we_i': "'0'", 'c64_clk_sd_i': "'0'", 'cartridge_loading_i': "'0'",
        'crt_bank_wait_i': "'0'", 'reu_dma_req': "'0'", 'reu_irq': "'0'", 'reu_dma_we': "'0'", 'reu_oe': "'0'",
        'crt_roml_we': "'0'", 'crt_ioe_wr_ena': "'0'", 'crt_iof_wr_ena': "'0'", 'crt_nmi': "'0'"}
+# The turbo mode (issue #87), in a text that has it: OFF, explicitly. The expectations of this bench (the
+# reference processes, which know no turbo) hold for the turbo off only; the checker then also requires
+# core_cpu_deferred = '0' and io_enable = '1' while the CPU has the bus (see TURBOCHK). The EF3 heuristics
+# (cart_heur_busy) and the Smart detector (turbo_disk_access) are not spliced: idle.
+TURBO_OFF = {'c64_turbo_mode_i': '"00"', 'c64_turbo_speed_i': '"00"', 'cart_heur_busy': "'0'", 'turbo_disk_access': "'0'"}
+TIE.update(TURBO_OFF)
 
 uneed = closure(idents(uspliced) | set(rin), udecl, uports)
 for n in rin:
@@ -551,6 +578,8 @@ package tb_cartquiet_pkg is
 
   -- read-only probes, assigned inside fpga64_sid_iec_tb.vhd
   signal tb_p_reset, tb_p_cpuHasBus, tb_p_dma_active, tb_p_enableCpu, tb_p_enableVic : std_logic;
+  signal tb_p_io_enable, tb_p_sysEnable : std_logic;
+  signal tb_p_turbo_m    : std_logic_vector(2 downto 0);
   signal tb_p_cycle      : natural;              -- sysCycle'pos: 0 = CYCLE_EXT0 .. 31 = CYCLE_CPUF
   signal tb_p_cpu_pc     : natural;
   signal tb_p_debugX     : unsigned(9 downto 0);
@@ -756,6 +785,8 @@ begin
 
 @CHECKER@
 
+@DUMPPROC@
+
 @KFF@
 
 @STIM@
@@ -774,6 +805,33 @@ for k, (n, t) in enumerate(outs):
         elif n not in ('cart_roml_o', 'cart_romh_o', 'cart_a_o'):
             cmp_dma.append(line)
 
+# The turbo work (issue #87) with the turbo off (TURBO_OFF above), in a text that has it: the write enable of
+# the port equals the C64's in every tick (core_cpu_deferred = '0', no metavalue either), the core's io_enable
+# is '1' while the CPU has the bus and at CYCLE_CPUC, so that the io_enable gates of cs_romL and cs_romH in
+# fpga64_buslogic.vhd and the CPUC clause of cpu_cyc are transparent, and turbo_m stays "000". The ticks
+# before the first CYCLE_EXT0 of the running cycle generator (the power-up cycle: io_enable has no initial
+# value, '0' after configuration) are counted apart and reported.
+TURBO_TEXT = 'exp_port_we' in udecl and 'core_cpu_deferred' in udecl
+TURBOVARS = "    variable t_def, t_we, t_ioe, t_tm, pu_ticks, pu_def, pu_we, pu_ioe : natural := 0;\n    variable seen_ext0 : boolean := false;" if TURBO_TEXT else ""
+TURBOCHK = r'''      -- the turbo work with the turbo off (see TURBO_TEXT in gen_tb.py)
+      if seen_ext0 then
+        if core_cpu_deferred /= '0' then t_def := t_def + 1; if t_def <= 3 then fail("core_cpu_deferred is not '0' with the turbo off"); end if; end if;
+        if exp_port_we /= c64_ram_we then t_we := t_we + 1; if t_we <= 3 then fail("exp_port_we differs from c64_ram_we with the turbo off"); end if; end if;
+        if (tb_p_cpuHasBus = '1' or pos = 28) and tb_p_io_enable /= '1' then t_ioe := t_ioe + 1; if t_ioe <= 3 then fail("io_enable is not '1' while the CPU has the bus or at CYCLE_CPUC"); end if; end if;
+        if tb_p_turbo_m /= "000" then t_tm := t_tm + 1; if t_tm <= 3 then fail("turbo_m is not 000 with the turbo off"); end if; end if;
+      else
+        pu_ticks := pu_ticks + 1;
+        if core_cpu_deferred /= '0' then pu_def := pu_def + 1; end if;
+        if exp_port_we /= c64_ram_we then pu_we := pu_we + 1; end if;
+        if (tb_p_cpuHasBus = '1' or pos = 28) and tb_p_io_enable /= '1' then pu_ioe := pu_ioe + 1; end if;
+      end if;
+      if pos = 0 and tb_p_sysEnable = '1' then seen_ext0 := true; end if;''' if TURBO_TEXT else ""
+TURBOSTAT = r'''    report "STAT turbo off: ticks with core_cpu_deferred /= 0: " & integer'image(t_def) & ", exp_port_we /= c64_ram_we: " & integer'image(t_we) &
+           ", io_enable /= 1 while the CPU has the bus or at CPUC: " & integer'image(t_ioe) & ", turbo_m /= 000: " & integer'image(t_tm) &
+           "; power-up cycle: " & integer'image(pu_ticks) & " ticks, io_enable /= 1 while the CPU has the bus or at CPUC: " & integer'image(pu_ioe) &
+           ", core_cpu_deferred /= 0: " & integer'image(pu_def) & ", exp_port_we /= c64_ram_we: " & integer'image(pu_we);
+    if not seen_ext0 then fail("turbo off: the cycle generator never reached CYCLE_EXT0"); end if;''' if TURBO_TEXT else ""
+
 CHECKER = r"""  -- ===== checks, once per tick (falling edge: all values of the tick settled) =====
   -- W = the core's sampled reset one tick ago (the quiet window on the pins, edge 1 to edge 1').
   -- Every tick: PHI2, dot clock, BA, /RESET, all enables and every internal signal of the spliced
@@ -790,6 +848,7 @@ CHECKER = r"""  -- ===== checks, once per tick (falling edge: all values of the 
     variable entries, exits, entries_dma, exits_dma, dma_starts_w, dma_ends_w, entries_ef3 : natural := 0;
     variable mode_sw_w, one_cycle_w, wlen, grace_w, recharge_w, stall_w : natural := 0;
     variable probe_n, probe_b : natural := 0;
+@TURBOVARS@
     variable fights_n, fights_b : natural := 0;
     variable prev_w    : std_logic := '1';
     variable prev_dma  : std_logic := '1';
@@ -963,6 +1022,7 @@ CHECKER = r"""  -- ===== checks, once per tick (falling edge: all values of the 
       end if;
       if c64_ntsc_i = '1' and tb_rst_d = '0' then ntsc_live := ntsc_live + 1; end if;
       if c64_exp_port_mode_i(0) = '1' and tb_rst_d = '0' then sim_live := sim_live + 1; end if;
+@TURBOCHK@
       -- comparisons
 @ALWAYS@
       if tb_rst_d = '0' then
@@ -1075,6 +1135,7 @@ CHECKER = r"""  -- ===== checks, once per tick (falling edge: all values of the 
       if not tb_kff_released then fail("Q4: the Kung Fu Flash 2 model never saw 100 quiet PHI2 periods, /RESET stays low"); end if;
       if not tb_kff_fetch_ok then fail("Q4: no complete Ultimax read of the reset vector at $FFFC via /ROMH"); end if;
     end if;
+@TURBOSTAT@
     for k in 0 to @NOUTS@ - 1 loop
       if mis_cnt(k) > 0 then report "STAT mismatching ticks of output " & integer'image(k) & ": " & integer'image(mis_cnt(k)); end if;
     end loop;
@@ -1085,7 +1146,8 @@ CHECKER = r"""  -- ===== checks, once per tick (falling edge: all values of the 
     end if;
     wait;
   end process;
-""".replace("@ALWAYS@", "\n".join(cmp_always)).replace("@LIVE@", "\n".join("  " + x for x in cmp_live)) \
+""".replace("@TURBOVARS@", TURBOVARS).replace("@TURBOCHK@", TURBOCHK).replace("@TURBOSTAT@", TURBOSTAT) \
+   .replace("@ALWAYS@", "\n".join(cmp_always)).replace("@LIVE@", "\n".join("  " + x for x in cmp_live)) \
    .replace("@DMA@", "\n".join("    " + x for x in cmp_dma)).replace("@SIM@", "\n".join("  " + x for x in cmp_sim)).replace("@NOUTS@", str(N_OUTS))
 
 KFF = r'''  -- ===== Q4: the start of a Kung Fu Flash 2 as far as it concerns the port =====
@@ -1742,12 +1804,50 @@ STIM = r'''  -- ===== stimulus =====
   end process;
 '''
 
+
+# DUMP=1: a trace of the port for a comparison between two trees (for example the merged main.vhd on its core
+# against another main.vhd on another core, CORE_RTL of run.sh): every tick in which a port output, the C64
+# RAM interface or the core's reset changes, one line with the tick number, into dump_<SCEN>_<G_BOARD>.txt
+DUMPPROC = r'''  -- ===== [DUMP=1] trace of the port (gen_tb.py) =====
+  tb_dump : process
+    file f : text open write_mode is "dump_" & SCEN & "_" & G_BOARD & ".txt";
+    variable l : line;
+    variable cur, prev : line;
+    variable n : natural := 0;
+    function sl(x : std_logic) return string is begin return std_logic'image(x)(2 to 2); end;
+  begin
+    write(prev, string'("-"));
+    loop
+      wait until falling_edge(clk_main_i);
+      exit when tb_done;
+      n := n + 1;
+      cur := null;
+      write(cur, " p" & integer'image(tb_p_cycle) & " A" & to_hstring(cart_a_o) & sl(cart_addr_oe_o) &
+                 " D" & to_hstring(cart_d_o) & sl(cart_data_oe_o) & " c" & sl(cart_ctrl_oe_o) &
+                 " rw" & sl(cart_rw_o) & " L" & sl(cart_roml_o) & sl(cart_roml_oe_o) & " H" & sl(cart_romh_o) & sl(cart_romh_oe_o) &
+                 " 1" & sl(cart_io1_o) & " 2" & sl(cart_io2_o) & " ba" & sl(cart_ba_o) & " ph" & sl(cart_phi2_o) &
+                 " dc" & sl(cart_dotclock_o) & " rs" & sl(cart_reset_o) & sl(cart_reset_oe_o) &
+                 " g" & sl(cart_game_oe_o) & sl(cart_exrom_oe_o) & sl(cart_nmi_oe_o) & sl(cart_irq_oe_o) &
+                 " M" & to_hstring(c64_ram_addr_o) & to_hstring(c64_ram_data_o) & sl(c64_ram_we_o) & " I" & to_hstring(c64_ram_data) &
+                 " r" & sl(reset_core_n) & sl(tb_p_reset));
+      if cur.all /= prev.all then
+        l := null; write(l, integer'image(n)); write(l, cur.all); writeline(f, l);
+        deallocate(prev); prev := cur;
+      else
+        deallocate(cur);
+      end if;
+    end loop;
+    wait;
+  end process;
+''' if os.environ.get("DUMP", "0") == "1" else ""
+
 TB = TB.replace("@DECLS@", udecls).replace("@BDECLS@", b_decls).replace("@SPLICED@", uspliced).replace("@REFMAP@", ref_map) \
-       .replace("@CHECKER@", CHECKER).replace("@KFF@", KFF + "\n" + EDGES + "\n" + SELCHK).replace("@STIM@", STIM) \
+       .replace("@CHECKER@", CHECKER).replace("@DUMPPROC@", DUMPPROC).replace("@KFF@", KFF + "\n" + EDGES + "\n" + SELCHK).replace("@STIM@", STIM) \
        .replace("@DIFFMODE@", "true" if DIFF else "false").replace("@SELACHG@", "true" if os.environ.get("SEL_ACHG", "0") == "1" else "false") \
        .replace("@SELVERDICT@", "true" if SELF else "false").replace("@RELW@", "'0'" if REF_QUIET else "tb_rst_d")
 open(os.path.join(out, "tb_cartquiet.vhd"), "w").write(TB)
 
 print(f"gen_tb.py: fpga64_sid_iec: cpu/sid/cia1/cia2 and the RGB LUT replaced by stubs, power-up '0' for {len(inits)} registers")
 print(f"gen_tb.py: under test: {len(upieces)} pieces spliced ({', '.join(n for n, _ in upieces)}), {len(lines)} declarations, {len(ties)} inputs tied off")
+print("gen_tb.py: tied off (read, not driven by spliced code): " + ", ".join(ties))
 print(f"gen_tb.py: reference: {len(rpieces)} pieces spliced, {len(rin)} inputs, {len(outs)} outputs compared ({len(WIN)} of them outside the quiet window only)")
