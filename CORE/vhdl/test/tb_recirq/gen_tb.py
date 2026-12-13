@@ -26,14 +26,18 @@ What is generated (into <outdir>):
   tb_recirq_pkg.vhd      Probe signals.
   tb_recirq.vhd          Top bench. Contains, spliced verbatim from main.vhd: the
                          fpga64_sid_iec_inst instance with its port map, cpu_data_in_proc,
-                         c64_ram_we_o, cart_out_a, cart_out_sel, cart_output_pipeline_proc,
+                         c64_ram_we_o, exp_port_we, core_turbo_mode, cart_out_a, cart_out_sel,
+                         cart_output_pipeline_proc,
                          cart_quiet_proc, cart_input_pipeline_proc, cart_dotclk_shape_proc,
                          cart_dma_ba_proc,
                          handle_hardware_expansion_proc and
                          handle_cores_expansion_port_signals_proc, with the declarations they need
-                         extracted from main.vhd itself. Around them: the C64 RAM (the entity and
+                         extracted from main.vhd itself; the inputs of the turbo mode (issue #87)
+                         are tied to the generics TURBO_MODE and TURBO_SPEED of the bench (0, 0:
+                         turbo off). Around them: the C64 RAM (the entity and
                          generics of mega65.vhd), the Expansion Port nets, the behavioral REC, the
-                         alignment controller and the trace writers (see the comments there).
+                         alignment controller, the monitors of the turbo mode and the trace writers
+                         (see the comments there).
   ram_don.hex, ram_spr.hex, ram_doff.hex
                          RAM images: the CMD machine code at $3000, $30CC = 0, the driver at
                          $0810/$0900, a VIC-II register table for display on / display on with
@@ -245,6 +249,9 @@ pieces = [
     ("fpga64_sid_iec_inst", between(main, "  fpga64_sid_iec_inst : entity work.fpga64_sid_iec", "); -- fpga64_sid_iec_inst", W)),
     ("cpu_data_in_proc", between(main, "  cpu_data_in_proc : process (all)", "  end process cpu_data_in_proc;", W)),
     ("c64_ram_we_o", statement(main, "  c64_ram_we_o <= c64_ram_ce and c64_ram_we", W)),
+    ("exp_port_we", statement(main, "  exp_port_we <= ", W)),
+    ("core_turbo_mode(0)", statement(main, "  core_turbo_mode(0) <= ", W)),
+    ("core_turbo_mode(1)", statement(main, "  core_turbo_mode(1) <= ", W)),
     ("cart_out_a", statement(main, "  cart_out_a <= ", W)),
     ("cart_out_sel", statement(main, "  cart_out_sel <= ", W)),
     ("cart_output_pipeline_proc", between(main, "  cart_output_pipeline_proc : process (clk_main_i)", "  end process cart_output_pipeline_proc;", W)),
@@ -295,7 +302,13 @@ TIE = {'pause_i': "'0'", 'c64_ntsc_i': "'0'", 'clk_main_speed_i': "31527778", 'c
        'cold_start_done': "'1'", 'reset_core_int_n': "'1'", 'restore_key_n': "'1'", 'rrnet_mk3_enabled': "'0'",
        'c64_cia_ver_i': "'0'", 'c64rom_we_i': "'0'", 'c64_clk_sd_i': "'0'", 'cartridge_loading_i': "'0'",
        'crt_bank_wait_i': "'0'", 'reu_dma_req': "'0'", 'reu_irq': "'0'", 'reu_dma_we': "'0'", 'reu_oe': "'0'",
-       'crt_roml_we': "'0'", 'crt_ioe_wr_ena': "'0'", 'crt_iof_wr_ena': "'0'", 'crt_nmi': "'0'"}
+       'crt_roml_we': "'0'", 'crt_ioe_wr_ena': "'0'", 'crt_iof_wr_ena': "'0'", 'crt_nmi': "'0'",
+       # turbo mode (issue #87): the inputs of main.vhd from the menu come from the generics TURBO_MODE and
+       # TURBO_SPEED of the bench (default 0, 0: turbo off); the Smart disk-activity detector and the EF3
+       # heuristics are not spliced and never pause the turbo here
+       'c64_turbo_mode_i': 'std_logic_vector(to_unsigned(TURBO_MODE, 2))',
+       'c64_turbo_speed_i': 'std_logic_vector(to_unsigned(TURBO_SPEED, 2))',
+       'turbo_ef3_pause': "'0'", 'turbo_disk_access': "'0'"}
 
 need, stack = set(), list(idents(spliced))
 while stack:

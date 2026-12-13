@@ -47,7 +47,9 @@ entity tb_recirq is
     FLOAT_TICKS      : natural := 0;        -- BA, R/W, /IO1, /IO2 when nobody drives them: the line keeps its last
                                             -- level for this many ticks (transceiver bus hold against the 4.7 kOhm
                                             -- pull-up), then it is high. 0 = the pull-up wins at once
-    NO_MAP           : boolean := false     -- display off: no BA map needed, every iteration starts at once
+    NO_MAP           : boolean := false;    -- display off: no BA map needed, every iteration starts at once
+    TURBO_MODE       : natural := 0;        -- c64_turbo_mode_i of main.vhd: 0 = Off, 1 = C128 ($D030), 2 = Smart
+    TURBO_SPEED      : natural := 0         -- c64_turbo_speed_i of main.vhd: 0 = 2x, 1 = 3x, 2 = 4x
   );
 end entity;
 
@@ -622,7 +624,8 @@ begin
       end if;
 
       -- ----- completed CPU cycles that mark the iteration -----
-      if t = 31 and tb_p_cpu_en = '1' and (tb_p_cpu_rdy = '1' or tb_p_cpu_we = '1') and tb_in_iter then
+      -- (with the turbo mode on, CPU accesses complete in ticks 19, 23 and 27 too; with it off, in tick 31 only)
+      if tb_p_cpu_en = '1' and (tb_p_cpu_rdy = '1' or tb_p_cpu_we = '1') and tb_in_iter then
         if tb_p_cpu_we = '0' and tb_p_cpu_addr = C_TB_AFTER then
           last_after := pos;
         elsif tb_p_cpu_we = '0' and tb_p_cpu_addr = C_TB_AFTER + 1 and last_after >= 0 then
@@ -646,7 +649,7 @@ begin
           if (todo = 0 and fb >= 0) or iters >= MAX_ITER then stop_req := true; tb_stop <= true; end if;
         end if;
       end if;
-      if t = 31 and tb_p_cpu_en = '1' and tb_p_cpu_we = '1' and
+      if tb_p_cpu_en = '1' and tb_p_cpu_we = '1' and
          (tb_p_cpu_addr = C_TB_TRAP_IRQ or tb_p_cpu_addr = C_TB_TRAP_BRK or tb_p_cpu_addr = C_TB_TRAP_NMI) then
         trap_n := trap_n + 1;
         if trap_n <= 20 then
@@ -667,6 +670,74 @@ begin
         report "STAT " & TAG & " cycles " & i(tb_n);
         report "STAT " & TAG & " end_ns " & i(now / 1 ns);
         tb_done <= true;
+      end if;
+    end if;
+  end process;
+
+  -- ===== turbo mode with a DMA cartridge (run.sh turbo, eval_turbo.py) =====
+  -- Counts and checks, at every tick: (1) core_cpu_deferred (a CPU access that waits for a clean 1 MHz cycle,
+  -- issue #87) is never '1' in a cycle that the core serves to the DMA master (dma_active and cpuHasBus);
+  -- (2) /IO2 or /IO1 never low at the pins (the FPGA drives them, no DMA) in the CPU half of a cycle in which the
+  -- CPU has already completed an access before CYCLE_CPUC (a turbo slot): a register access of the REC only in a
+  -- clean cycle; (3) R/W never low at the pins (the FPGA drives it, no DMA) for an access that waits (the pins
+  -- show the access of the tick before). Reported as STAT lines at the end. With the turbo mode off every counter
+  -- of a turbo event is 0.
+  tb_turbo_mon : process (clk_main_i)
+    variable t : natural;
+    variable slots_before_c, slots_cycle, slots_prev : natural := 0;
+    variable def_cyc, def_prev, def_q : boolean := false;
+    variable dma_q : std_logic := '1';
+    variable n_turbo, n_def_ticks, n_def_cycles, n_v_def, n_v_sel, n_v_rw, n_dma_starts, n_dma_after_turbo,
+             n_dma_with_def, n_first_after_dma_turbo : natural := 0;
+    variable after_dma, reported : boolean := false;
+  begin
+    if rising_edge(clk_main_i) then
+      t := tb_p_cycle;
+      if t = 0 then
+        if slots_cycle > 1 then n_turbo := n_turbo + 1; end if;
+        if after_dma and slots_cycle > 1 then n_first_after_dma_turbo := n_first_after_dma_turbo + 1; end if;
+        if after_dma and slots_cycle > 0 then after_dma := false; end if;
+        if def_cyc then n_def_cycles := n_def_cycles + 1; end if;
+        slots_prev := slots_cycle; def_prev := def_cyc;
+        slots_cycle := 0; slots_before_c := 0; def_cyc := false;
+      end if;
+      if tb_p_cpu_en = '1' then
+        slots_cycle := slots_cycle + 1;
+        if t < 28 then slots_before_c := slots_before_c + 1; end if;
+      end if;
+      if core_cpu_deferred = '1' then n_def_ticks := n_def_ticks + 1; def_cyc := true; end if;
+      if tb_p_dma_active = '1' and tb_p_cpuHasBus = '1' and core_cpu_deferred = '1' then
+        n_v_def := n_v_def + 1;
+        if n_v_def <= 5 then report "TURBOVIOL " & TAG & " n " & i(tb_n) & " tick " & i(t) & ": an access waits in a DMA cycle"; end if;
+      end if;
+      if cart_ctrl_oe_o = '1' and cart_in_dma_n_q = '1' and (cart_io2_o = '0' or cart_io1_o = '0') and t >= 18 and slots_before_c > 0 then
+        n_v_sel := n_v_sel + 1;
+        if n_v_sel <= 5 then report "TURBOVIOL " & TAG & " n " & i(tb_n) & " tick " & i(t) & ": /IO1 or /IO2 low after a turbo slot"; end if;
+      end if;
+      if cart_ctrl_oe_o = '1' and cart_in_dma_n_q = '1' and cart_rw_o = '0' and def_q then
+        n_v_rw := n_v_rw + 1;
+        if n_v_rw <= 5 then report "TURBOVIOL " & TAG & " n " & i(tb_n) & " tick " & i(t) & ": R/W low for an access that waits"; end if;
+      end if;
+      def_q := core_cpu_deferred = '1';
+      if cart_in_dma_n_q = '0' and dma_q = '1' then
+        n_dma_starts := n_dma_starts + 1;
+        if slots_cycle > 1 or (t < 16 and slots_prev > 1) then n_dma_after_turbo := n_dma_after_turbo + 1; end if;
+        if def_cyc or (t < 16 and def_prev) then n_dma_with_def := n_dma_with_def + 1; end if;
+      end if;
+      if cart_in_dma_n_q = '1' and dma_q = '0' then after_dma := true; end if;
+      dma_q := cart_in_dma_n_q;
+      if tb_stop and not reported then
+        reported := true;
+        report "STAT " & TAG & " turbo_cycles " & i(n_turbo);
+        report "STAT " & TAG & " deferred_ticks " & i(n_def_ticks);
+        report "STAT " & TAG & " deferred_cycles " & i(n_def_cycles);
+        report "STAT " & TAG & " dma_starts " & i(n_dma_starts);
+        report "STAT " & TAG & " dma_starts_after_turbo " & i(n_dma_after_turbo);
+        report "STAT " & TAG & " dma_starts_with_deferred " & i(n_dma_with_def);
+        report "STAT " & TAG & " first_cycle_after_dma_turbo " & i(n_first_after_dma_turbo);
+        report "STAT " & TAG & " viol_deferred_in_dma " & i(n_v_def);
+        report "STAT " & TAG & " viol_select_after_turbo " & i(n_v_sel);
+        report "STAT " & TAG & " viol_rw_deferred " & i(n_v_rw);
       end if;
     end if;
   end process;

@@ -426,6 +426,8 @@ def analyze(tag):
                 oe.append((int(rest[0]), int(rest[1]), rest[2], rest[3], rest[4], rest[5] if len(rest) > 5 else "????"))
         elif k in ("TIMEOUT", "MAPMIS"):
             anom(k, m.group(3))
+        elif k == "TURBOVIOL":
+            anom("TURBO", m.group(3))
     r.stat, r.rel, r.send, r.sline, r.ev = stat, rel, send, sline, ev
     for t in traps:
         anom("TRAP", t)
@@ -436,6 +438,11 @@ def analyze(tag):
     for k in ("map_mismatches", "mispredictions", "todo"):
         if stat.get(k, 0):
             anom("BENCH", f"{k} = {stat[k]}")
+    # the monitors of the turbo mode (tb_turbo_mon): these runs have it off, so no CPU access ever waits for a
+    # clean 1 MHz cycle (core_cpu_deferred is constantly '0', see fpga64_sid_iec.vhd) and nothing is violated
+    for k in ("turbo_cycles", "deferred_ticks", "viol_deferred_in_dma", "viol_select_after_turbo", "viol_rw_deferred"):
+        if stat.get(k, -1) != 0:
+            anom("TURBO", f"{k} = {stat.get(k)} with the turbo mode off")
     bamap = None
     if gen.get("BAMAP_FILE"):
         bamap = [x == '1' for x in open(os.path.join(build, gen["BAMAP_FILE"])).read().split()]

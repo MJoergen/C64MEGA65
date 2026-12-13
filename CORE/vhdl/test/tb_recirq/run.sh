@@ -28,10 +28,16 @@
 #   variants   the other REC timing assumptions nobody has measured, one changed per run: 25 quick
 #              runs with the display off, 7 of them again with a reduced sweep and the display on
 #   all        default + controls + release + variants
+#   turbo      the test with the turbo mode (issue #87) Smart at 2x, 3x and 4x and with it off: display off, display
+#              on, eight sprites, and the REC timings a0, a31, a10n, r10, r20 of the variants; evaluated by
+#              eval_turbo.py (the REC sees the same events as with the turbo mode off, the monitors of the bench
+#              find no access that waits during a DMA, no /IO1 or /IO2 after a turbo slot, no R/W low for an
+#              access that waits). Not part of all.
 #   smoke      a quick check of the bench itself (a few iterations)
 #
 # Environment: GHDL (default /usr/local/bin/ghdl), JOBS (parallel simulations, default 3),
-# MAIN_VHD (another main.vhd to splice, default the one of this tree), KEEP=1 (keep the build
+# MAIN_VHD (another main.vhd to splice, default the one of this tree), SID_VHD (another
+# fpga64_sid_iec.vhd, default the one of this tree; for mutants), KEEP=1 (keep the build
 # directory and print it), BUILD (use this build directory).
 # Prints "RESULT: PASS" or "RESULT: FAIL ..."; exit status 0 only on PASS. PASS means: the runs
 # with the default REC model (default, controls, smoke) show no anomaly, and the release matrix
@@ -74,7 +80,7 @@ EOF
 fi
 RTL="$REPO/CORE/C64_MiSTerMEGA65/rtl"
 DIS="$REPO/doc/fix-issue-259/decoded/cmd-reutest-ml-3000.dis"
-python3 -I "$HERE/gen_tb.py" "$MAIN_VHD" "$RTL/fpga64_sid_iec.vhd" "$DIS" "$BUILD" || fail "bench generation"
+python3 -I "$HERE/gen_tb.py" "$MAIN_VHD" "${SID_VHD:-$RTL/fpga64_sid_iec.vhd}" "$DIS" "$BUILD" || fail "bench generation"
 cd "$BUILD" || exit 2
 for f in "$RTL/spram.vhd" "$RTL/dprom.vhd" "$REPO/M2M/vhdl/tdp_ram.vhd" "$REPO/M2M/vhdl/2port2clk_ram.vhd" \
          "$RTL/t65/T65_Pack.vhd" "$RTL/t65/T65_ALU.vhd" "$RTL/t65/T65_MCode.vhd" "$RTL/t65/T65.vhd" "$RTL/cpu_6510.vhd" \
@@ -190,5 +196,25 @@ if [ "$MODE" = variants ] || [ "$MODE" = all ]; then
     RUNS+=("v_${v%% *}_don")
   done
   batch "${LIST[@]}"
+fi
+if [ "$MODE" = turbo ]; then
+  echo "turbo: the test with the turbo mode Smart at 2x, 3x and 4x and with it off (36 runs, about 6 minutes) ..."
+  QUIET=1
+  LIST=()
+  DONT="-gNO_MAP=true -gFILL_PER_FRAME=1000 -gMAX_ITER=100 -gMAX_FRAMES=12"
+  for sp in off 0 1 2; do
+    if [ "$sp" = off ]; then T="-gTURBO_MODE=0"; else T="-gTURBO_MODE=2 -gTURBO_SPEED=$sp"; fi
+    for v in "doff $DOFF -gMAX_ITER=64" "don -gRAM_FILE=ram_don.hex $DONT" "spr -gRAM_FILE=ram_spr.hex $DONT" \
+             "a0 $DOFF -gMAX_ITER=32 -gDMA_ASSERT_TICK=0" "a31 $DOFF -gMAX_ITER=32 -gDMA_ASSERT_TICK=31" \
+             "a10n $DOFF -gMAX_ITER=32 -gDMA_ASSERT_TICK=10 -gFIRST_ACC_NEXT=true" "r10 $DOFF -gMAX_ITER=32 -gDMA_RELEASE_TICK=10" \
+             "r20 $DOFF -gMAX_ITER=32 -gDMA_RELEASE_TICK=20" "r20don -gRAM_FILE=ram_don.hex $DONT -gDMA_RELEASE_TICK=20"; do
+      LIST+=("tu_${v%% *}_$sp ${v#* } $T")
+      RUNS+=("tu_${v%% *}_$sp")
+    done
+  done
+  batch "${LIST[@]}"
+  QUIET=0
+  python3 -I "$HERE/eval_turbo.py" "$BUILD" "${RUNS[@]}"
+  exit $?
 fi
 python3 -I "$HERE/eval.py" "$BUILD" "$MODE" "${RUNS[@]}"
