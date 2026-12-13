@@ -364,9 +364,12 @@ architecture synthesis of main is
   --   cart_out_* /  Physical Expansion Port (connector-pin) side. cart_out_* is driven OUT toward
   --   cart_in_*     the pin (or the core-side decode of such an access); cart_in_* is sensed IN from
   --                 the pin. Suffix _n = active-low (the slash lines /ROML /ROMH /IO1 /IO2 /DMA
-  --                 /RESET /GAME /EXROM /NMI /IRQ); _q = the register nearest the connector;
+  --                 /RESET /GAME /EXROM /NMI /IRQ); _q = registered, the register nearest the
+  --                 connector except for /ROML, /ROMH, /IO1 and /IO2, which pass a second register
+  --                 cart_pin_*_n_q (asserted one tick after the address, issue #259);
   --                 bare = combinational / core-facing. Pipeline shape:
   --                     core --> cart_out_X  --(flop)--> cart_out_X_q --> pin
+  --                     core --> cart_out_X_n --(flop)--> cart_out_X_n_q --(flop)--> cart_pin_X_n_q --> pin
   --                     pin  --> cart_in_X_q --(gate)--> cart_in_X    --> core
   --
   --   cart_*_i /    The actual entity PORTS to the level-shifted connector (wired up in mega65.vhd).
@@ -1508,7 +1511,7 @@ begin
   -- CPU<->VIC bus handoffs. These glitches reach the Expansion Port connector on address,
   -- ROML, ROMH, IO1, IO2, and R/W and would corrupt edge-triggered cart sampling.
   --
-  -- We register the six pin-facing signals here through a single flip-flop stage, which
+  -- We register the address, the four selects and R/W here through a single flip-flop stage, which
   -- filters out the transient values and keeps only stable, post-settling values
   -- (cart_out_a_q, cart_out_roml_n_q, cart_out_romh_n_q, cart_out_io1_n_q, cart_out_io2_n_q, cart_out_rw_q).
   --
