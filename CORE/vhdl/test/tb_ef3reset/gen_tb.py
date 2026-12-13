@@ -30,6 +30,9 @@ What is generated (into <outdir>):
                          that sits between them, the input registers, the dot clock, cart_dma_ba_proc,
                          handle_hardware_expansion_proc, handle_cores_expansion_port_signals_proc), the
                          cartridge_heuristics_inst instance and handle_cartridge_triggered_resets_proc,
+                         [turbo work, issue #87: core_turbo_mode and turbo_ef3_pause are spliced, the
+                         turbo is tied off, and a monitor requires core_cpu_deferred = '0' in every tick
+                         after the power-up cycle]
                          with the declarations they need extracted from main.vhd itself. Around them: the
                          C64 RAM, the Expansion Port nets with the board's /RESET topology, the EF3, its
                          flash, and the controller and checker of the bench.
@@ -261,6 +264,34 @@ trig = between(main, "  handle_cartridge_triggered_resets_proc : process (clk_ma
 pieces = [("hard_reset_proc .. c64_ram_we_o", reset_region), ("fpga64_sid_iec_inst", sid_inst),
           ("end of fpga64_sid_iec_inst .. end of handle_cores_expansion_port_signals_proc", port_region),
           ("cartridge_heuristics_inst", heur), ("handle_cartridge_triggered_resets_proc", trig)]
+# The turbo mode (issue #87), in a text that has it: the turbo mode as the core gets it is spliced (otherwise
+# core_turbo_mode would be tied to a default without being visible), its inputs are tied OFF in TIE below, and
+# exp_port_we, the write enable of the port, must be in the port region. With the turbo off, a monitor (end of
+# the spliced text) requires core_cpu_deferred = '0' and exp_port_we = c64_ram_we in every tick after the
+# power-up cycle; a violation stops the simulation (no END line: the run fails).
+TURBO_TEXT = re.search(r'^\s*signal\s+core_cpu_deferred\s*:', strip_comments(main), re.M) is not None
+if TURBO_TEXT:
+    if "  exp_port_we <= " not in port_region:
+        die("main.vhd has core_cpu_deferred but exp_port_we is not assigned in the port region")
+    for nm, a in (("core_turbo_mode(0)", "  core_turbo_mode(0) <= "), ("core_turbo_mode(1)", "  core_turbo_mode(1) <= "),
+                  ("turbo_ef3_pause", "  turbo_ef3_pause <= ")):
+        if main.count(a) != 1:
+            die(f"turbo mode assignment {a.strip()!r} not found exactly once in main.vhd")
+        i = main.index(a)
+        pieces.append((nm, main[i:main.index(';', i) + 1]))
+    pieces.append(("[gen_tb] turbo-off monitor", """  -- the turbo work (issue #87) with the turbo off: the write enable of the port is the C64's, in every tick
+  -- after the power-up cycle (io_enable of the core has no initial value and starts as '0')
+  tb_turbo_off_chk : process (clk_main_i)
+    variable armed : boolean := false;
+  begin
+    if falling_edge(clk_main_i) then
+      if armed and (core_cpu_deferred /= '0' or exp_port_we /= c64_ram_we) then
+        report "FAIL: turbo off: core_cpu_deferred = " & std_logic'image(core_cpu_deferred) &
+               ", exp_port_we = " & std_logic'image(exp_port_we) & ", c64_ram_we = " & std_logic'image(c64_ram_we) severity failure;
+      end if;
+      if tb_p_cycle = 0 then armed := true; end if;
+    end if;
+  end process tb_turbo_off_chk;"""))
 spliced = "\n\n".join(f"  -- ===== spliced from main.vhd: {n} =====\n{t}" for n, t in pieces)
 
 m_arch = find(main, "architecture synthesis of main is", W)
@@ -286,6 +317,10 @@ m = re.search(r'is_an_ef3_o\s*=>\s*(\w+)', strip_comments(heur), re.I)
 if not m:
     die("is_an_EF3_o not found in cartridge_heuristics_inst")
 drv.add(m.group(1).lower())
+# busy_o of cartridge_heuristics_inst (turbo work, issue #87): an output of the spliced instance, too
+mb = re.search(r'busy_o\s*=>\s*(\w+)', strip_comments(heur), re.I)
+if mb:
+    drv.add(mb.group(1).lower())
 drv.discard('variable')
 
 BENCH = {'clk_main_i': "'0'", 'reset_soft_i': "'1'", 'reset_hard_i': "'1'", 'c64_ram_data_i': None,
@@ -304,6 +339,8 @@ TIE = {'pause_i': "'0'", 'c64_ntsc_i': "'0'", 'clk_main_speed_i': "31527778", 'c
        'c64_cia_ver_i': "'0'", 'c64rom_we_i': "'0'", 'c64_clk_sd_i': "'0'", 'cartridge_loading_i': "'0'",
        'crt_bank_wait_i': "'0'", 'reu_dma_req': "'0'", 'reu_irq': "'0'", 'reu_dma_we': "'0'", 'reu_oe': "'0'",
        'crt_roml_we': "'0'", 'crt_ioe_wr_ena': "'0'", 'crt_iof_wr_ena': "'0'", 'crt_nmi': "'0'"}
+# the turbo mode (issue #87): OFF, explicitly (see TURBO_TEXT); the EF3 heuristics are spliced, the Smart detector is not
+TIE.update({'c64_turbo_mode_i': '"00"', 'c64_turbo_speed_i': '"00"', 'turbo_disk_access': "'0'"})
 
 need, stack = set(), list(idents(spliced))
 while stack:
