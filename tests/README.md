@@ -5,6 +5,31 @@ Before releasing a new version we strive to run all regression tests described
 here. Since running through all the [demos](demos.md) takes some serious
 effort, it might be that we are not always doing it.
 
+Version WIP-V6-A31 - TBD
+------------------------
+
+@TODO: WIP-V6-A31 is WIP-V6-A30 merged with WIP-V6-A24X4 (branch `reu1764`). It has no new feature: the Expansion Port work of WIP-V6-A23 to A24X4 (genuine Commodore REUs, issue #259; the Kung Fu Flash 2 on R5/R6, issue #233; the Idun cartridge, issue #259) is now in one build with everything of WIP-V6-A25 to A30, in particular with the turbo modes (issue #87) and the VIC-II fix (issue #260), which it had never met. To test: both halves still work, and the two combinations that are new, a hardware cartridge with the turbo on and a DMA cartridge in NTSC with sprites. The merge is simulated and not yet tested on any hardware. Everything of WIP-V6-A30 and of WIP-V6-A24X4 below still applies. Record: `doc/dev-merge-reu1764/STATUS.md`.
+
+The Expansion Port, as in WIP-V6-A24X4:
+
+* @TODO Genuine 1764/1750 on R3/R3A or R6, display on, after a cold start: the programs of `doc/fix-issue-259/tests/round5/reu-tests5.d64` and the CMD `REUTEST` report what they reported on WIP-V6-A24X3, in particular `13-SWAPCHK`: `RUNS OK: 20 OF 20, WRONG C64: 0 REU: 0`. This is also the retest of the genuine REU that was still open for WIP-V6-A24X4.
+* @TODO Kung Fu Flash 2 on R6: it starts (its LED stays on, its menu appears a few seconds after the core started); start a PRG and an EasyFlash CRT from its menu.
+* @TODO Idun on R6: 10 resets with the cartridge's button, and the cartridge starts every time.
+
+The new combinations:
+
+* @TODO A hardware cartridge with the turbo on (`Model` > `Turbo mode` > `Smart` with `4x`, or Caps Lock), on R3/R3A and on R6: an EasyFlash game from an EasyFlash 1, an EasyFlash 3 or a Kung Fu Flash starts and plays as with the turbo off. Then the genuine REU once more with the turbo on: `13-SWAPCHK` and `3-VERIFY` of the round-5 disk report the same as with the turbo off.
+* @TODO NTSC (`Model` > `NTSC`) with a REU in the Expansion Port (a genuine one, a REU Grande, a TeensyROM+ or a 1541 Ultimate II+) and sprites on the screen: GEOS with its REU RAM disk, with the mouse pointer moved while files are copied to and from the RAM disk; the copies are intact. In NTSC the VIC-II now stops the CPU for sprites one cycle earlier than in the versions these REUs were tested with.
+
+Regression of WIP-V6-A30:
+
+* @TODO Joysticks in both ports, and typing on the keyboard while they are plugged in: as in WIP-V6-A30. If at hand, the SNES pad on the "Trap Them" adapter in Joyride.
+* @TODO The simulated REU (`Simulate 1750 REU 512KB`) and a simulated cartridge (`*.crt`, for example an EasyFlash game), each with the turbo off and with `Smart` `4x`: as in WIP-V6-A30.
+
+Vivado build:
+
+* @TODO Timing is met on all four boards. The synthesis log reports no latch and no new critical warning for `main.vhd` and `fpga64_sid_iec.vhd`.
+
 Version WIP-V6-A30 - TBD
 ------------------------
 
