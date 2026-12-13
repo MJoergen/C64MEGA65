@@ -555,6 +555,14 @@ chip.
     "wall-clock drift" symptoms.
   - `dotclk`, `phi2`, `UMAXnomap` outputs, plus `ramCE` fix that respects
     `romL`/`romH`/`UMAXromH`/`UMAXnomap` for hardware-cartridge accuracy.
+  - `cpu_deferred` output (issue #87): `'1'` while a turbo-mode CPU access
+    waits for its clean 1 MHz cycle; `main.vhd` derives `exp_port_we` from
+    it, so a waiting write shows R/W high and the data bus of a read at the
+    Expansion Port. Constantly `'0'` with turbo off.
+  - `dma_grace` input (issue #259): grants the CPU half of a BA-low cycle to
+    an active DMA master, like `ba_dma`. `cart_dma_ba_proc` in `main.vhd`
+    raises it for at most three cycles after a served cartridge access, the
+    cycles before the VIC-II takes the bus.
 
 #### 3.10.2 `fpga64_buslogic.vhd` — PLA + ROMs + memmap
 
@@ -743,9 +751,16 @@ Routing for hardware mode (`c64_exp_port_mode_i(C_SIM_CRT) = '0'`) lives in
 - `cart_a_o` carries the registered address. In Ultimax + VIC fetch the
   upper bits are forced via `cart_out_a` so the cart sees `$3xxx` mapped to
   the ROMH window.
+- `cart_rw_o` is the registered `not exp_port_we` (`cart_out_rw_q`), not
+  `not c64_ram_we`: in turbo mode a CPU write that waits for its clean 1 MHz
+  cycle (`cpu_deferred` of `fpga64_sid_iec`) keeps R/W high until it runs
+  (issue #87, `doc/dev-turbo/TURBO-SPEC.md`). With turbo off `exp_port_we`
+  equals `c64_ram_we`.
 - The data bus `cart_d_io` is bidirectional: written when CPU writes to the
   ROM/IO window (e.g. for bank-switch registers), read when CPU reads from
-  it. The expression at `main.vhd:1123-1137` does the direction switch.
+  it. The direction switch at the end of `handle_hardware_expansion_proc`
+  uses `exp_port_we` as well, and releases the bus while the C64 is in reset
+  (`cart_quiet_q`, see "Quiet port in reset" below).
 - `cart_en_o` is **always `'1'`** even when no cart is plugged in — there is
   a hardware bug on R5/R6 where joystick port B fails if the cart-port
   level shifter is disabled (`main.vhd:825-827`). Don't "fix" this.
@@ -873,6 +888,21 @@ boards including R3 — it is not an R5/R6-only feature. When a cartridge pulls
    reset (needs `EF3_SRC`); `CORE/vhdl/test/tb_cartsel/run.sh` and
    `CORE/vhdl/test/tb_idun/run.sh` check the select rule (see "Address before
    select" above). Run them after touching either file.
+
+Known limit (older than issue #259, not fixed): the core takes a /DMA at two
+points of a cycle, `CYCLE_EXT1` and `CYCLE_EXT5` (`dma_active` in
+`fpga64_sid_iec.vhd`; ticks 1 and 5, at the pin up to about tick 9 because of
+the input register). A cartridge that pulls /DMA later in a cycle gets the
+address pins at once, but the CPU still completes its access of that cycle: a
+read of the cartridge area then takes `$00` (`cart_in_data` has no source in
+the DMA branch), /ROML or /ROMH still falls for the CPU's address, and the
+FPGA drives the data bus for the first tick after it released R/W. On a real
+C64 /DMA takes the bus from the CPU at once. A MOS 8726 REC pulls /DMA early
+enough (the hardware rounds of issue #259 passed); a master that takes the bus
+at any time while the CPU reads cartridge ROM or I/O is at risk. Seen in
+`tb_cartquiet` (scenario `q3` on R3 and with other seeds) and in the variants
+`a10` and `a14` of `tb_recirq`; record and a proposed change:
+`doc/dev-merge-reu1764/STATUS.md` section 5.
 
 The same `core_dma` interface is shared with SIMREU and the `.crt` cacher (see
 `handle_cores_expansion_port_signals_proc`). So the older statement "MEGA65
@@ -1433,8 +1463,8 @@ the numbers are in the README or the header of each runner):
 
 | Tier | Wall time | Suites | Rule |
 |---|---|---|---|
-| 1 | up to about 2 min | every firmware test except the two below, `bankdepth_test.py`, `make_rom.sh`, the FAT32 tests of QNICE (`M2M/QNICE/test_programs/fat32_*.py`); `tb_hdmi_raw_menu`, `tb_capslock`, `tb_stereo_mix`, `tb_shortcuts`, `tb_drive_led`, `tb_crt_eject`, `tb_ntsc`, `tb_vic_timing`, `doc/dev-hdmi-raw/tools/old_modes_diff.sh` (about 30 s); `tb_physical_1581_mfm_decoder`, `tb_physical_1581_diag`, `tb_fdc1772_physical.sv +only26`; `tb_joyports --quick --no-mutants` (72 s at 6 jobs) | run freely when the scope matches |
-| 2 | 2 to 15 min | `strrom_sim_test.py`, `crt_unload_test.py`; `tb_crt_cacher`, `tb_hdmi_raw_clock`, `tb_hdmi_raw_wiring` (`all`), the `quick` sets of `tb_hdmi_genlock` and `tb_hdmi_raw`, `tb_turbo`, `tb_paddles`, `tb_joyports` (`--quick` 400 s, complete 471 s at 6 jobs); single jobs of the 1581 regression; `mutants_diag.py` (about 10 min), `run_flux_benches.sh` (12 to 25 min), `tb_fdc1772_physical.sv +only25`, `tb_fdc1772_image_golden.sv`, the genuine-ROM proofs `run_257_proofs.py`, `run_proofs.py` and `run_write_proofs.py` (a few minutes each) | only when the change is in the scope of the suite |
+| 1 | up to about 2 min | every firmware test except the two below, `bankdepth_test.py`, `make_rom.sh`, the FAT32 tests of QNICE (`M2M/QNICE/test_programs/fat32_*.py`); `tb_hdmi_raw_menu`, `tb_capslock`, `tb_stereo_mix`, `tb_shortcuts`, `tb_drive_led`, `tb_crt_eject`, `tb_ntsc`, `tb_vic_timing`, `doc/dev-hdmi-raw/tools/old_modes_diff.sh` (about 30 s); `tb_physical_1581_mfm_decoder`, `tb_physical_1581_diag`, `tb_fdc1772_physical.sv +only26`; `tb_joyports --quick --no-mutants` (72 s at 6 jobs); `tb_cartport` (seconds), `tb_cartsel` (`default` about 1 min, `full` about 2 min), `tb_idun` (`default` about 1.5 min), `tb_ef3reset` (`all` 20 s at 4 jobs; needs `EF3_SRC`) | run freely when the scope matches |
+| 2 | 2 to 15 min | `strrom_sim_test.py`, `crt_unload_test.py`; `tb_crt_cacher`, `tb_hdmi_raw_clock`, `tb_hdmi_raw_wiring` (`all`), the `quick` sets of `tb_hdmi_genlock` and `tb_hdmi_raw`, `tb_turbo`, `tb_paddles`, `tb_joyports` (`--quick` 400 s, complete 471 s at 6 jobs); single jobs of the 1581 regression; `mutants_diag.py` (about 10 min), `run_flux_benches.sh` (12 to 25 min), `tb_fdc1772_physical.sv +only25`, `tb_fdc1772_image_golden.sv`, the genuine-ROM proofs `run_257_proofs.py`, `run_proofs.py` and `run_write_proofs.py` (a few minutes each); `tb_vicdma` (about 4 min; once more with `EXTRA=-gNTSC=1` for NTSC), `tb_recirq` (`default`, `controls`, `release`, `turbo` and `variants` a few minutes each, `a24x2` about 7 min), `tb_cartquiet` (all scenarios; the random one alone about 15 min, 1.5 min at 4 jobs on a fast machine), `tb_idun all` with its mutants (3 to 6 min), the mutant runners `mutants_cartport.py`, `mutants_cartquiet.py` and `mutants_cartsel.py` of the Expansion Port (minutes each; `mutants_cartsel.py` 7 min at 4 jobs) | only when the change is in the scope of the suite |
 | 3 | 30 min to hours | `tb_vic_timing/mutants.py` (about 25 min), `tb_amiga_mouse all`, `tb_hdmi_genlock all`, `tb_hdmi_raw full`, `tb_hdmi_raw_wiring mutants`, the whole 1581 regression (`doc/dev-fdd/tools/README.md`), `run_tb_media_contract.sh` (31 mutants, about 40 min), `mutants_mfm_decoder.py` (about 70 min), `mutants_fdc1772.py` (about 47 min), `tb_fdc1772_physical.sv` complete (16 to 33 min; with `+long` more than an hour), the ROM matrix `doc/dev-fdd/tools/part_e/mfcwt_74/run_matrix.sh` (1.2 core hours) | once, at the end of a change to the subject of the bench itself; iterate with the quick set or single jobs; tell the user before you start one |
 
 **Scope** (what a change has to touch for a suite to be worth running):
@@ -1449,7 +1479,8 @@ the numbers are in the README or the header of each runner):
 | clocks, NTSC, mode-change reset (`clk.vhd`, `video_modes_pkg.vhd`, `hr_core_speed`, `mode_change_reset_proc`) | `tb_ntsc`, which has four runners: `run.sh` (raster of the real VIC-II, dividers), `run_w1.sh` (clocks, `hr_core_speed`), `run_w2.sh` (video: `modes` and `py` for the mode records and the clock tables of the modes; its other parts are in the HDMI row below), `run_w3.sh` (mode-change reset) |
 | VIC-II (`video_vicII_656x.vhd`) | `tb_vic_timing`, `tb_ntsc` |
 | HDMI pipeline, genlock, raw modes (`hdmi_genlock.vhd`, `ascal.vhd`, `crop.vhd`, `digital_pipeline.vhd`, `av_pipeline.vhd`, `video_overlay.vhd`, `vga_osm.vhd`, `video_out_clock.vhd`, `vga_to_hdmi.vhd`) | the `tb_hdmi_raw*` and `tb_hdmi_genlock` benches; their complete sets only for a change to the genlock or the scaler. For the rectangle of the picture in the HDMI frame, the crop window and the place of the on-screen menu: `CORE/vhdl/test/tb_ntsc/run_w2.sh` (`window` pins `hmin/hmax/vmin/vmax` of all 16 modes with `Zoom-in` off and on, on the real `av_pipeline`; `crop`; `osm`) and `doc/dev-hdmi-raw/tools/old_modes_diff.sh` (the ten standard modes against the tree before the raw modes) |
-| turbo (`cpu_cyc` and turbo decision in `fpga64_sid_iec.vhd`, `cs_turbo_eligible_o`, `turbo_smart_iec_detector_proc`) | `tb_turbo`; Caps Lock override → `tb_capslock` |
+| turbo (`cpu_cyc` and turbo decision in `fpga64_sid_iec.vhd`, `cs_turbo_eligible_o`, `turbo_smart_iec_detector_proc`) | `tb_turbo`; Caps Lock override → `tb_capslock`; for `cpu_deferred`, `exp_port_we` and the turbo decision next to `dma_req` also the benches of the hardware cartridge port in the next row |
+| hardware cartridge port (`cart_output_pipeline_proc`, `cart_quiet_proc`, `cart_dma_ba_proc`, `cart_dotclk_shape_proc`, `handle_hardware_expansion_proc`, `exp_port_we` in `main.vhd`; `dma_grace` and `cpu_deferred` in `fpga64_sid_iec.vhd`) | `tb_cartport`, `tb_cartsel`, `tb_idun`; `tb_cartquiet`, `tb_ef3reset` for anything that acts in reset; `tb_vicdma`, `tb_recirq` for the DMA logic; `tb_turbo` for R/W and the data direction in turbo mode, and `tb_recirq/run.sh turbo` and `tb_vicdma` with `EXTRA="-gTURBO_MODE=2 -gTURBO_SPEED=2 -gCPU_LOOP=1"` for a DMA cartridge with the turbo on; the mutant runners `mutants_cartport.py` (`doc/fix-issue-259/tools/`), `mutants_cartquiet.py` (`doc/dev-kff2/tools/`), `mutants_cartsel.py` (`doc/dev-idun/tools/`) once at the end. The generators of these benches splice named pieces out of `main.vhd` and tie what they do not splice to a default: a new signal between the core and the port has to be added to their splice lists, or the benches test a port that does not exist |
 | audio (`audio_*_proc` in `main.vhd`, `stereo_mix_decode_proc`) | `tb_stereo_mix` |
 | keyboard shortcuts in VHDL (`keyboard.vhd`, `m2m_keyb.vhd`) | `tb_shortcuts`, `tb_capslock` |
 | drive LED (`c1581_error_led.vhd`, `drive_led_*` in `main.vhd`) | `tb_drive_led` |
@@ -1524,7 +1555,9 @@ Notes:
 | `.crt` bank-switch broken | `cartridge.vhd` per-id branch + `crt_cacher.vhd` (BRAM cache fill, bank tables) |
 | `.crt` exec stalls / glitch| `crt_cacher.vhd` (bank_wait_o), `main.vhd:957` (DMA pause), HyperRAM contention |
 | `.crt` game flickers at its raster splits | more banks in use than the bank cache holds: `C_CACHE_SIZE` in `sw_cartridge_wrapper.vhd`, bench `CORE/vhdl/test/tb_crt_cacher/` (issue #255) |
-| Hardware cart port        | `main.vhd` `handle_hardware_expansion_proc` (lines 884–940), `cart_output_pipeline_proc` |
+| Hardware cart port        | `main.vhd` `handle_hardware_expansion_proc`, `cart_output_pipeline_proc`, `exp_port_we` (R/W and data direction in turbo mode), `cart_quiet_proc` (quiet port in reset), `cart_dma_ba_proc` and `cart_dotclk_shape_proc` (DMA cartridges, dot clock); section 4.2 |
+| A genuine Commodore REU (1700/1764/1750) loses bytes, a verify reports FAULT, a swap stores a wrong byte | the grace cycles, the BA recharge and the hand-over at the start of a DMA in `cart_dma_ba_proc` and the DMA branch of `handle_hardware_expansion_proc` (`main.vhd`), `dma_grace` of `fpga64_sid_iec.vhd`, section 4.2 "DMA bus-mastering", `doc/fix-issue-259/STATUS.md`; benches `CORE/vhdl/test/tb_cartport/`, `tb_vicdma/`, `tb_recirq/` |
+| The Kung Fu Flash 2 does not start on an R5/R6 (its LED blinks, the screen stays dark) | the quiet port in reset: `cart_quiet_proc` and the gate in `cart_output_pipeline_proc` (`main.vhd`), section 4.2 "Quiet port in reset", `doc/dev-kff2/STATUS.md`; benches `CORE/vhdl/test/tb_cartquiet/` and `tb_ef3reset/` |
 | A hardware cartridge reads or answers wrongly at the start of an access, or works with one build and fails with the next (Idun: BASIC starts with 30719 bytes free instead of the cartridge) | the order of address and selects at the pins: `cart_output_pipeline_proc` in `main.vhd` (`cart_pin_*_n_q`, a select is asserted one tick after its address), section 4.2 "Address before select", `doc/dev-idun/README.md`; benches `CORE/vhdl/test/tb_idun/` and `CORE/vhdl/test/tb_cartsel/`. The port outputs are fabric flip-flops without output constraints, so lines that switch at the same clock edge arrive in an order that differs from build to build |
 | EF3 / KFF doesn't reset C64 (R3/R3A/R4) | `cartridge_heuristics.vhd`, `main.vhd:1004-1054`         |
 | Cart won't autostart / can't be exited  | `main.vhd` `cpu_data_in_proc` (\$8xxx mask), `cold_start_done` flag |

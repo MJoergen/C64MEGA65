@@ -51,6 +51,13 @@ SUITES = {
     # the quick sets; the complete sets ("all" and "full") take 40 minutes and more, see their READMEs
     "tb_hdmi_genlock": (".", ["bash", "CORE/vhdl/test/tb_hdmi_genlock/run.sh", "quick"], r"^RESULT: PASS", 3600),
     "tb_hdmi_raw":     (".", ["bash", "CORE/vhdl/test/tb_hdmi_raw/run.sh", "quick"], r"^RESULT: PASS", 3600),
+    # the Expansion Port of reu1764 (issues #259 and #233); tb_ef3reset needs EF3_SRC and is not here
+    "tb_cartport":  (".", ["bash", "CORE/vhdl/test/tb_cartport/run.sh"], r"^RESULT: PASS", 600),
+    "tb_cartsel":   (".", ["bash", "CORE/vhdl/test/tb_cartsel/run.sh", "default"], r"^RESULT: PASS", 1800),
+    "tb_cartquiet": (".", ["bash", "CORE/vhdl/test/tb_cartquiet/run.sh"], r"^RESULT: PASS", 3600),
+    "tb_vicdma":    (".", ["bash", "CORE/vhdl/test/tb_vicdma/run.sh"], r"^RESULT: PASS", 3600),
+    "tb_recirq":    (".", ["bash", "CORE/vhdl/test/tb_recirq/run.sh", "default"], r"^RESULT: PASS", 3600),
+    "tb_idun":      (".", ["bash", "CORE/vhdl/test/tb_idun/run.sh", "default"], r"^RESULT: PASS", 1800),
 }
 GROUPS = {
     "fw0": ["make_rom", "menu_run", "menu_verify", "strrom", "strrom_tool", "rosm", "jiffy"],

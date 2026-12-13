@@ -314,6 +314,13 @@ The physical expansion port has its own reset concerns:
   BA are not registered because they already come from clean core outputs and
   must stay phase-faithful; the dot clock is shaped into a registered 50 %
   square wave (issue #259).
+* While the C64 is in reset, the hardware port is quiet: `cart_quiet_proc`
+  samples `reset_core_n` in the tick in which PHI2 falls, the same tick in
+  which `fpga64_sid_iec` samples it, and from the next cycle on the address
+  lines show `$0000`, /ROML, /ROMH, /IO1, /IO2 and R/W are high and the data
+  bus is released. PHI2, the dot clock, BA, `/RESET` and the `/DMA` handling
+  are unchanged. The Kung Fu Flash 2 needs this on R5/R6 (issue #233,
+  `doc/dev-kff2/STATUS.md`).
 * Cartridge `/RESET` defaults to sense/read mode. `main.vhd` switches it to
   drive mode only when the core has its own reset to send to the cartridge.
 * The reset driven to the cartridge is based on `reset_core_int_n`, not

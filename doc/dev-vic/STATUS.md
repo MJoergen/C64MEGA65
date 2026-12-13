@@ -109,10 +109,11 @@ What does not change:
 
 ## 7. For the merge of branch `reu1764`
 
-- `reu1764` has the old VIC-II file (blob `1d52856`). Its submodule commit `98492d1` branched off at `650c6b5` and changes only `rtl/fpga64_sid_iec.vhd`; A29 changes only `rtl/video_vicII_656x.vhd`, so the two submodule branches merge without overlap.
+- `reu1764` has the old VIC-II file (blob `1d52856`). Its submodule commit `98492d1` branched off at `650c6b5` and changes only `rtl/fpga64_sid_iec.vhd`; A29 changes only `rtl/video_vicII_656x.vhd`. The submodule's `develop` also changes `rtl/fpga64_sid_iec.vhd` (turbo, A22X1), in other places than `98492d1`, so git merges that file without a conflict (submodule merge `e6be167`).
 - Its benches `CORE/vhdl/test/tb_vicdma/` and `CORE/vhdl/test/tb_recirq/` contain the real VIC-II. Run them again with the VIC-II of A29 after the merge.
 - BA can fall a few ticks into the VIC half (at tick 5 or 9 instead of tick 1) when a write to `$D015` or to the Y register of sprite 0 lands in the cycle before a DMA check: before Fix 1 at the first check, with B1 also at the second. The DMA logic of that branch (`cart_dma_ba_proc`, `core_dma_grace`, `cart_ba_recharge`, `cart_ba_drive_high`) must tolerate a BA that falls there.
 - Checked with `reu1764` at `af35472` and the VIC-II file of A29 in place of the old one: `tb_cartport`, `tb_vicdma` and the default set of `tb_recirq` print `RESULT: PASS`.
+- After the merge (`bbdabcf4`, WIP-V6-A31, with the benches brought to the merged port): `tb_cartport`, `tb_vicdma` in PAL and in NTSC (`EXTRA=-gNTSC=1`) and every set of `tb_recirq` print `RESULT: PASS` with the VIC-II of A29. A probe in a copy of `tb_vic_timing` shows where BA falls with this VIC-II: at tick 5 in the late-enable scenarios of PAL and NTSC and in the late enable on a badline, at tick 1 everywhere else (tick 9 was not seen); BA rises at tick 1 only. Scenario S20 of `tb_cartport` lets BA fall at ticks 1, 5 and 9 under a fetch, a stash and a swap whose last write falls into the second BA-low cycle, and a mutant without a grace for a BA that falls between ticks 3 and 14 is rejected by it. In NTSC the BA at the port differs from the one of `reu1764` by design; a genuine REU in NTSC with this VIC-II is simulated, not tested on hardware. Record: `doc/dev-merge-reu1764/STATUS.md`.
 
 ## 8. Verification results
 
