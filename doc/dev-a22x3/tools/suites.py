@@ -25,6 +25,8 @@ SUITES = {
     "strrom":      (".", ["python3", "M2M/rom/tests/strrom_test.py"], None, 900),
     "strrom_tool": (".", ["python3", "M2M/rom/tests/strrom_tool_test.py"], None, 900),
     "strrom_sim":  (".", ["python3", "M2M/rom/tests/strrom_sim_test.py", "--jobs", JOBS], None, 3600),
+    "browser_scroll": (".", ["python3", "M2M/rom/tests/browser_scroll_test.py", "--jobs", JOBS],
+                       r"^RESULT: PASS", 3600),
     "rosm":        (".", ["python3", "M2M/rom/tests/rosm_save_test.py"], r"ROSM_SAVE TEST OK", 600),
     "jiffy":       (".", ["python3", "M2M/rom/tests/jiffy_test.py"], r"JIFFY TEST OK", 600),
     "summary":     (".", ["python3", "M2M/rom/tests/summary_test.py"], r"PASS: summary_test", 600),
