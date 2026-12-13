@@ -194,6 +194,14 @@ begin
     procedure goto_cycle(c : sysCycleDef) is begin wait until sysCycle = c; wait for 1 ns; end;
     variable errs : natural := 0;
     variable n_hi, n_lag : natural := 0;
+    variable lt : natural := 1;
+    -- a pattern of one cycle: character a in ticks 0 .. k - 1, b in ticks k .. 31
+    function pat(k : natural; a, b : character) return t_pat is
+      variable r : t_pat;
+    begin
+      for i in 1 to 32 loop if i - 1 < k then r(i) := a; else r(i) := b; end if; end loop;
+      return r;
+    end;
     procedure chk(cond : boolean; msg : string) is begin if not cond then errs := errs + 1; report "FAIL: " & msg severity error; end if; end;
   begin
     wait for 100 ns;
@@ -549,6 +557,64 @@ begin
     end loop;
     chk(cart_ctrl_oe_o = '0', "S19 DMA after a short /DMA pulse: transceiver released after C_CART_BA_RECHARGE_TICKS");
     cart_in_dma_n_q <= '1'; tick(3);
+    -- ===== S20: BA falls late in the VIC half. With the VIC-II of issue #260 a write to $D015 (or to the Y register of sprite 0) in the
+    -- cycle before a DMA check makes BA fall at tick 5 of the check cycle instead of tick 1 (PAL cycles 55 and 56, NTSC 56 and 57;
+    -- doc/dev-vic/STATUS.md section 7, which also names tick 9). A REC whose fetch writes these registers can cause it. Ticks 5 and 9,
+    -- tick 1 as the control: the cycle is served from the tick after the fall as after a fall at tick 1, the rest is unchanged =====
+    for k in 0 to 2 loop
+      case k is when 0 => lt := 1; when 1 => lt := 5; when others => lt := 9; end case;
+      -- fetch: two served writes, then BA falls while the cartridge writes the next byte: one grace write, then the stall
+      baLoc <= '1'; rec_rw <= '0'; cart_in_a_q <= x"E000"; goto_cycle(CYCLE_EXT0); cart_in_dma_n_q <= '0'; dma_active <= '1'; tick(2);
+      goto_cycle(CYCLE_CPUF); goto_cycle(CYCLE_CPU0); cart_in_a_q <= x"E001"; goto_cycle(CYCLE_CPUF);
+      chk(core_dma_cycle = '1' and core_dma_grace_armed = '1' and cart_ba_recharge = '0', "S20 fetch, BA at tick " & integer'image(lt) & ": two served writes, grace armed");
+      cart_in_a_q <= transport x"E002" after 6 * 31.72 ns;                 -- the next address from tick 5 on
+      baLoc <= transport '0' after (lt + 1) * 31.72 ns - 0.5 ns;            -- BA low from tick lt on (settled before scan samples)
+      scan("S20 fetch, BA falls at tick " & integer'image(lt));
+      chk(p_oe = pat(lt, '0', '1') and p_ba = pat(lt, '1', '0'), "S20 fetch, BA at tick " & integer'image(lt) & ": transceiver driven and BA low from the tick of the fall");
+      chk(p_rw(lt + 1) = '1' and p_rw(lt + 2 to 32) = pat(0, '0', '0')(lt + 2 to 32) and p_we(lt + 1) = '0' and p_we(17 to 32) = pat(0, '1', '1')(17 to 32) and p_doe = pat(0, '0', '0'),
+          "S20 fetch, BA at tick " & integer'image(lt) & ": R/W low from the tick after the fall (one tick of the stall branch, as at tick 1), the RAM write enabled in the CPU half (the address gate passes from tick 6), data bus left to the cartridge");
+      chk(core_dma_grace = '1' and core_dma_grace_rd = '0' and core_dma_cycle = '1', "S20 fetch, BA at tick " & integer'image(lt) & ": the first BA-low cycle is a served grace write");
+      scan("S20 fetch, BA fell at tick " & integer'image(lt) & ", second BA-low cycle");
+      chk(p_oe = pat(0, '1', '1') and p_ba = pat(0, '0', '0') and p_rw = pat(1, '0', '1') and p_we = pat(1, '1', '0') and p_doe = pat(0, '0', '0') and core_dma_cycle = '0' and core_dma_grace = '0',
+          "S20 fetch, BA at tick " & integer'image(lt) & ": second BA-low cycle a stall, as after a fall at tick 1");
+      for i in 1 to 3 loop goto_cycle(CYCLE_EXT0); end loop; baLoc <= '1'; cart_in_dma_n_q <= '1'; dma_active <= '0'; tick(3);
+      -- stash or verify: two served reads, then BA falls while the cartridge reads the next byte: three grace reads, the fourth cycle not served
+      rec_rw <= '1'; cart_in_a_q <= x"E100"; goto_cycle(CYCLE_EXT0); cart_in_dma_n_q <= '0'; dma_active <= '1'; tick(2);
+      goto_cycle(CYCLE_CPUF); goto_cycle(CYCLE_CPU0); cart_in_a_q <= x"E101"; goto_cycle(CYCLE_CPUF);
+      chk(core_dma_cycle = '1' and core_dma_grace_armed = '1' and cart_ba_recharge = '0', "S20 read, BA at tick " & integer'image(lt) & ": two served reads, grace armed");
+      cart_in_a_q <= transport x"E102" after 6 * 31.72 ns;
+      baLoc <= transport '0' after (lt + 1) * 31.72 ns - 0.5 ns;
+      scan("S20 read, BA falls at tick " & integer'image(lt));
+      chk(p_oe = pat(lt, '0', '1') and p_ba = pat(lt, '1', '0') and p_rw(lt + 1 to 32) = pat(0, '1', '1')(lt + 1 to 32) and p_we = pat(0, '0', '0'),
+          "S20 read, BA at tick " & integer'image(lt) & ": transceiver driven, BA low and R/W high from the tick of the fall, no RAM write");
+      chk(p_doe(lt + 2 to 32) = pat(0, '1', '1')(lt + 2 to 32), "S20 read, BA at tick " & integer'image(lt) & ": read data driven from the tick after the fall");
+      chk(core_dma_grace = '1' and core_dma_grace_rd = '1' and core_dma_cycle = '1', "S20 read, BA at tick " & integer'image(lt) & ": first BA-low cycle a served grace read");
+      for c in 2 to 3 loop
+        scan("S20 read, BA fell at tick " & integer'image(lt) & ", BA-low cycle " & integer'image(c));
+        chk(p_oe = pat(0, '1', '1') and p_ba = pat(0, '0', '0') and p_rw = pat(0, '1', '1') and p_doe = pat(0, '1', '1') and p_we = pat(0, '0', '0') and core_dma_cycle = '1' and core_dma_grace = '1',
+            "S20 read, BA at tick " & integer'image(lt) & ": BA-low cycle " & integer'image(c) & " a served grace read");
+      end loop;
+      goto_cycle(CYCLE_CPU3);
+      chk(core_dma_grace = '0' and core_dma_cycle = '0' and cart_data_oe_o = '0' and core_dma_we = '0', "S20 read, BA at tick " & integer'image(lt) & ": fourth BA-low cycle not served");
+      for i in 1 to 2 loop goto_cycle(CYCLE_EXT0); end loop; baLoc <= '1'; cart_in_dma_n_q <= '1'; dma_active <= '0'; tick(3);
+      -- swap: read and write of a byte, then BA falls while the cartridge reads the next one, its last: the write in the second BA-low cycle
+      rec_rw <= '1'; cart_in_a_q <= x"E200"; goto_cycle(CYCLE_EXT0); cart_in_dma_n_q <= '0'; dma_active <= '1'; tick(2);
+      goto_cycle(CYCLE_CPUF); goto_cycle(CYCLE_CPU0); rec_rw <= '0'; goto_cycle(CYCLE_CPUF);
+      chk(core_dma_cycle = '1' and core_dma_we = '1' and core_dma_grace_armed = '1', "S20 swap, BA at tick " & integer'image(lt) & ": read and write served, grace armed");
+      rec_rw <= transport '1' after 6 * 31.72 ns; cart_in_a_q <= transport x"E201" after 6 * 31.72 ns;
+      baLoc <= transport '0' after (lt + 1) * 31.72 ns - 0.5 ns;
+      scan("S20 swap, BA falls at tick " & integer'image(lt));
+      chk(p_oe(lt + 1 to 32) = pat(0, '1', '1')(lt + 1 to 32) and p_ba = pat(lt, '1', '0') and p_rw(lt + 1 to 32) = pat(0, '1', '1')(lt + 1 to 32) and p_doe(lt + 2 to 32) = pat(0, '1', '1')(lt + 2 to 32) and p_we(lt + 1 to 32) = pat(0, '0', '0')(lt + 1 to 32),
+          "S20 swap, BA at tick " & integer'image(lt) & ": first BA-low cycle a grace read from the tick after the fall");
+      chk(core_dma_grace = '1' and core_dma_grace_sw = '1' and core_dma_cycle = '1', "S20 swap, BA at tick " & integer'image(lt) & ": the last read is served, a swap's grace");
+      rec_rw <= transport '0' after 18 * 31.72 ns;                          -- the last write, R/W low from tick 17
+      scan("S20 swap, BA fell at tick " & integer'image(lt) & ", second BA-low cycle (last write)");
+      chk(p_oe = "11111111111111111111111001111111" and p_ba = pat(0, '0', '0') and p_rw = "11111111111111111111111110000000" and p_doe = "10000000000000000000000000000000" and p_we = "00000000000000000000000001111111",
+          "S20 swap, BA at tick " & integer'image(lt) & ": second BA-low cycle sensed and the last write served as after a fall at tick 1 (S10)");
+      chk(core_dma_sense_wr = '1' and core_dma_cycle = '1', "S20 swap, BA at tick " & integer'image(lt) & ": the write found");
+      rec_rw <= transport '1' after 5 * 31.72 ns;
+      for i in 1 to 3 loop goto_cycle(CYCLE_EXT0); end loop; baLoc <= '1'; cart_in_dma_n_q <= '1'; dma_active <= '0'; tick(3);
+    end loop;
     if errs = 0 then report "ALL CHECKS PASSED"; else report integer'image(errs) & " CHECKS FAILED" severity error; end if;
     done <= true; wait;
   end process;
