@@ -29,9 +29,9 @@
 --   Kernal (loaded through the QNICE port), 1 = standard ROM; ram_lat / crt_lat = register stages
 --   from the address to the data of the RAM / SIMCRT cache (real port: 1; larger = mutant);
 --   board = 3..6 (G_BOARD MEGA65_R3..R6; the EF3 turbo pause of main.vhd exists on R3/R4);
---   rst = number of resets in the middle of phase 7 (0 = none): each one begins a few ticks after an
---   Ultimax unmapped CPU write appears on the bus (with the turbo on: while it waits for its clean
---   cycle), at another offset each time, and the program is run again from the boot after each;
+--   rst = number of resets in the middle of the program (0 = none), with the turbo on each one while an
+--   access waits for its clean cycle (see mid_reset_proc); the program is run again from the boot after
+--   each;
 --   ntsc = 1: NTSC clock (32.727273 MHz) and VIC-II (6567R8), else PAL.
 -- Also needed in the working directory: cart.hex (gen_cart.py) and roms/*.mif.hex.
 -- The turbo inputs stay "00" until the program reports "booted" (phase 1), so that the boot
@@ -181,8 +181,9 @@ architecture sim of tb_turbo_core is
    signal clk          : std_logic := '0';
    signal reset_n      : std_logic := '0';
    signal reset_stim   : std_logic := '0';   -- reset of the stimulus (power-up, final C128 reset)
-   signal reset_mid    : std_logic := '1';   -- resets in the middle of phase 7 (scenario field rst)
+   signal reset_mid    : std_logic := '1';   -- resets in the middle of the program (scenario field rst)
    signal n_mid_reset  : natural := 0;
+   signal mid_reset_log : string(1 to 200) := (others => ' ');   -- per reset, see mid_reset_proc
    signal turbo_mode   : std_logic_vector(1 downto 0) := "00";
    signal turbo_speed  : std_logic_vector(1 downto 0) := "00";
    signal sim_crt      : std_logic := '0';
@@ -304,21 +305,63 @@ begin
    clk <= not clk after TCLK / 2 when not stop_clk;
    reset_n <= reset_stim and reset_mid;
 
-   -- resets in the middle of phase 7 (scenario field rst): the n-th one begins (7 * n) mod 48 ticks after
-   -- an Ultimax unmapped CPU write appears on the bus, so that it falls into the cycle in which that write
-   -- waits, into its clean cycle or after it, and lasts 200 + (13 * n) mod 32 ticks
+   -- resets in the middle of the program (scenario field rst). With the turbo off: the n-th reset begins
+   -- (7 * n) mod 48 ticks after an Ultimax unmapped CPU write of phase 7 appears on the bus. With the turbo
+   -- on: it begins a few ticks after an access starts to wait for its clean cycle (core_cpu_deferred), in
+   -- the phase and of the kind of the table below (n mod 8), so that every kind of waiting access meets a
+   -- reset; for n < 8 the reset input falls 0 or 1 tick after that, so that the core usually takes the
+   -- reset at the end of the cycle in which the access waits and the access never runs (logged "A"), for
+   -- n >= 8 16 to 28 ticks after it, in the clean cycle, which then runs the access before the reset
+   -- (logged "E"); evaluate.py requires both for writes and for reads.
+   -- Each reset lasts 200 + (13 * n) mod 32 ticks; the program then runs again from the boot.
    mid_reset_proc : process
+      alias core_reset_x  is <<signal .tb_turbo_core.dut.reset      : std_logic>>;
+      alias enable_cpu_x  is <<signal .tb_turbo_core.dut.enableCpu  : std_logic>>;
+      alias dma_active_x  is <<signal .tb_turbo_core.dut.dma_active : std_logic>>;
+      type int8_t is array (0 to 7) of integer;
+      type chr8_t is array (0 to 7) of character;
+      -- phase and kind (W = write, R = read) of the waiting access: IO1/IO2/VIC/SID/CIA writes and reads
+      -- (phase 3), $D030 (4), $FF00 writes (6), Ultimax unmapped and ROML writes, ROML/ROMH/unmapped
+      -- reads (7), the EF3 tail (8), opcode fetches from ROMH (9)
+      constant PH   : int8_t := (7, 7, 3, 3, 6, 9, 8, 4);
+      constant KIND : chr8_t := ('W', 'R', 'W', 'R', 'W', 'R', 'W', 'R');
+      variable ticks, off : natural;
+      variable ran : character;
+      variable img : line;
+      variable we  : std_logic;
    begin
       reset_mid <= '1';
       if CFG.rst = 0 then
          wait;
       end if;
       for n in 0 to CFG.rst - 1 loop
-         wait until rising_edge(clk) and phase = 7 and core_umax_unmapped = '1' and ram_we_raw = '1';
-         for i in 1 to (7 * n) mod 48 loop
+         if KIND(n mod 8) = 'W' then we := '1'; else we := '0'; end if;
+         if CFG.mode = 0 then
+            wait until rising_edge(clk) and phase = 7 and core_umax_unmapped = '1' and ram_we_raw = '1';
+            off := (7 * n) mod 48;
+         else
+            wait until rising_edge(clk) and phase = PH(n mod 8) and core_cpu_deferred = '1' and ram_we_raw = we;
+            if n < 8 then off := n mod 2; else off := 16 + 4 * (n mod 4); end if;
+         end if;
+         ticks := 0;
+         ran := 'A';
+         for i in 1 to off loop
             wait until rising_edge(clk);
+            ticks := ticks + 1;
+            if enable_cpu_x = '1' and dma_active_x = '0' then ran := 'E'; end if;
          end loop;
          reset_mid <= '0';
+         while core_reset_x = '0' loop
+            wait until rising_edge(clk);
+            ticks := ticks + 1;
+            if enable_cpu_x = '1' and dma_active_x = '0' then ran := 'E'; end if;
+         end loop;
+         if CFG.mode = 0 then
+            write(img, integer'image(ticks) & " ");
+         else
+            write(img, integer'image(PH(n mod 8)) & KIND(n mod 8) & ran & integer'image(ticks) & " ");
+         end if;
+         mid_reset_log(1 to img'length) <= img.all;
          for i in 1 to 200 + (13 * n) mod 32 loop
             wait until rising_edge(clk);
          end loop;
@@ -1524,6 +1567,7 @@ begin
          kv("turbo_switch_max_latency", integer'image(tchg_max));
          -- pin monitor
          kv("mid_resets", integer'image(n_mid_reset));
+         kv("mid_reset_log", mid_reset_log);
          kv("pin_ticks", integer'image(pin_ticks));
          kv("pin_fail", integer'image(pin_fail(1)) & "," & integer'image(pin_fail(2)) & "," & integer'image(pin_fail(3)) & "," &
                         integer'image(pin_fail(4)) & "," & integer'image(pin_fail(5)) & "," & integer'image(pin_fail(6)));
@@ -1596,7 +1640,10 @@ begin
       --       byte is driven from the tick before a write select falls until it rises (except tick 0 when
       --       the live decode of a VIC-II fetch from the cartridge turns the bus, counted)
       --   tick a select of a CPU access falls only at tick 18; /ROMH of a VIC-II fetch at 2, 3 or 19
-      --       (falls within 64 ticks after the cartridge switched the memory map are counted apart)
+      --   Falls within 64 ticks after the cartridge model switched the memory map (/GAME, /EXROM) are
+      --   counted apart and not judged by S1, S4 (at the fall) and the tick, as in tb_cartsel: the model
+      --   switches at once when /RESET falls, in the middle of a cycle, and a VIC-II fetch decoded to /ROMH
+      --   late in the PHI2-low half then continues into a CPU access of ROMH.
       --   quiet in every tick after a tick in which the core's reset was active: address $0000, no
       --       select, R/W high, data bus released
       --   bus FPGA and cartridge never drive the data bus in the same tick while the pins show a CPU
@@ -1679,6 +1726,8 @@ begin
                      if a /= ap or rw /= rwp then
                         if i = 1 and cyc = 2 and qp(i) = '0' then
                            n_stale := n_stale + 1;
+                        elsif mapchg > 0 then
+                           null;   -- counted in n_mapfall below
                         else
                            fail(1, "S1: select falls at an edge at which the address or R/W changes", i);
                         end if;
@@ -1689,7 +1738,7 @@ begin
                         fail(5, "select falls at an unexpected tick", i);
                      end if;
                      seen(i) := qfa(i);
-                     if qfa(i) = '1' then
+                     if qfa(i) = '1' and mapchg = 0 then
                         if rw = '1' and (doe /= '0' or doep /= '0') then
                            fail(4, "S4: data bus not released from the tick before the fall of a read select", i);
                         end if;

@@ -20,8 +20,9 @@ JOBS_ONLY = BUILD == "--jobs"
 
 # name: mode speed simcrt tacc_ps trace maxcycles bios ram_lat crt_lat board rst ntsc
 # (board 3 = MEGA65_R3: EF3 detection and its turbo pause active in hardware-cartridge mode; rst = resets
-# in the middle of phase 7, each beginning at another offset to an Ultimax unmapped CPU write that waits for
-# its clean cycle, the program then runs again from the boot; ntsc = 1: NTSC clock and VIC-II)
+# in the middle of the program, with the turbo on each one while an access waits for its clean cycle
+# (mid_reset_proc in tb_turbo_core.vhd), the program then runs again from the boot; ntsc = 1: NTSC clock
+# and VIC-II)
 SCEN = {
     "off_hw":        "0 0 0 150000 1 15000 0 1 1 3 0 0",
     "off_sim":       "0 0 1 0 1 15000 1 1 1 3 0 0",
@@ -41,9 +42,9 @@ SCEN = {
     "c128_4x_hw_ntsc":   "1 2 0 150000 0 15000 0 1 1 3 0 1",
     "smart_2x_hw250_ntsc_r6": "2 0 0 250000 0 15000 0 1 1 6 0 1",
     "off_hw_rst":        "0 0 0 150000 0 150000 0 1 1 3 8 0",
-    "smart_4x_hw_rst":   "2 2 0 150000 0 150000 0 1 1 3 8 0",
-    "c128_2x_hw_rst_r6": "1 0 0 150000 0 150000 0 1 1 6 8 0",
-    "smart_3x_hw_rst_ntsc_r6": "2 1 0 150000 0 150000 0 1 1 6 8 1",
+    "smart_4x_hw_rst":   "2 2 0 150000 0 300000 0 1 1 3 16 0",
+    "c128_2x_hw_rst_r6": "1 0 0 150000 0 300000 0 1 1 6 16 0",
+    "smart_3x_hw_rst_ntsc_r6": "2 1 0 150000 0 300000 0 1 1 6 16 1",
 }
 MUTANTS = {
     "mut_ram3": "1 2 0 0 0 15000 0 3 1 6 0 0",   # RAM data 3 clocks after the address: still in budget
@@ -149,9 +150,17 @@ def eval_scenario(s, name, d):
           f"turbo cycles after DMA {d.get('dma_after_turbo')}")
     rst = cfg[10]
     if rst:
-        check(f"{tag}: {rst} resets in the middle of phase 7 done, the program completes after the last one",
+        check(f"{tag}: {rst} resets in the middle of the program done, the program completes after the last one",
               num(d, "mid_resets") == rst and d.get("completed") == "yes",
               f"{d.get('mid_resets')} resets, completed {d.get('completed')}")
+        if mode != 0:
+            # every reset met a waiting access: phase, W(rite)/R(ead), A(bandoned: reset before it ran) or
+            # E(xecuted in its clean cycle before the reset), ticks from the start of the wait to the reset
+            log = d.get("mid_reset_log", "").split()
+            kinds = {(e[1:2] if e[0].isdigit() else "?", e[2:3]) for e in log}
+            ok = len(log) == rst and {("W", "A"), ("R", "A"), ("W", "E"), ("R", "E")} <= kinds
+            check(f"{tag}: the resets met waiting writes and reads, abandoned in the waiting cycle and after "
+                  f"running in the clean cycle", ok, f"log {' '.join(log)}")
     # S4
     if rst:
         print(f"  note  {tag}: S4 and S5/I6 not judged (the program ran {rst + 1} times)")
