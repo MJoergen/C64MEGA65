@@ -162,7 +162,7 @@ run_sets() {
 set=\$1; name=\$2; shift 2
 R="$BUILD/\$set/\$name"; mkdir -p "\$R"; cd "\$R" || exit 1
 ln -sf ../src/roms roms; echo "\$*" > scenario.txt
-# field 13 of the scenario: 1 = the cartridge program switches the display on in phase 6 (badlines)
+# field 13 of the scenario: 1 = the cartridge of gen_cart.py --display (display on from the boot: badlines)
 if [ "\$(echo "\$*" | awk '{print \$13}')" = 1 ]; then cp "$BUILD/cart_d.hex" cart.hex; else cp "$BUILD/cart.hex" .; fi
 t0=\$(date +%s)
 "$NVC" --ieee-warnings=off --std=2008 --work=work:"$BUILD/\$set/work" -e --jit tb_turbo_core -r > log.txt 2>&1
