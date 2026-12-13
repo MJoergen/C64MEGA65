@@ -45,6 +45,10 @@ SCEN = {
     "smart_4x_hw_rst":   "2 2 0 150000 0 300000 0 1 1 3 16 0",
     "c128_2x_hw_rst_r6": "1 0 0 150000 0 300000 0 1 1 6 16 0",
     "smart_3x_hw_rst_ntsc_r6": "2 1 0 150000 0 300000 0 1 1 6 16 1",
+    # field 13 = 1: the boot code switches the VIC-II's display on (badlines throughout the program)
+    "off_hw_badl":       "0 0 0 150000 1 15000 0 1 1 3 0 0 1",
+    "c128_4x_hw_badl":   "1 2 0 150000 1 15000 0 1 1 3 0 0 1",
+    "smart_3x_hw250_badl_ntsc_r6": "2 1 0 250000 0 15000 0 1 1 6 0 1 1",
 }
 MUTANTS = {
     "mut_ram3": "1 2 0 0 0 15000 0 3 1 6 0 0",   # RAM data 3 clocks after the address: still in budget
@@ -82,10 +86,13 @@ def num(d, k, default=-1):
 
 
 def runs_in(s, cfg):
-    """The runs with resets in the middle of phase 7 and the turbo on need the turbo work: on the baseline
-    sources F2 corrupts the program once it runs again from the boot with the turbo on (Smart)."""
+    """The runs with resets in the middle of the program or with the display on (badlines) and the turbo
+    on run on the working tree only: on the baseline sources F2 corrupts the program once it runs again
+    from the boot with the turbo on (Smart), and a cartridge read in a turbo slot that BA stalls leaves a
+    strobe without a read (F2 again). With the turbo off they run on every set (I1 for the badlines)."""
     f = cfg.split()
-    return not (s in ("baseline", "d6048db") and f[10] != "0" and f[0] != "0")
+    extra = f[10] != "0" or (len(f) > 12 and f[12] != "0")
+    return not (s in ("baseline", "d6048db") and extra and f[0] != "0")
 
 
 if JOBS_ONLY:
@@ -266,6 +273,9 @@ def eval_scenario(s, name, d):
                           f"falls by tick /ROML{d.get('pin_falls0')} /ROMH{d.get('pin_falls1')} /IO1{d.get('pin_falls2')} /IO2{d.get('pin_falls3')}")
         check(f"{tag}: pins: no one-tick decode pulse of a CPU access (the pin filter would swallow it)",
               pp[1] == 0, f"{pp[0]} one-tick pulses of the registered decode, {pp[1]} of them CPU accesses")
+    if len(cfg) > 12 and cfg[12] == 1:
+        check(f"{tag}: the display is on: badlines with BA low", num(d, "ba_low_ticks") > 10000,
+              f"{d.get('ba_low_ticks')} ticks with BA low")
     check(f"{tag}: pins: FPGA and cartridge never drive the data bus in the same tick while the pins show a CPU access",
           pc[0] == 0, f"{pc[0]} ticks (CPU), {pc[1]} ticks while the VIC-II has the bus (informational)")
     print(f"  info  {tag}: select lengths (ticks x count) after a fall at tick 18: /ROML{d.get('pin_len0')} "
@@ -343,7 +353,7 @@ for s in SETS:
 # I1: new versus baseline with turbo Off
 if "new" in SETS and "baseline" in SETS:
     print("=== I1: cycle trace with turbo Off, baseline versus new")
-    for name in ("off_hw", "off_sim", "off_hw_ntsc"):
+    for name in ("off_hw", "off_sim", "off_hw_ntsc", "off_hw_badl"):
         ok, why = same_trace(f"baseline/{name}", f"new/{name}")
         check(f"I1 {name}: per-clock trace identical (state, CPU address/WE/enable, RAM port, core cartridge outputs, "
               f"main.vhd port address/strobes/R-W/data direction/data, exp_port_we versus c64_ram_we, PHI2, BA, EF3 flag)",
@@ -352,7 +362,7 @@ if "new" in SETS and "baseline" in SETS:
 if "d6048db" in SETS and "baseline" in SETS:
     print("=== S8: baseline versus baseline + upstream d6048db, all scenarios")
     for name, cfg in SCEN.items():
-        if cfg.split()[4] != "1":
+        if cfg.split()[4] != "1" or not runs_in("baseline", cfg):
             continue
         ok, why = same_trace(f"baseline/{name}", f"d6048db/{name}")
         check(f"S8 {name}: d6048db changes nothing (identical per-clock trace)", bool(ok), why)

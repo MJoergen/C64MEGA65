@@ -914,6 +914,7 @@ begin
       alias cs_ioELoc    is <<signal .tb_turbo_core.dut.buslogic.cs_ioELoc       : std_logic>>;
       alias cs_ioFLoc    is <<signal .tb_turbo_core.dut.buslogic.cs_ioFLoc       : std_logic>>;
       alias core_reset   is <<signal .tb_turbo_core.dut.reset        : std_logic>>;
+      alias baLoc        is <<signal .tb_turbo_core.dut.baLoc        : std_logic>>;
 
       -- statistics, shared with the stimulus process for the final report
       type nat_arr is array (natural range <>) of natural;
@@ -960,6 +961,7 @@ begin
       signal pin_ticks, pin_quiet_ticks, pin_stale, pin_wrel0, pin_mapfall : natural := 0;
       signal pin_pulse, pin_pulse_cpu : natural := 0;                   -- one-tick pulses of the registered decode
       signal pin_cont_cpu, pin_cont_vic : natural := 0;                 -- ticks in which FPGA and cartridge drive the data bus
+      signal pin_balow      : natural := 0;                             -- ticks with BA low (badlines, display on)
    begin
 
       monitor : process (clk)
@@ -992,6 +994,7 @@ begin
          variable ff00_fall    : boolean := false;   -- pins showed a write to $FF00 when PHI2 fell
          variable ff00_now     : boolean := false;   -- the CPU wrote $FF00 in this cycle
          variable umax_prev    : std_logic := '0';
+         variable cyc_balow    : boolean := false;   -- BA was low in this 1 MHz cycle (badline, display on)
          variable sampled_u    : boolean := false;
          file     tf           : text;
          variable tl           : line;
@@ -1066,7 +1069,11 @@ begin
                end if;
 
                -- CPU bus access completing at this edge
-               en := enableCpu = '1' and dma_active = '0';
+               -- (T65: RDY = BA stretches a read, a write goes on; without badlines and sprites BA is always 1)
+               en := enableCpu = '1' and dma_active = '0' and (baLoc = '1' or cpuWe = '1');
+               if baLoc = '0' then
+                  cyc_balow := true;
+               end if;
                if en then
                   slot := (cyc - 3) mod 32;
                   a := cpuAddr;
@@ -1253,7 +1260,8 @@ begin
                   if (mask mod 8) /= 0 then
                      turbo_cycles <= turbo_cycles + 1;
                   end if;
-                  if tchg_cycle >= 0 and tchg_cycle /= tchg_done and (((mask mod 8) /= 0) = tchg_on) then
+                  -- (cycles with BA low show no turbo access: they are skipped by S1, S4 and S5)
+                  if tchg_cycle >= 0 and tchg_cycle /= tchg_done and (((mask mod 8) /= 0) = tchg_on) and not cyc_balow then
                      tchg_n <= tchg_n + 1;
                      if cycle_no - tchg_cycle > tchg_max then
                         tchg_max <= cycle_no - tchg_cycle;
@@ -1261,7 +1269,7 @@ begin
                      tchg_done := tchg_cycle;
                   end if;
                   -- S1: RAM-only loop
-                  if phase = 2 then
+                  if phase = 2 and not cyc_balow then
                      s1_hist(n_acc) <= s1_hist(n_acc) + 1;
                      if CFG.mode = 0 then
                         expmask := 8;
@@ -1290,7 +1298,9 @@ begin
                      dma_after_turbo <= dma_after_turbo + 1;
                   end if;
                   -- S4: turbo state in the cycle after a $D030 write
-                  if d030_check = cycle_no then
+                  if d030_check = cycle_no and cyc_balow then
+                     d030_check := cycle_no + 1;
+                  elsif d030_check = cycle_no then
                      if d030_val = '1' then
                         d030_on_n <= d030_on_n + 1;
                         if (CFG.mode = 1) = ((mask mod 8) /= 0) or CFG.mode = 2 then
@@ -1307,6 +1317,7 @@ begin
                   mask := 0;
                   n_acc := 0;
                   last_slot := -1;
+                  cyc_balow := false;
                end if;
             end if;
 
@@ -1577,6 +1588,7 @@ begin
          kv("pin_mapfall", integer'image(pin_mapfall));
          kv("pin_pulse", integer'image(pin_pulse) & "," & integer'image(pin_pulse_cpu));
          kv("pin_contention", integer'image(pin_cont_cpu) & "," & integer'image(pin_cont_vic));
+         kv("ba_low_ticks", integer'image(pin_balow));
          for i in 0 to 3 loop
             results := null;
             write(results, string'(":"));
@@ -1668,6 +1680,7 @@ begin
          variable drv : boolean;
          variable f : nat_arr(1 to 6) := (others => 0);
          variable n_ticks, n_quiet, n_stale, n_wrel0, n_mapfall, n_pulse, n_pulse_cpu, n_cont_cpu, n_cont_vic : natural := 0;
+         variable n_balow : natural := 0;
          variable falls, rises : pin_tab_t := (others => (others => 0));
          variable lens : pin_len_t := (others => (others => 0));
          procedure fail(k : natural; msg : string; i : natural) is
@@ -1682,6 +1695,7 @@ begin
          if falling_edge(clk) then
             if sim_crt = '0' and cyc_synced then
                n_ticks := n_ticks + 1;
+               if core_ba = '0' then n_balow := n_balow + 1; end if;
                s := cart_roml_o & cart_romh_o & cart_io1_o & cart_io2_o;
                q := cart_out_roml_n_q & cart_out_romh_n_q & cart_out_io1_n_q & cart_out_io2_n_q;
                a := cart_a_o; rw := cart_rw_o; doe := cart_data_oe; dd := cart_d_o;
@@ -1787,7 +1801,7 @@ begin
                pin_fail <= f;
                pin_ticks <= n_ticks; pin_quiet_ticks <= n_quiet; pin_stale <= n_stale; pin_wrel0 <= n_wrel0;
                pin_mapfall <= n_mapfall; pin_pulse <= n_pulse; pin_pulse_cpu <= n_pulse_cpu;
-               pin_cont_cpu <= n_cont_cpu; pin_cont_vic <= n_cont_vic;
+               pin_cont_cpu <= n_cont_cpu; pin_cont_vic <= n_cont_vic; pin_balow <= n_balow;
                pin_falls <= falls; pin_rises <= rises; pin_len <= lens;
             end if;
             sp := s; qpp := qp; qp := q; ap := a; rwp := rw; doep := doe; ddp := dd;

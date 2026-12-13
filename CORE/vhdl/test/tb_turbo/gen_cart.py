@@ -1,7 +1,13 @@
 #!/usr/bin/env python3
 """Turbo-mode core bench (issue #87): builds the 16 KB Ultimax test cartridge.
 
-Usage: gen_cart.py <out_hex> [<out_listing>]
+Usage: gen_cart.py [--display] <out_hex> [<out_listing>]
+
+--display: the boot code switches the VIC-II's display on ($D011 = $1B) before anything else, so that
+the whole program runs with badlines (BA low for 40 cycles every eighth raster line of the display window;
+the VIC-II starts badlines only in a frame in which the display is on in raster line $30), with the screen
+at $3C00 and the characters at $3000 ($D018 = $FC), which the VIC-II reads from ROMH in Ultimax mode (its
+matrix fetches of a badline then select /ROMH in the PHI2-high half).
 
 The cartridge boots the C64 core without KERNAL (Ultimax: /GAME low, /EXROM high):
 ROML = $8000-$9FFF (data pattern), ROMH = $E000-$FFFF (boot code, the RAM program image at $E200
@@ -117,7 +123,7 @@ def roml_byte(i):
     return (i * 37 + (i >> 8) * 11 + 5) & 0xFF
 
 
-def build():
+def build(display=False):
     a = Asm()
     M = 0x0FF0                          # phase marker (RAM)
 
@@ -129,6 +135,10 @@ def build():
     a.org(0xE000)
     a.label("reset")
     a.op("SEI"); a.op("CLD")
+    if display:
+        a.op("LDA", "imm", 0x1B); a.op("STA", "abs", 0xD011)   # display on: badlines
+        a.op("LDA", "imm", 0xFC); a.op("STA", "abs", 0xD018)   # screen $3C00, characters $3000: in
+                                                                 # Ultimax mode VIC-II fetches from ROMH
     a.op("LDX", "imm", 0xFF); a.op("TXS")
     a.op("LDX", "abs", 0x0EFF)          # boot counter (RAM is all zero at power-up)
     a.op("LDA", "abs", 0xD030)          # S4: $D030 as seen right after a reset
@@ -292,7 +302,9 @@ def build():
 
 
 def main():
-    a = build()
+    display = "--display" in sys.argv[1:]
+    sys.argv = [x for x in sys.argv if x != "--display"]
+    a = build(display)
     a.emit()                             # first pass resolves labels (forward refs)
     mem, lst = a.emit()
     img = [roml_byte(i) for i in range(8192)] + [roml_byte(i + 8192) ^ 0x55 for i in range(8192)]
