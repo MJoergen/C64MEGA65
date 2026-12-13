@@ -26,13 +26,17 @@
 #   late   informational: REC resumes one cycle late        = 3
 #
 # eval.py checks C1..C9 (see its output). Environment: GHDL (default /usr/local/bin/ghdl), JOBS
-# (parallel simulations, default 4). Prints "RESULT: PASS" or "RESULT: FAIL ..."; exit status 0 only
-# on PASS. Build products are temporary; KEEP=1 keeps them and prints the directory.
+# (parallel simulations, default 4), EXTRA (generics appended to every run, for the whole set in another
+# setting: "-gNTSC=1" for an NTSC C64 with its VIC-II 6567R8, "-gTURBO_MODE=2 -gTURBO_SPEED=2" for the
+# turbo mode Smart at 4x; default none: PAL, turbo off), MAIN_VHD and SID_VHD (another main.vhd or
+# fpga64_sid_iec.vhd to splice, for mutants; default the files of this tree). Prints "RESULT: PASS" or "RESULT: FAIL ...";
+# exit status 0 only on PASS. Build products are temporary; KEEP=1 keeps them and prints the directory.
 set -u
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 REPO="$(cd "$HERE/../../../.." && pwd -P)"
 GHDL="${GHDL:-/usr/local/bin/ghdl}"
 JOBS="${JOBS:-4}"
+EXTRA="${EXTRA:-}"
 # -fsynopsys: the MiSTer files use ieee.std_logic_unsigned
 FLAGS=(--std=08 -frelaxed -fsynopsys)
 RUNOPTS=(--max-stack-alloc=0 --ieee-asserts=disable)
@@ -40,7 +44,7 @@ BUILD="$(mktemp -d "${TMPDIR:-/tmp}/tb_vicdma.XXXXXX")"
 if [ "${KEEP:-0}" = 1 ]; then echo "build directory: $BUILD"; else trap 'rm -rf "$BUILD"' EXIT; fi
 fail() { echo "RESULT: FAIL $*"; exit 1; }
 RTL="$REPO/CORE/C64_MiSTerMEGA65/rtl"
-python3 -I "$HERE/gen_tb.py" "$REPO/CORE/vhdl/main.vhd" "$RTL/fpga64_sid_iec.vhd" "$BUILD" || fail "bench generation"
+python3 -I "$HERE/gen_tb.py" "${MAIN_VHD:-$REPO/CORE/vhdl/main.vhd}" "${SID_VHD:-$RTL/fpga64_sid_iec.vhd}" "$BUILD" || fail "bench generation"
 cd "$BUILD" || exit 2
 for f in "$RTL/spram.vhd" "$RTL/dprom.vhd" "$REPO/M2M/vhdl/tdp_ram.vhd" "$REPO/M2M/vhdl/2port2clk_ram.vhd" \
          "$RTL/fpga64_buslogic.vhd" "$RTL/video_vicII_656x.vhd" tb_vicdma_pkg.vhd fpga64_sid_iec_tb.vhd \
@@ -52,7 +56,8 @@ for e in tb_vicdma_g3 tb_vicdma_g1 tb_vicdma_g4 tb_vicdma_x1 tb_vicdma_x2; do
 done
 run() { # tag entity generics...
   local tag="$1" ent="$2"; shift 2
-  "./$ent" "${RUNOPTS[@]}" "-gTAG=$tag" "$@" > "$tag.log" 2>&1
+  # shellcheck disable=SC2086
+  "./$ent" "${RUNOPTS[@]}" "-gTAG=$tag" "$@" $EXTRA > "$tag.log" 2>&1
   echo "  simulated $tag ($ent $*)"
 }
 echo "simulating (JOBS=$JOBS, about 60 s per run) ..."

@@ -26,14 +26,17 @@ What is generated (into <outdir>):
   tb_vicdma_pkg.vhd      CPU program and probe signals.
   tb_vicdma_g<N>.vhd     Top bench for C_CART_DMA_GRACE_RD_CYCLES = N. Contains, spliced verbatim
                          from main.vhd: the fpga64_sid_iec_inst instance with its port map,
-                         cpu_data_in_proc, c64_ram_we_o, cart_out_a, cart_out_sel,
+                         cpu_data_in_proc, c64_ram_we_o, exp_port_we, core_turbo_mode, cart_out_a, cart_out_sel,
                          cart_output_pipeline_proc, cart_quiet_proc, cart_input_pipeline_proc,
                          cart_dotclk_shape_proc, cart_dma_ba_proc, handle_hardware_expansion_proc
                          and handle_cores_expansion_port_signals_proc. The signal, constant and
                          port declarations these need are extracted from main.vhd itself, so a
                          new register in main.vhd is picked up without editing this script.
                          Inputs of main.vhd that are driven by code that is not spliced are tied
-                         off (list printed below). N = 3 is the file as written; N = 1 (A24) and
+                         off (list printed below); the inputs that select a mode are tied to
+                         generics of the bench: NTSC (c64_ntsc_i), TURBO_MODE and TURBO_SPEED
+                         (c64_turbo_mode_i, c64_turbo_speed_i of the turbo mode, issue #87), all 0
+                         by default (PAL, turbo off). N = 3 is the file as written; N = 1 (A24) and
                          N = 4 (negative control: one grace cycle too many) are text
                          substitutions of the spliced constant.
   tb_vicdma_x1.vhd       The file as written, except that a swap's read in the first BA-low cycle
@@ -213,8 +216,14 @@ begin
 		if reset = '1' then
 			tb_cpu_pc <= 0;
 		elsif enableCpu = '1' and dma_active = '0' then
-			if (C_TB_CPU_PROG(tb_cpu_pc).we = '1' or baLoc = '1') and tb_cpu_pc < C_TB_CPU_PROG'high then
-				tb_cpu_pc <= tb_cpu_pc + 1;
+			-- tb_cpu_loop (generic CPU_LOOP of the top bench): after the program, loop over its last
+			-- entry and the write that follows it in C_TB_CPU_PROG; otherwise stay at the last entry
+			if (C_TB_CPU_PROG(tb_cpu_pc).we = '1' or baLoc = '1') then
+				if tb_cpu_pc < C_TB_PROG_END or (tb_cpu_loop and tb_cpu_pc < C_TB_CPU_PROG'high) then
+					tb_cpu_pc <= tb_cpu_pc + 1;
+				elsif tb_cpu_loop then
+					tb_cpu_pc <= C_TB_PROG_END;
+				end if;
 			end if;
 		end if;
 	end if;
@@ -248,6 +257,7 @@ tb_p_vicColor   <= colorDataAec;
 tb_p_cycle      <= sysCycleDef'pos(sysCycle);
 tb_p_cpu_pc     <= tb_cpu_pc;
 tb_p_cpuWe      <= cpuWe;
+tb_p_cpu_en     <= enableCpu and not dma_active;
 '''
 k = red.rindex("end architecture;")
 red = red[:k] + STUBS + "\n" + red[k:]
@@ -261,6 +271,9 @@ pieces = [
     ("fpga64_sid_iec_inst", between(main, "  fpga64_sid_iec_inst : entity work.fpga64_sid_iec", "); -- fpga64_sid_iec_inst", W)),
     ("cpu_data_in_proc", between(main, "  cpu_data_in_proc : process (all)", "  end process cpu_data_in_proc;", W)),
     ("c64_ram_we_o", statement(main, "  c64_ram_we_o <= c64_ram_ce and c64_ram_we", W)),
+    ("exp_port_we", statement(main, "  exp_port_we <= ", W)),
+    ("core_turbo_mode(0)", statement(main, "  core_turbo_mode(0) <= ", W)),
+    ("core_turbo_mode(1)", statement(main, "  core_turbo_mode(1) <= ", W)),
     ("cart_out_a", statement(main, "  cart_out_a <= ", W)),
     ("cart_out_sel", statement(main, "  cart_out_sel <= ", W)),
     ("cart_output_pipeline_proc", between(main, "  cart_output_pipeline_proc : process (clk_main_i)", "  end process cart_output_pipeline_proc;", W)),
@@ -305,12 +318,20 @@ for b in BENCH:
         die(f"{b} is driven by spliced code and by the bench")
 
 # tie-offs for everything that is read but driven by non-spliced code of main.vhd
-TIE = {'pause_i': "'0'", 'c64_ntsc_i': "'0'", 'clk_main_speed_i': "31527778", 'c64_rom_i': '"01"',
+# c64_ntsc_i and clk_main_speed_i: PAL unless the generic NTSC of the bench is 1 (VIC-II 6567R8; issue #260
+# moved its sprite fetches and their BA windows by one cycle)
+TIE = {'pause_i': "'0'", 'c64_ntsc_i': "to_unsigned(NTSC, 1)(0)", 'clk_main_speed_i': "31527778 + NTSC * 1199495", 'c64_rom_i': '"01"',
        'c64_exp_port_mode_i': '"0000"', 'cia1_pa_in': 'x"FF"', 'cia1_pb_in': 'x"FF"', 'hard_reset_n': "'1'",
        'cold_start_done': "'1'", 'reset_core_int_n': "'1'", 'restore_key_n': "'1'", 'rrnet_mk3_enabled': "'0'",
        'c64_cia_ver_i': "'0'", 'c64rom_we_i': "'0'", 'c64_clk_sd_i': "'0'", 'cartridge_loading_i': "'0'",
        'crt_bank_wait_i': "'0'", 'reu_dma_req': "'0'", 'reu_irq': "'0'", 'reu_dma_we': "'0'", 'reu_oe': "'0'",
-       'crt_roml_we': "'0'", 'crt_ioe_wr_ena': "'0'", 'crt_iof_wr_ena': "'0'", 'crt_nmi': "'0'"}
+       'crt_roml_we': "'0'", 'crt_ioe_wr_ena': "'0'", 'crt_iof_wr_ena': "'0'", 'crt_nmi': "'0'",
+       # turbo mode (issue #87): the inputs of main.vhd from the menu come from the generics TURBO_MODE and
+       # TURBO_SPEED of the bench (default 0, 0: turbo off); the Smart disk-activity detector and the EF3
+       # heuristics are not spliced and never pause the turbo here
+       'c64_turbo_mode_i': 'std_logic_vector(to_unsigned(TURBO_MODE, 2))',
+       'c64_turbo_speed_i': 'std_logic_vector(to_unsigned(TURBO_SPEED, 2))',
+       'turbo_ef3_pause': "'0'", 'turbo_disk_access': "'0'"}
 
 need, stack = set(), list(idents(spliced))
 while stack:
@@ -383,6 +404,8 @@ prog = [(IDLE, 0, 0)] * 4
 prog += [(0xD000 + r, regs[r], 1) for r in sorted(regs)]
 prog += [(0xD800 + i, (i * 5 + 3) & 0x0F, 1) for i in range(1000)]
 prog += [(IDLE, 0, 0)]
+PROG_END = len(prog) - 1                          # the stub stays here, or loops back here (CPU_LOOP = 1)
+prog += [(0xDE00, 0x5A, 1)]                       # CPU_LOOP = 1: a write to $DE00 (/IO1) after every idle read
 PROG = ",\n".join(f'    (x"{a:04X}", x"{d:02X}", \'{w}\')' for a, d, w in prog)
 
 PKG = '''library ieee;
@@ -400,6 +423,8 @@ package tb_vicdma_pkg is
   -- idle reads, VIC-II registers $D000..$D02E, color RAM $D800..$DBE7, then an idle read loop
   constant C_TB_CPU_PROG : t_tb_cpu_prog := (
 @PROG@);
+  constant C_TB_PROG_END : natural := @PROG_END@;  -- last entry of the program; after it the loop write
+  signal tb_cpu_loop     : boolean := false;     -- generic CPU_LOOP of the top bench
 
   -- read-only probes, assigned inside fpga64_sid_iec_tb.vhd
   signal tb_p_aec, tb_p_cpuHasBus, tb_p_phi0, tb_p_enaVic, tb_p_enaPix, tb_p_dma_active, tb_p_ba_dma, tb_p_cpuWe : std_logic;
@@ -409,6 +434,7 @@ package tb_vicdma_pkg is
   signal tb_p_vicColor   : unsigned(3 downto 0);
   signal tb_p_cycle      : natural;              -- sysCycle'pos: 0 = CYCLE_EXT0 .. 31 = CYCLE_CPUF
   signal tb_p_cpu_pc     : natural;
+  signal tb_p_cpu_en     : std_logic;            -- a CPU access completes (enableCpu, no DMA)
   signal tb_p_debugX     : unsigned(9 downto 0);
   signal tb_p_debugY     : unsigned(8 downto 0); -- rasterY
 
@@ -427,7 +453,7 @@ package body tb_vicdma_pkg is
     impure function get(a : natural) return unsigned is begin return m(a); end;
   end protected body;
 end package body;
-'''.replace("@PROG@", PROG)
+'''.replace("@PROG@", PROG).replace("@PROG_END@", str(PROG_END))
 open(os.path.join(out, "tb_vicdma_pkg.vhd"), "w").write(PKG)
 
 
@@ -478,6 +504,10 @@ entity @ENT@ is
     FF_DATA     : boolean := false;         -- the REC writes $FF in its fetches (use with ram_ff.hex)
     LATE_RESUME : boolean := false;         -- REC resumes one cycle after it saw BA high at a PHI2 rise
     LATE_RW     : boolean := false;         -- REC pulls R/W low for a write only when it drives the write data (tick 21)
+    NTSC        : natural := 0;             -- c64_ntsc_i of main.vhd: 0 = PAL (6569), 1 = NTSC (6567R8)
+    CPU_LOOP    : natural := 0;             -- 1: after its program the CPU loops over a read of $0002 and a write to $DE00 (/IO1)
+    TURBO_MODE  : natural := 0;             -- c64_turbo_mode_i of main.vhd: 0 = Off, 1 = C128 ($D030), 2 = Smart
+    TURBO_SPEED : natural := 0;             -- c64_turbo_speed_i of main.vhd: 0 = 2x, 1 = 3x, 2 = 4x
     TAG         : string  := "run"
   );
 end entity;
@@ -1252,7 +1282,98 @@ MON = r'''
           end loop;
         end loop;
         stat("xfers_done", tb_xfers_done); stat("xfers", C_TB_XFERS'length);
-        stat("cpu_pc", tb_p_cpu_pc); stat("cpu_prog_len", C_TB_CPU_PROG'length);
+        stat("cpu_pc", tb_p_cpu_pc); stat("cpu_prog_len", C_TB_PROG_END + 1);
+      end if;
+    end if;
+  end process;
+
+  -- ===== C10: the turbo mode (issue #87) with a DMA cartridge =====
+  -- With CPU_LOOP = 1 the CPU writes $DE00 after every idle read; with the turbo mode on, such a write waits for a
+  -- clean 1 MHz cycle (core_cpu_deferred) whenever the read ran in a turbo slot, and the REC takes the bus at any
+  -- point of that. Counted and checked at every tick: (1) no access waits in a cycle served to the DMA master;
+  -- (2) /IO1 or /IO2 low at the pins (the FPGA drives them, no DMA) only in a cycle in which the CPU has not
+  -- completed an access before CYCLE_CPUC; (3) R/W low at the pins (no DMA) never for an access that waits; (4) every
+  -- /IO1 pulse at the pins is one completed write to $DE00: low in ticks 18 to 31 and tick 0 of the next cycle, R/W
+  -- low throughout, and as many pulses as writes; (5) /IO1 and /IO2 never low while a cartridge holds /DMA.
+  tb_cpu_loop <= CPU_LOOP = 1;
+  tb_turbo_mon : process (clk_main_i)
+    variable t : natural;
+    variable slots_before_c, slots_cycle, slots_prev : natural := 0;
+    variable def_cyc, def_prev, def_q, after_dma, pend_dma, reported : boolean := false;
+    variable dma_q, io1_q : std_logic := '1';
+    variable pc_q : natural := 0;
+    variable p_len, p_start : integer := -1;
+    variable p_rwbad : boolean := false;
+    variable n_turbo, n_def_ticks, n_def_cycles, n_v_def, n_v_sel, n_v_rw, n_v_dmasel, n_dma, n_dma_after_turbo,
+             n_dma_with_def, n_first_turbo, n_io1_pulses, n_io1_writes, n_io1_badshape, n_def_across : natural := 0;
+  begin
+    if rising_edge(clk_main_i) then
+      t := tb_p_cycle;
+      if t = 0 then
+        if slots_cycle > 1 then n_turbo := n_turbo + 1; end if;
+        if after_dma and slots_cycle > 1 then n_first_turbo := n_first_turbo + 1; end if;
+        if after_dma and slots_cycle > 0 then after_dma := false; end if;
+        if def_cyc then n_def_cycles := n_def_cycles + 1; end if;
+        slots_prev := slots_cycle; def_prev := def_cyc;
+        slots_cycle := 0; slots_before_c := 0; def_cyc := false;
+      end if;
+      if tb_p_cpu_en = '1' then
+        slots_cycle := slots_cycle + 1;
+        if t < 28 then slots_before_c := slots_before_c + 1; end if;
+      end if;
+      -- completed writes to $DE00: the stub leaves the loop write
+      if tb_p_cpu_pc /= pc_q and pc_q = C_TB_PROG_END + 1 then
+        n_io1_writes := n_io1_writes + 1;
+        if pend_dma then n_def_across := n_def_across + 1; pend_dma := false; end if;
+      end if;
+      pc_q := tb_p_cpu_pc;
+      if core_cpu_deferred = '1' then n_def_ticks := n_def_ticks + 1; def_cyc := true; end if;
+      if tb_p_dma_active = '1' and tb_p_cpuHasBus = '1' and core_cpu_deferred = '1' then n_v_def := n_v_def + 1; end if;
+      if cart_ctrl_oe_o = '1' and cart_in_dma_n_q = '1' and (cart_io1_o = '0' or cart_io2_o = '0') and t >= 18 and slots_before_c > 0 then
+        n_v_sel := n_v_sel + 1;
+      end if;
+      if cart_ctrl_oe_o = '1' and cart_in_dma_n_q = '1' and cart_rw_o = '0' and def_q then n_v_rw := n_v_rw + 1; end if;
+      if cart_ctrl_oe_o = '1' and cart_in_dma_n_q = '0' and (cart_io1_o = '0' or cart_io2_o = '0') then n_v_dmasel := n_v_dmasel + 1; end if;
+      def_q := core_cpu_deferred = '1';
+      -- /IO1 pulses at the pins (as the cartridge sees the line: FPGA driven, no DMA)
+      if cart_ctrl_oe_o = '1' and cart_in_dma_n_q = '1' and cart_io1_o = '0' then
+        if io1_q = '1' then p_start := t; p_len := 0; p_rwbad := false; n_io1_pulses := n_io1_pulses + 1; end if;
+        p_len := p_len + 1;
+        if cart_rw_o /= '0' then p_rwbad := true; end if;
+        io1_q := '0';
+      else
+        if io1_q = '0' and (p_start /= 18 or p_len /= 15 or p_rwbad) then
+          n_io1_badshape := n_io1_badshape + 1;
+          if n_io1_badshape <= 5 then
+            report "C10VIOL " & TAG & " /IO1 pulse from tick " & integer'image(p_start) & ", " & integer'image(p_len) & " ticks, R/W not low throughout: " & boolean'image(p_rwbad);
+          end if;
+        end if;
+        io1_q := '1';
+      end if;
+      if cart_in_dma_n_q = '0' and dma_q = '1' then
+        n_dma := n_dma + 1;
+        if slots_cycle > 1 or (t < 16 and slots_prev > 1) then n_dma_after_turbo := n_dma_after_turbo + 1; end if;
+        if def_cyc or (t < 16 and def_prev) then n_dma_with_def := n_dma_with_def + 1; pend_dma := tb_p_cpu_pc = C_TB_PROG_END + 1; end if;
+      end if;
+      if cart_in_dma_n_q = '1' and dma_q = '0' then after_dma := true; end if;
+      dma_q := cart_in_dma_n_q;
+      if tb_stop and not reported then
+        reported := true;
+        report "STAT " & TAG & " turbo_cycles " & integer'image(n_turbo);
+        report "STAT " & TAG & " deferred_ticks " & integer'image(n_def_ticks);
+        report "STAT " & TAG & " deferred_cycles " & integer'image(n_def_cycles);
+        report "STAT " & TAG & " dma_starts " & integer'image(n_dma);
+        report "STAT " & TAG & " dma_starts_after_turbo " & integer'image(n_dma_after_turbo);
+        report "STAT " & TAG & " dma_starts_with_deferred " & integer'image(n_dma_with_def);
+        report "STAT " & TAG & " deferred_write_across_dma " & integer'image(n_def_across);
+        report "STAT " & TAG & " first_cycle_after_dma_turbo " & integer'image(n_first_turbo);
+        report "STAT " & TAG & " io1_pulses " & integer'image(n_io1_pulses);
+        report "STAT " & TAG & " io1_writes " & integer'image(n_io1_writes);
+        report "STAT " & TAG & " viol_io1_shape " & integer'image(n_io1_badshape);
+        report "STAT " & TAG & " viol_deferred_in_dma " & integer'image(n_v_def);
+        report "STAT " & TAG & " viol_select_after_turbo " & integer'image(n_v_sel);
+        report "STAT " & TAG & " viol_rw_deferred " & integer'image(n_v_rw);
+        report "STAT " & TAG & " viol_select_in_dma " & integer'image(n_v_dmasel);
       end if;
     end if;
   end process;

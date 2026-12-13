@@ -148,7 +148,11 @@ for r in DMA_RUNS:
     # without the cycle in which R/W is sensed, the last write of a swap is lost when its read fell into the first
     # BA-low cycle (C8); each one leaves exactly one wrong byte
     exp_lost = 0 if r in FULL else sum(swc(r, c, 3) for c in CLS)
-    check(f"C5 {r}", v(r, 'ram_diffs') == exp_lost and v(r, 'lost_writes') == exp_lost and tot(r, 'bad', 'fet') > 0 and tot(r, 'spr', 'fet') > 0,
+    # every DMA write reaches the RAM in tick 28 (CYCLE_CPUC), once per cycle, as a CPU write with the turbo mode off: the
+    # sensing of R/W in the second BA-low cycle after a swap's write (ticks 23 to 25) relies on it
+    we_ticks = [k.split('_')[-1] for k in S[r] if k.startswith('ram_we_tick_')]
+    check(f"C5 {r}", v(r, 'ram_diffs') == exp_lost and v(r, 'lost_writes') == exp_lost and tot(r, 'bad', 'fet') > 0 and tot(r, 'spr', 'fet') > 0
+          and we_ticks == ['28'],
           f"RAM differences {v(r, 'ram_diffs')}, counted REC writes not written by the FPGA {v(r, 'lost_writes')} (expected {exp_lost}); "
           f"fetch stalls covered: badline {tot(r, 'bad', 'fet')}, sprite {tot(r, 'spr', 'fet')}; "
           f"DMA RAM write ticks {v(r, 'ram_we_ticks_dma')}, all in tick " +
@@ -241,6 +245,18 @@ for r in DMA_RUNS:
           f"{v(r, 'release_low_ba')} (the cycles in which R/W is sensed: {exp_ba}); {v(r, 'start_n')} DMAs begun with BA high, "
           f"transceiver driven with BA, R/W, /IO1 and /IO2 high for {v(r, 'start_min')}..{v(r, 'start_max')} ticks (expected {exp_start}); "
           f"BA driven high while the VIC has it low: {v(r, 'ba_hi_vic_lo')} ticks")
+
+print("C10 the turbo mode (issue #87) with a DMA cartridge: no access waits in a DMA cycle, /IO1 and /IO2 only in clean cycles "
+      "and never while a cartridge holds /DMA, R/W never low for an access that waits, every /IO1 pulse one write (CPU_LOOP)")
+for r in RUNS:
+    viol = {k: v(r, k) for k in ('viol_deferred_in_dma', 'viol_select_after_turbo', 'viol_rw_deferred', 'viol_select_in_dma',
+                                  'viol_io1_shape')}
+    check(f"C10 {r}", all(n == 0 for n in viol.values()) and 'viol_io1_shape' in S[r] and v(r, 'io1_pulses') == v(r, 'io1_writes'),
+          f"turbo cycles {v(r, 'turbo_cycles')}, accesses waiting in {v(r, 'deferred_cycles')} cycles; DMAs {v(r, 'dma_starts')}, begun "
+          f"after a turbo cycle {v(r, 'dma_starts_after_turbo')}, with an access waiting {v(r, 'dma_starts_with_deferred')} (a write to $DE00 "
+          f"done after the DMA: {v(r, 'deferred_write_across_dma')}); first CPU cycle after a DMA with turbo slots "
+          f"{v(r, 'first_cycle_after_dma_turbo')}; /IO1 pulses {v(r, 'io1_pulses')}, writes to $DE00 {v(r, 'io1_writes')}; "
+          f"violations {sum(viol.values())} {viol if sum(viol.values()) else ''}")
 
 print("Coverage (all DMA runs need badline and sprite stalls under verify and fetch)")
 for r in DMA_RUNS:
