@@ -1,0 +1,15 @@
+--- a/rtl/fpga64_sid_iec.vhd
++++ b/rtl/fpga64_sid_iec.vhd
+@@ -989,6 +989,12 @@
+ 					when "11" => turbo_m <= "111"; -- unused
+ 				end case;
+ 			end if;
++		-- a third point at tick 14 (CYCLE_VIC2), in time for the grant at the edge that ends CYCLE_VIC3:
++		-- a DMA master that pulls /DMA after tick 9 in the PHI2-low half gets the CPU half of this cycle, as on a
++		-- real C64, where /DMA takes AEC and RDY from the CPU at once; the CPU does not run in it
++		elsif sysCycle = CYCLE_VIC2 and dma_req = '1' and dma_active = '0' then
++			dma_active <= '1';
++			turbo_m <= "000";
+ 		end if;
+ 	end if;
+ end process;
