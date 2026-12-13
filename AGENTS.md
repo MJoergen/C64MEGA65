@@ -238,8 +238,8 @@ domain (heavy commenting in the file marks each section):
   constants).
 - **HyperRAM clock domain (`hr_clk`)** — Avalon master for SIMCRT (cartridge
   bank cache backing store) and SIMREU. `hr_high_i / hr_low_i` from M2M tell
-  us whether the core is faster/slower than the HDMI fifo level (drives the
-  dynamic flicker-free clock-switching, see §3.5).
+  us whether the core's picture is too far ahead of the HDMI picture or not
+  far enough (drives the dynamic flicker-free clock-switching, see §3.5).
 - **Video clock domain** — RGB + HS/VS/blanks, plus `video_ce_o` (core pixel
   clock-enable) and `video_ce_ovl_o` (post-scandoubler CE for overlay).
 - **Core (main) clock domain** — keyboard, joys/paddles, audio, drive LED,
@@ -336,18 +336,31 @@ on `main_clk`). M2M splits it:
   core puts out 720x576 @ 50.125 Hz in PAL and 808x500 (31.47 kHz) or 404x250
   (15.73 kHz) @ 59.826 Hz in NTSC.
 - **Digital HDMI (`digital_pipeline.vhd`)**: feeds `ascal.vhd` (MiSTer's
-  poly-phase scaler). Ascal writes input frames into HyperRAM and reads them
-  out at the chosen HDMI mode (PAL: 720p50/576p50, NTSC: 720p59.94/480p59.94).
-  Defaults to 1280x720@50 with 4:3 letterboxing. CRT emulation, zoom,
-  polyphase filters live here. The pipeline learns the machine standard only
-  from the HDMI mode (`video_mode_is_ntsc`: a `*_5994` or `*_5994_RAW` mode if
-  and only if the machine is NTSC).
+  poly-phase scaler). Ascal writes input frames into its frame buffer
+  (HyperRAM on R3, SDRAM on the newer boards) and reads them out at the
+  chosen HDMI mode (PAL: 720p50/576p50, NTSC: 720p59.94/480p59.94). The
+  default is 1280x720@50 with the 4:3 picture pillarboxed: 960x720 in the
+  middle of the frame, black bars on the left and right. The names of the
+  display modes say which shape of display a mode is made for: in the `4:3`
+  modes of 576p and 480p the picture fills the frame, in the `5:4` modes it
+  is letterboxed (720x541, 720x451), and `Zoom-in` crops the picture to
+  348x208 and scales that to the whole frame in every mode. A display that
+  shows the 720p frame in a 4:3 area shows the picture square; the mode for
+  such a display is `4:3 576p`, in NTSC `4:3 480p` (issue #263). CRT
+  emulation, zoom, polyphase filters live here. The pipeline learns the
+  machine standard only from the HDMI mode (`video_mode_is_ntsc`: a `*_5994`
+  or `*_5994_RAW` mode if and only if the machine is NTSC).
 - **Flicker-free (HDMI)** (menu `HDMI Frame Sync` > `Flicker-free`, the
   default): the C64 native frame rate is 50.124 Hz (PAL) or
   59.826 Hz (NTSC); HDMI is exactly 50.000 Hz or 59.94 Hz. A fixed PLL can't
-  hit the exact clock that would match, so M2M continuously monitors ascal's
-  FIFO level and pulses `hr_high_i` / `hr_low_i` to mega65.vhd, whose
-  `hr_core_speed` process switches between the original and the flicker-free
+  hit the exact clock that would match, so `M2M/vhdl/hdmi_flicker_free.vhd`
+  watches the scaler's accesses to its frame buffer: at the start of every
+  HDMI frame (the scaler reads address 0) it takes the address that the core
+  side wrote last, which is the lead of the core's picture over the HDMI
+  picture. It asserts `hr_low_i` while the lead is below its lower threshold
+  (the core is too slow) and `hr_high_i` while it is above the upper one (too
+  fast; both are generics set in `av_pipeline.vhd`). The `hr_core_speed`
+  process of mega65.vhd switches between the original and the flicker-free
   clock of the active standard via a glitch-free clock mux: PAL 50.124 Hz /
   49.999 Hz, NTSC 59.826 Hz / 59.940 Hz. The polarity is inverted in NTSC
   (there the flicker-free clock is the *faster* one). Average → HDMI rate
@@ -1315,7 +1328,7 @@ the numbers are in the README or the header of each runner):
 
 | Tier | Wall time | Suites | Rule |
 |---|---|---|---|
-| 1 | up to about 2 min | every firmware test except the two below, `bankdepth_test.py`, `make_rom.sh`, the FAT32 tests of QNICE (`M2M/QNICE/test_programs/fat32_*.py`); `tb_hdmi_raw_menu`, `tb_capslock`, `tb_stereo_mix`, `tb_shortcuts`, `tb_drive_led`, `tb_crt_eject`, `tb_ntsc`, `tb_vic_timing`; `tb_physical_1581_mfm_decoder`, `tb_physical_1581_diag`, `tb_fdc1772_physical.sv +only26`; `tb_joyports --quick --no-mutants` (72 s at 6 jobs) | run freely when the scope matches |
+| 1 | up to about 2 min | every firmware test except the two below, `bankdepth_test.py`, `make_rom.sh`, the FAT32 tests of QNICE (`M2M/QNICE/test_programs/fat32_*.py`); `tb_hdmi_raw_menu`, `tb_capslock`, `tb_stereo_mix`, `tb_shortcuts`, `tb_drive_led`, `tb_crt_eject`, `tb_ntsc`, `tb_vic_timing`, `doc/dev-hdmi-raw/tools/old_modes_diff.sh` (about 30 s); `tb_physical_1581_mfm_decoder`, `tb_physical_1581_diag`, `tb_fdc1772_physical.sv +only26`; `tb_joyports --quick --no-mutants` (72 s at 6 jobs) | run freely when the scope matches |
 | 2 | 2 to 15 min | `strrom_sim_test.py`, `crt_unload_test.py`; `tb_crt_cacher`, `tb_hdmi_raw_clock`, `tb_hdmi_raw_wiring` (`all`), the `quick` sets of `tb_hdmi_genlock` and `tb_hdmi_raw`, `tb_turbo`, `tb_paddles`, `tb_joyports` (`--quick` 400 s, complete 471 s at 6 jobs); single jobs of the 1581 regression; `mutants_diag.py` (about 10 min), `run_flux_benches.sh` (12 to 25 min), `tb_fdc1772_physical.sv +only25`, `tb_fdc1772_image_golden.sv`, the genuine-ROM proofs `run_257_proofs.py`, `run_proofs.py` and `run_write_proofs.py` (a few minutes each) | only when the change is in the scope of the suite |
 | 3 | 30 min to hours | `tb_vic_timing/mutants.py` (about 25 min), `tb_amiga_mouse all`, `tb_hdmi_genlock all`, `tb_hdmi_raw full`, `tb_hdmi_raw_wiring mutants`, the whole 1581 regression (`doc/dev-fdd/tools/README.md`), `run_tb_media_contract.sh` (31 mutants, about 40 min), `mutants_mfm_decoder.py` (about 70 min), `mutants_fdc1772.py` (about 47 min), `tb_fdc1772_physical.sv` complete (16 to 33 min; with `+long` more than an hour), the ROM matrix `doc/dev-fdd/tools/part_e/mfcwt_74/run_matrix.sh` (1.2 core hours) | once, at the end of a change to the subject of the bench itself; iterate with the quick set or single jobs; tell the user before you start one |
 
@@ -1328,9 +1341,9 @@ the numbers are in the README or the header of each runner):
 | the FAT32 or SD card library of the QNICE Monitor (`M2M/QNICE/monitor/fat32_library.asm`, `sd_library.asm`), the SD card of the emulator (`M2M/QNICE/emulator/sd.c`) | `M2M/QNICE/test_programs/fat32_chain.py` (about 15 s), `fat32_lba.py`, `fat32_multiwrite.py`, plus the firmware group (the Shell contains the Monitor) |
 | menu definition (`config.vhd` `OPTM_*`, `C_MENU_*` in `mega65.vhd`) | `menu_test.py verify` and `run`, `tb_hdmi_raw_menu` |
 | simulated cartridges (`crt_*.vhd`, `sw_cartridge_*.vhd`, `cartridge.vhd`) | `tb_crt_cacher`, `tb_crt_eject` |
-| clocks, NTSC, mode-change reset (`clk.vhd`, `video_modes_pkg.vhd`, `hr_core_speed`, `mode_change_reset_proc`) | `tb_ntsc` |
+| clocks, NTSC, mode-change reset (`clk.vhd`, `video_modes_pkg.vhd`, `hr_core_speed`, `mode_change_reset_proc`) | `tb_ntsc`, which has four runners: `run.sh` (raster of the real VIC-II, dividers), `run_w1.sh` (clocks, `hr_core_speed`), `run_w2.sh` (video: `modes` and `py` for the mode records and the clock tables of the modes; its other parts are in the HDMI row below), `run_w3.sh` (mode-change reset) |
 | VIC-II (`video_vicII_656x.vhd`) | `tb_vic_timing`, `tb_ntsc` |
-| HDMI pipeline, genlock, raw modes (`hdmi_genlock.vhd`, `ascal.vhd`, `crop.vhd`, `digital_pipeline.vhd`, `video_out_clock.vhd`, `vga_to_hdmi.vhd`) | the `tb_hdmi_raw*` and `tb_hdmi_genlock` benches; their complete sets only for a change to the genlock or the scaler |
+| HDMI pipeline, genlock, raw modes (`hdmi_genlock.vhd`, `ascal.vhd`, `crop.vhd`, `digital_pipeline.vhd`, `av_pipeline.vhd`, `video_overlay.vhd`, `vga_osm.vhd`, `video_out_clock.vhd`, `vga_to_hdmi.vhd`) | the `tb_hdmi_raw*` and `tb_hdmi_genlock` benches; their complete sets only for a change to the genlock or the scaler. For the rectangle of the picture in the HDMI frame, the crop window and the place of the on-screen menu: `CORE/vhdl/test/tb_ntsc/run_w2.sh` (`window` pins `hmin/hmax/vmin/vmax` of all 16 modes with `Zoom-in` off and on, on the real `av_pipeline`; `crop`; `osm`) and `doc/dev-hdmi-raw/tools/old_modes_diff.sh` (the ten standard modes against the tree before the raw modes) |
 | turbo (`cpu_cyc` and turbo decision in `fpga64_sid_iec.vhd`, `cs_turbo_eligible_o`, `turbo_smart_iec_detector_proc`) | `tb_turbo`; Caps Lock override → `tb_capslock` |
 | audio (`audio_*_proc` in `main.vhd`, `stereo_mix_decode_proc`) | `tb_stereo_mix` |
 | keyboard shortcuts in VHDL (`keyboard.vhd`, `m2m_keyb.vhd`) | `tb_shortcuts`, `tb_capslock` |
@@ -1358,7 +1371,8 @@ Notes:
 - **Several suites in a row:** `doc/dev-a22x3/tools/suites.py <step> <suite> ...`
   runs them with the clipboard shim and prints one line per suite with its
   wall time; its groups `fw`, `tb` and `all` exist for a release candidate,
-  not for an everyday change.
+  not for an everyday change. Its suite `tb_ntsc` runs `run.sh all` only:
+  `run_w1.sh`, `run_w2.sh`, `run_w3.sh` and `old_modes_diff.sh` are not in it.
 - Mind the CPU budget of the user: long runs share the machine with the
   work of the user and with other simulations.
 
