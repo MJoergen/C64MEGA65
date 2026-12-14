@@ -996,8 +996,8 @@ architecture synthesis of main is
   signal   crt_nmi        : std_logic;
   signal   crt_ioe_wr_ena : std_logic;
   signal   crt_iof_wr_ena : std_logic;
-  signal   crt_addr_9exx  : std_logic;
-  signal   crt_addr_9fxx  : std_logic;
+  signal   crt_ar_ram     : std_logic;   -- Action Replay: the RAM of the cartridge is switched on, see cartridge_inst
+  signal   crt_addr_roml  : std_logic;   -- the address bus is in $8000-$9FFF, whatever the PLA selects there
 
   -- RAM Expansion Unit
   signal   sim_ext_cycle : std_logic;
@@ -1297,6 +1297,7 @@ begin
     -- Access the simulated cartridge
     elsif c64_exp_port_mode_i(C_SIM_CRT) = '1' and (cart_out_roml_n = '0' or cart_out_romh_n = '0' or core_ioe = '1' or core_iof = '1') then
       c64_ram_data <= unsigned(crt_ram_data_i)                 when cart_out_roml_n = '0' and crt_roml_we       = '1'                           else
+                      unsigned(crt_ram_data_i)                 when core_iof        = '1' and crt_ar_ram        = '1'                           else
                       unsigned(crt_lo_ram_data_i(15 downto 8)) when cart_out_roml_n = '0' and crt_addr_bus_o(0) = '1'                           else
                       unsigned(crt_lo_ram_data_i( 7 downto 0)) when cart_out_roml_n = '0' and crt_addr_bus_o(0) = '0'                           else
                       unsigned(crt_hi_ram_data_i(15 downto 8)) when cart_out_romh_n = '0' and crt_addr_bus_o(0) = '1'                           else
@@ -2499,16 +2500,35 @@ begin
       nmi_ack_i      => core_nmi_ack
     ); -- cartridge_inst
 
-  -- Values written to $9Fxx are also written to $Dxxx when crt_iox_wr_ena is set.
-  -- This is relevant for Action Replay cartridge, see this schematic:
+  -- The RAM of the Action Replay (cartridge type 1, GitHub issue #69)
+  --
+  -- The cartridge has one RAM of 8 kB. Its own decoder (an 82S129 PROM that sees A13 to A15, /IO2, three
+  -- bits of the register $DE00 and the freeze flip-flop) selects it, not the PLA of the C64, and it does not
+  -- care who drives the bus. While the RAM is switched on (bit 5 of $DE00, which is crt_roml_we for this
+  -- cartridge type):
+  --   * It answers at $8000-$9FFF and at $DF00-$DFFF, and $DF00-$DFFF is the page $1F00-$1FFF of the RAM,
+  --     i.e. the same bytes as $9F00-$9FFF. The software of the cartridge relies on that: with its fastloader
+  --     installed, a LOAD stores the ROM bank that it has to return to through $DFB9 and executes that byte
+  --     as the operand of an "LDA #" at $9FB8.
+  --   * It takes every write to $8000-$9FFF and to $DF00-$DFFF, whatever the mode of the cartridge is. Outside
+  --     of Ultimax mode the PLA does not select ROML for a write (the byte goes to the RAM of the C64, too),
+  --     so core_roml cannot be the condition for these writes.
+  -- The RAM is cartridge_ram in sw_cartridge_wrapper.vhd. Its address is the low 13 bits of the address bus
+  -- ($1Fxx for an access to $DFxx) below the bank crt_bank_lo_o: cartridge.vhd selects bank 0 with every
+  -- write to $DE00 that switches the RAM on. The read side is in cpu_data_in_proc. crt_addr_roml looks at
+  -- the address bus of the core, which also carries the addresses of the VIC-II and of a DMA; c64_ram_we
+  -- makes a write of it, so a DMA write (simulated REU) to these areas lands in the RAM of the cartridge,
+  -- too, as it would with the real one. The schematic of the cartridge:
   -- https://www.zimmers.net/anonftp/pub/cbm/schematics/cartridges/c64/freezer/MK.gif
-  -- Input to PLA is "10101001" and the output is "0101" indicating access to cartridge RAM.
-  crt_addr_9exx   <= '1' when c64_ram_addr_o(12 downto 8) = "11110" else '0';
-  crt_addr_9fxx   <= '1' when c64_ram_addr_o(12 downto 8) = "11111" else '0';
+  -- The record with the table of the PROM and the known corner cases: doc/dev-actionreplay/STATUS.md
+  crt_ar_ram      <= crt_roml_we when to_integer(unsigned(cartridge_id_i)) = 1 else '0';
+  crt_addr_roml   <= '1' when c64_ram_addr_o(15 downto 13) = "100" else '0';
 
-  crt_ioe_we_o    <= (core_ioe or (core_roml and crt_ioe_wr_ena and crt_addr_9exx)) and c64_ram_we;
-  crt_iof_we_o    <= (core_iof or (core_roml and crt_iof_wr_ena and crt_addr_9fxx)) and c64_ram_we;
-  crt_we_o        <= core_roml and crt_roml_we and c64_ram_we;
+  -- ioe_ram and iof_ram in sw_cartridge_wrapper.vhd: 256 bytes each for cartridges that have RAM of their
+  -- own in the I/O area (the EasyFlash at $DF00-$DFFF)
+  crt_ioe_we_o    <= core_ioe and c64_ram_we;
+  crt_iof_we_o    <= core_iof and c64_ram_we;
+  crt_we_o        <= ((core_roml and crt_roml_we) or (crt_ar_ram and (core_iof or crt_addr_roml))) and c64_ram_we;
 
   --------------------------------------------------------------------------------------------------
   -- Generate video output for the M2M framework
