@@ -1,0 +1,59 @@
+# The writes to $DE00-$DEFF of the Action Replay V6.0 in VICE 3.10 (x64sc, PAL, no device 8), the
+# reference of check E: reset, the start menu, F7, LOAD"*",8,1 typed, until the READY. after the error message.
+# A line is: clk <CPU clock of the write>  <value>@<address of the instruction>, or a group of writes with the
+# number of its repetitions. Recorded with doc/dev-actionreplay/tools/vice (AR_TRACE_LOG).
+clk    127479  23@0402
+clk    132029  00@9FBA
+clk    132190  18@DFDE
+clk    337612  00@DFE7
+clk    385833  23@0402
+clk    390254  00@9FBA
+clk    390419  08@DFDE
+clk    449099  20@DF0E
+clk    449117  08@DF1C
+clk    537209  20@DFC6
+clk    537242  23@9F9A
+clk    537270  08@DFBA
+clk    537300  20@DF0E
+clk    537318  08@DF1C
+clk    537347  20@DF26
+clk    537358  0A@DF2F
+clk    541610  [20@DF0E 08@DF1C] x2
+clk    546879  20@DFC6
+clk    546912  23@9F9A
+clk    546940  08@DFBA
+clk    547536  [0A@0212 20@DF0E 08@DF1C] x12
+clk   1027220  [20@DF26 0A@DF2F 20@DF0E 08@DF1C] x4
+clk   1050769  20@DFC6
+clk   1050807  08@9FBA
+clk   1051085  10@DFDE
+clk   1051144  20@9FC6
+clk   1051182  10@9FBA
+clk   1051356  10@DFDE
+clk   1051537  00@DFDE
+clk   1057613  20@9FC6
+clk   1057640  23@9F9A
+clk   1062041  20@9F75
+clk   1077271  20@9FC6
+clk   1077298  23@9F9A
+clk   1081708  00@9FBA
+clk   1081731  10@DFE7
+clk   1097006  [20@9FC6 23@9F9A 10@9FBA] x60
+clk   1116653  [20@9FC6 10@9FBA] x60
+clk   1121815  00@9FDE
+clk   1136241  20@9FC6
+clk   1136268  23@9F9A
+clk   1140669  20@9F75
+clk   1155899  20@9FC6
+clk   1155926  23@9F9A
+clk   1160336  00@9FBA
+clk   1160359  10@DFE7
+clk   1334423  08@DFE7
+clk   1340088  20@DF26
+clk   1340099  0A@DF2F
+clk   1362783  [20@DF0E 08@DF1C] x2
+clk   1372429  20@DFC6
+clk   1372462  23@9F9A
+clk   1372490  08@DFBA
+clk   1372867  0A@0212
+(408 writes)
