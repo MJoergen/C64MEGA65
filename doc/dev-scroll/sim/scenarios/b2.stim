@@ -1,0 +1,37 @@
+# Scenario b2: file browser: timing of the key loop, of single cursor steps and of the
+# redraw. SD card sd/card_long120.blk.
+#   spy watch 1: _S_INPUT_LOOP (key loop of the file browser), watch 2: _S_DRAW_DIRLIST
+set sd_int 1
+reset
+wait_uart 1500 MHz
+wait_quiet 3000 300
+dump a_boot
+mark browser: F11 = mount drive 8
+press_until 0800 300
+wait_uart 6000 Items in current directory
+wait_quiet 3000 300
+cycspeed 1
+dump f_idle0
+wait_ms 20
+dump f_idle1
+mark browser: single Down (inside the page)
+press 0002 2
+wait_ms 3
+dump f_down1
+mark browser: Right (page down, full redraw)
+press 0008 2
+wait_ms 60
+dump f_right1
+mark browser: single Down (inside the page: a page key keeps the cursor on its row)
+press 0002 2
+wait_ms 60
+dump f_down2
+mark browser: single Up (inside the page)
+press 0001 2
+wait_ms 3
+dump f_up1
+mark browser: Left (page up)
+press 0004 2
+wait_ms 60
+dump f_left1
+end

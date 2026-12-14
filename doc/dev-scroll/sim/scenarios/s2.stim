@@ -1,0 +1,38 @@
+# Scenario s2: key repeat in the file browser at real speed (cycle counter not compressed
+# while the keys are held). SD card sd/card_long400.blk.
+#   spy watch 1: _S_INPUT_LOOP (key loop of the file browser), watch 2: _SCROLL_1LN
+set sd_int 1
+reset
+wait_uart 1500 MHz
+wait_quiet 3000 300
+dump a_boot
+mark browser: F11 = mount drive 8
+press_until 0800 300
+wait_uart 9000 Items in current directory
+wait_quiet 3000 300
+cycspeed 1
+dump f_idle0
+wait_ms 20
+dump f_idle1
+mark browser: hold Down for 4000 ms
+keys 0002
+wait_ms 4000
+keys 0000
+mark browser: released
+wait_ms 20
+dump f_after_down
+mark browser: hold Up for 600 ms
+keys 0001
+wait_ms 600
+keys 0000
+mark browser: released
+wait_ms 20
+dump f_after_up
+mark browser: tap Down for 100 ms
+keys 0002
+wait_ms 100
+keys 0000
+mark browser: released
+wait_ms 20
+dump f_tap
+end
