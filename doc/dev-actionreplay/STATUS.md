@@ -1,6 +1,6 @@
 # The Action Replay as a simulated cartridge: `LOAD` with the fastloader, and the Restore key (issue #69)
 
-Branch `mh_fix_69`, on top of `develop` after the merge of `reu1764`. The subject is the Action Replay V4.x to V6 (`.crt` type 1) in "Simulate cartridge" mode, tested with `Action_Replay_V6.0_6.0_1989_PAL.crt` (sha256 `dffd3d3eea4f91e054671953fcc5bbb42cf9480b8b67fbf28221368db33e6618`) from the archive `Action_Replay_binaries_rr.c64.org_2022-08.rar` of https://rr.pokefinder.org/wiki/Action_Replay. The image is copyrighted and is not in the repository.
+In `develop` since 2026-12-14, as part of WIP-V6-A31 (branch `mh_fix_69`, made on top of the merge of `reu1764`). The subject is the Action Replay V4.x to V6 (`.crt` type 1) in "Simulate cartridge" mode, tested with `Action_Replay_V6.0_6.0_1989_PAL.crt` (sha256 `dffd3d3eea4f91e054671953fcc5bbb42cf9480b8b67fbf28221368db33e6618`) from the archive `Action_Replay_binaries_rr.c64.org_2022-08.rar` of https://rr.pokefinder.org/wiki/Action_Replay. The image is copyrighted and is not in the repository.
 
 ## Status
 
@@ -103,7 +103,7 @@ Nothing changes for the other cartridge types: `crt_ar_ram` is 0 for them, and t
 
 **An independent review of the change** (its own clone, its own bench: the changed statements of base and fix side by side around the real `cartridge.vhd`, the real `fpga64_buslogic.vhd` and the RAMs, random bus traffic with loads, resets, the freeze key and Restore): no difference between base and fix for the 19 other cartridge types in "Simulate cartridge" mode with and without the simulated REU and RR-Net and in "Use hardware slot" mode, in about 5 million bus cycles; for the EasyFlash only the bytes of the removed copy; for the Action Replay the RAM as specified. Of its 17 mutants of the changed lines 14 are caught; the other three are equivalent (the copy into `ioe_ram` could never be observed; the check of the cartridge type in the new line of the read multiplexer is a second fence, because the only other type with `roml_we_o`, the Super Snapshot V5, never answers at `$DFxx`; `nmi_o` and `freeze_armed` of the Action Replay always change together).
 
-**The other benches** that compile or splice the changed files pass on the branch: `tb_crt_eject`, `tb_cartport`, `tb_cartsel`, `tb_cartquiet`, `tb_idun`, `tb_recirq smoke`, `tb_vicdma`, `tb_turbo`, `tb_capslock`. Five of their generators splice `cpu_data_in_proc` and tie the new signal `crt_ar_ram` to '0' (`tb_cartquiet`, `tb_idun`, `tb_ef3reset`, `tb_recirq`, `tb_vicdma`); `tb_ef3reset` was not run (it needs the sources of the EasyFlash 3, which are not on the development machine).
+**The other benches** that compile or splice the changed files pass with the change: `tb_crt_eject`, `tb_cartport`, `tb_cartsel`, `tb_cartquiet`, `tb_idun`, `tb_recirq smoke`, `tb_vicdma`, `tb_turbo`, `tb_capslock`. Five of their generators splice `cpu_data_in_proc` and tie the new signal `crt_ar_ram` to '0' (`tb_cartquiet`, `tb_idun`, `tb_ef3reset`, `tb_recirq`, `tb_vicdma`); `tb_ef3reset` was not run (it needs the sources of the EasyFlash 3, which are not on the development machine).
 
 ## Hardware test
 
