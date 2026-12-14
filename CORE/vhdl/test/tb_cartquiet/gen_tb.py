@@ -403,7 +403,7 @@ TIE = {'pause_i': "'0'", 'clk_main_speed_i': "31527778", 'c64_rom_i': '"01"',
        'cia1_pa_in': 'x"FF"', 'cia1_pb_in': 'x"FF"', 'restore_key_n': "'1'", 'rrnet_mk3_enabled': "'0'",
        'c64_cia_ver_i': "'0'", 'c64rom_we_i': "'0'", 'c64_clk_sd_i': "'0'", 'cartridge_loading_i': "'0'",
        'crt_bank_wait_i': "'0'", 'reu_dma_req': "'0'", 'reu_irq': "'0'", 'reu_dma_we': "'0'", 'reu_oe': "'0'",
-       'crt_roml_we': "'0'", 'crt_ioe_wr_ena': "'0'", 'crt_iof_wr_ena': "'0'", 'crt_nmi': "'0'"}
+       'crt_roml_we': "'0'", 'crt_ar_ram': "'0'", 'crt_ioe_wr_ena': "'0'", 'crt_iof_wr_ena': "'0'", 'crt_nmi': "'0'"}
 # The turbo mode (issue #87), in a text that has it: OFF, explicitly. The expectations of this bench (the
 # reference processes, which know no turbo) hold for the turbo off only; the checker then also requires
 # core_cpu_deferred = '0' and io_enable = '1' while the CPU has the bus (see TURBOCHK). The EF3 heuristics

@@ -126,7 +126,17 @@ begin
         when 1 =>
           -- Action Replay v4+ - (32k 4x8k banks + 8K RAM)
           -- controlled by DE00
-          if nmi_o = '1' then
+          --
+          -- The freeze button puts the cartridge into its freeze mode: the mode bits of $DE00 (GAME, EXROM, RAM)
+          -- are without effect until the software writes bit 6, and the button is ignored until then. The
+          -- Restore key raises nmi_o as well, but a real Action Replay does not notice that key, so it must
+          -- not lock the mode bits: with them locked, the cartridge is stuck from the first press of Restore
+          -- on, because its software sets bit 6 only when it leaves the freezer. Like freeze_crt, the lock
+          -- looks at the level of the Restore key (suppress_freeze_i) while nmi_o is set, i.e. until the CPU
+          -- acknowledges the NMI, which it does within a few cycles of the press. If the acknowledge comes
+          -- only after the key is up again (the CPU held by a long DMA, or the NMI line already low), a press
+          -- of Restore still counts as a press of the freeze button, here and in freeze_crt.
+          if nmi_o = '1' and suppress_freeze_i = '0' then
             allow_freeze <= '0';
           end if;
           if cart_disable = '1' then

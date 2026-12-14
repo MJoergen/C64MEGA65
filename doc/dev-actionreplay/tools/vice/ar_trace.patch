@@ -1,0 +1,492 @@
+--- a/src/c64/cart/actionreplay.c	2025-12-24 19:51:33
++++ b/src/c64/cart/actionreplay.c	2026-12-13 23:49:21
+@@ -45,6 +45,10 @@
+ #include "util.h"
+ #include "crt.h"
+ #include "vicii-phi1.h"
++#include <stdlib.h>   /* AR_TRACE */
++#include "c64pla.h"   /* AR_TRACE */
++#include "maincpu.h"  /* AR_TRACE */
++#include "actionreplay.h"
+ 
+ /*
+     Action Replay 4.2, 5, 6 (Hardware stayed the same)
+@@ -128,8 +132,53 @@
+ 
+ static uint8_t regvalue;
+ 
++/* AR_BUS_LOG (trace build): event hook, set by x64sc (c64memsc.c) */
++void (*ar_bus_hook)(uint16_t addr, uint8_t value, uint8_t flags) = NULL;
++
++/* AR_TRACE (trace build only): log of the CPU accesses to the cartridge.
++   The log file is named by the environment variable AR_TRACE_LOG; without it
++   nothing is written. Logging only: no state of the emulation is changed.
++   Line: <maincpu_clk> <kind> <addr> <value> pc=<opcode address>
++         de00=<register before the access> act=<ar_active> ram=<export_ram>
++         p01=<CPU port data>/<CPU port direction> */
++static FILE *ar_trace_fp = NULL;
++static int ar_trace_state = 0;       /* 0 = not checked yet, 1 = on, -1 = off */
++static int ar_trace_roml_logged = 0; /* ROML read logged since the last $de00 write */
++
++static void ar_trace(const char *kind, uint16_t addr, uint8_t value)
++{
++    if (ar_trace_state == 0) {
++        const char *name = getenv("AR_TRACE_LOG");
++        ar_trace_fp = (name != NULL && *name != 0) ? fopen(name, "w") : NULL;
++        ar_trace_state = (ar_trace_fp != NULL) ? 1 : -1;
++        if (ar_trace_fp != NULL) {
++            setvbuf(ar_trace_fp, NULL, _IOFBF, 1 << 20);
++        }
++    }
++    if (ar_trace_state > 0) {
++        fprintf(ar_trace_fp, "%llu %s %04x %02x pc=%04x de00=%02x act=%d ram=%d p01=%02x/%02x\n",
++                (unsigned long long)maincpu_clk, kind, (unsigned int)addr, (unsigned int)value,
++                last_opcode_addr & 0xffffu, (unsigned int)regvalue, ar_active, export_ram,
++                (unsigned int)pport.data, (unsigned int)pport.dir);
++    }
++}
++
++void actionreplay_trace_cpu_store(uint16_t addr, uint8_t value, int dummy)
++{
++    ar_trace(dummy ? "S_8d" : "S_8", addr, value);
++}
++
++static void actionreplay_io1_store_real(uint16_t addr, uint8_t value);
++
+ static void actionreplay_io1_store(uint16_t addr, uint8_t value)
+ {
++    ar_trace("W_DE", addr, value);
++    ar_trace_roml_logged = 0;
++    actionreplay_io1_store_real(addr, value);
++}
++
++static void actionreplay_io1_store_real(uint16_t addr, uint8_t value)
++{
+     unsigned int mode = 0;
+ 
+     if (ar_active) {
+@@ -165,11 +214,13 @@
+     /* the read is really never valid */
+     action_replay_io1_device.io_source_valid = 0;
+     if (!ar_active) {
++        ar_trace("R_DE_off", addr, 0);
+         return 0;
+     }
+     /* since the r/w line is not decoded, a read still changes the register,
+        to whatever was on the bus before */
+     value = vicii_read_phi1();
++    ar_trace("R_DE", addr, value);
+     actionreplay_io1_store(addr, value);
+     log_warning(LOG_DEFAULT, "AR5: reading IO1 area at 0xde%02x, this corrupts the register",
+                 addr & 0xffu);
+@@ -182,8 +233,17 @@
+     return regvalue;
+ }
+ 
++static uint8_t actionreplay_io2_read_real(uint16_t addr);
++
+ static uint8_t actionreplay_io2_read(uint16_t addr)
+ {
++    uint8_t value = actionreplay_io2_read_real(addr);
++    ar_trace(action_replay_io2_device.io_source_valid ? "R_DF" : "R_DF_inv", addr, value);
++    return value;
++}
++
++static uint8_t actionreplay_io2_read_real(uint16_t addr)
++{
+     action_replay_io2_device.io_source_valid = 0;
+ 
+     if (!ar_active) {
+@@ -242,6 +302,7 @@
+ 
+ static void actionreplay_io2_store(uint16_t addr, uint8_t value)
+ {
++    ar_trace("W_DF", addr, value);
+     if (ar_active) {
+         if (export_ram) {
+             export_ram0[0x1f00 + (addr & 0xff)] = value;
+@@ -268,7 +329,19 @@
+ 
+ /* ---------------------------------------------------------------------*/
+ 
++static uint8_t actionreplay_roml_read_real(uint16_t addr);
++
+ uint8_t actionreplay_roml_read(uint16_t addr)
++{
++    uint8_t value = actionreplay_roml_read_real(addr);
++    if (!ar_trace_roml_logged) {
++        ar_trace_roml_logged = 1;
++        ar_trace("R_8", addr, value);
++    }
++    return value;
++}
++
++static uint8_t actionreplay_roml_read_real(uint16_t addr)
+ {
+     if ((regvalue & 0x23) == 0x22) {
+         log_warning(LOG_DEFAULT,
+@@ -287,6 +360,7 @@
+ 
+ void actionreplay_roml_store(uint16_t addr, uint8_t value)
+ {
++    ar_trace("W_8", addr, value);
+     if (export_ram) {
+         export_ram0[addr & 0x1fff] = value;
+     }
+@@ -315,6 +389,7 @@
+ 
+ void actionreplay_freeze(void)
+ {
++    AR_BUS_EVENT(0xde00, 0xff)  /* AR_BUS_LOG: cartridge enters freeze mode */
+     ar_active = 1;
+     cart_config_changed_slotmain(CMODE_ULTIMAX, CMODE_ULTIMAX, CMODE_READ | CMODE_EXPORT_RAM);
+ }
+--- a/src/c64/cart/actionreplay.h	2025-12-24 19:51:33
++++ b/src/c64/cart/actionreplay.h	2026-12-13 23:49:21
+@@ -34,6 +34,13 @@
+ uint8_t actionreplay_roml_read(uint16_t addr);
+ void actionreplay_roml_store(uint16_t addr, uint8_t value);
+ 
++/* AR_TRACE (trace build): CPU store to $8000-$9fff, whatever the mapping */
++void actionreplay_trace_cpu_store(uint16_t addr, uint8_t value, int dummy);
++
++/* AR_BUS_LOG (trace build): set by x64sc when the bus log is on; events from the cartridge code */
++extern void (*ar_bus_hook)(uint16_t addr, uint8_t value, uint8_t flags);
++#define AR_BUS_EVENT(addr, value) if (ar_bus_hook != NULL) { ar_bus_hook((addr), (value), 0x10); }
++
+ void actionreplay_freeze(void);
+ 
+ void actionreplay_config_init(void);
+--- a/src/c64/cart/c64cart.c	2025-12-24 19:51:33
++++ b/src/c64/cart/c64cart.c	2026-12-13 23:49:33
+@@ -1335,18 +1335,21 @@
+ void cartridge_trigger_freeze_nmi_only(void)
+ {
+     maincpu_set_nmi(cartridge_int_num, IK_NMI);
++    AR_BUS_EVENT(0xfffa, 0x01)  /* AR_BUS_LOG: NMI asserted */
+ }
+ 
+ /* called by individual carts */
+ void cartridge_release_freeze(void)
+ {
+     maincpu_set_nmi(cartridge_int_num, 0);
++    AR_BUS_EVENT(0xfffa, 0x00)  /* AR_BUS_LOG: NMI released */
+ }
+ 
+ /* called from individual carts */
+ void cart_trigger_nmi(void)
+ {
+     maincpu_set_nmi(cartridge_int_num, IK_NMI);
++    AR_BUS_EVENT(0xfffa, 0x01)  /* AR_BUS_LOG: NMI asserted */
+     cart_nmi_alarm_time = maincpu_clk + 3;
+     alarm_set(cartridge_nmi_alarm, cart_nmi_alarm_time);
+ }
+@@ -1369,6 +1372,7 @@
+     if (cart_freeze_allowed()) {  /* c64carthooks.c */
+         DBG(("cart_trigger_freeze delay 3 cycles\n"));
+         maincpu_set_nmi(cartridge_int_num, IK_NMI);
++        AR_BUS_EVENT(0xfffa, 0x01)  /* AR_BUS_LOG: NMI asserted (freeze button) */
+         cart_nmi_alarm_time = maincpu_clk + 3;
+         alarm_set(cartridge_nmi_alarm, cart_nmi_alarm_time);
+     }
+@@ -1392,6 +1396,7 @@
+ {
+     int delay = lib_unsigned_rand(1, (unsigned int)machine_get_cycles_per_frame());
+ 
++    AR_BUS_EVENT(0xde00, 0xfb)  /* AR_BUS_LOG: freeze button pressed (takes effect after the random delay) */
+     cart_freeze_alarm_time = maincpu_clk + delay;
+     alarm_set(cartridge_freeze_alarm, cart_freeze_alarm_time);
+     DBG(("cartridge_trigger_freeze delay %d cycles\n", delay));
+--- a/src/c64/c64memsc.c	2025-12-24 19:51:33
++++ b/src/c64/c64memsc.c	2026-12-13 23:49:03
+@@ -1013,10 +1013,141 @@
+ uint8_t mem_read_screen(uint16_t addr)
+ {
+     return ram_read(addr);
++}
++
++/* ------------------------------------------------------------------------- */
++/* AR_BUS_LOG (trace build): log of every bus access of the CPU.
++
++   With the environment variable AR_BUS_LOG=<file>.bin, x64sc writes one
++   record of 8 bytes per CPU bus access: u32 little-endian maincpu_clk (low
++   32 bits), u16 little-endian address, u8 data, u8 flags:
++     bit 0  write
++     bit 1  store from outside the CPU (monitor '>' or keyboard buffer
++            injection of keybuf), always with bit 0
++     bit 2  dummy access (VICE's dummy read/write path)
++     bit 3  opcode fetch (first byte of an instruction)
++     bit 4  event, not a memory access: address $FFFA data 1/0 = the cartridge
++            asserts/releases NMI; address $DE00 data $FF = the cartridge enters
++            freeze mode (Ultimax with RAM)
++   At the first access (the reset vector fetch) it writes the C64 RAM (64 kB)
++   to <file>.ram_at_reset.bin and the cartridge RAM (export_ram0, 8 kB) to
++   <file>.cartram_at_reset.bin; at exit it writes counters to <file>.stats.txt.
++   While the log is on, the opcode fetch fast path of the CPU is off, so that
++   every fetch goes through the read functions. Logging only; no state of the
++   emulation is changed. */
++extern uint8_t *export_ram0;
++extern void (*ar_bus_hook)(uint16_t addr, uint8_t value, uint8_t flags);
++int ar_bus_log_state = -1;      /* -1 = not initialized, 0 = off, 1 = on */
++int ar_bus_sync = 0;            /* next read is an opcode fetch */
++CLOCK ar_bus_stolen_total = 0;  /* cycles stolen from the CPU (BA low) */
++static FILE *ar_bus_fp = NULL;
++static char *ar_bus_base = NULL;
++static unsigned long long ar_bus_n_read = 0, ar_bus_n_write = 0, ar_bus_n_outside = 0, ar_bus_n_event = 0;
++static CLOCK ar_bus_first_clk = 0, ar_bus_last_clk = 0;
++
++void ar_bus_log_access(uint16_t addr, uint8_t value, uint8_t flags);
++
++static void ar_bus_write_file(const char *suffix, const uint8_t *data, size_t len)
++{
++    char *name = lib_msprintf("%s%s", ar_bus_base, suffix);
++    FILE *f = fopen(name, "wb");
++    if (f != NULL) {
++        if (data != NULL) {
++            fwrite(data, 1, len, f);
++        }
++        fclose(f);
++    }
++    lib_free(name);
++}
++
++static void ar_bus_atexit(void)
++{
++    char *name;
++    FILE *f;
++    if (ar_bus_fp == NULL) {
++        return;
++    }
++    fflush(ar_bus_fp);
++    name = lib_msprintf("%s.stats.txt", ar_bus_base);
++    f = fopen(name, "w");
++    if (f != NULL) {
++        fprintf(f, "records %llu\ncpu_reads %llu\ncpu_writes %llu\noutside_stores %llu\nevents %llu\n"
++                "first_clk %llu\nlast_clk %llu\nstolen_cycles_total %llu\n",
++                ar_bus_n_read + ar_bus_n_write + ar_bus_n_outside + ar_bus_n_event,
++                ar_bus_n_read, ar_bus_n_write, ar_bus_n_outside, ar_bus_n_event,
++                (unsigned long long)ar_bus_first_clk, (unsigned long long)ar_bus_last_clk,
++                (unsigned long long)ar_bus_stolen_total);
++        fclose(f);
++    }
++    lib_free(name);
++}
++
++static void ar_bus_init(void)
++{
++    const char *name = getenv("AR_BUS_LOG");
++    size_t n;
++    ar_bus_log_state = 0;
++    if (name == NULL || *name == 0) {
++        return;
++    }
++    ar_bus_fp = fopen(name, "wb");
++    if (ar_bus_fp == NULL) {
++        return;
++    }
++    setvbuf(ar_bus_fp, NULL, _IOFBF, 1 << 22);
++    ar_bus_base = lib_strdup(name);
++    n = strlen(ar_bus_base);
++    if (n > 4 && strcmp(ar_bus_base + n - 4, ".bin") == 0) {
++        ar_bus_base[n - 4] = 0;
++    }
++    ar_bus_write_file(".ram_at_reset.bin", mem_ram, 0x10000);
++    ar_bus_write_file(".cartram_at_reset.bin", export_ram0, 0x2000);
++    ar_bus_first_clk = maincpu_clk;
++    ar_bus_hook = ar_bus_log_access;
++    atexit(ar_bus_atexit);
++    ar_bus_log_state = 1;
++}
++
++void ar_bus_log_access(uint16_t addr, uint8_t value, uint8_t flags)
++{
++    uint8_t rec[8];
++    uint32_t clk;
++    if (ar_bus_log_state < 0) {
++        ar_bus_init();
++    }
++    if ((flags & 0x13) == 0) {
++        ar_bus_sync = 0;        /* a CPU read consumes the opcode fetch mark */
++    }
++    if (ar_bus_log_state <= 0) {
++        return;
++    }
++    clk = (uint32_t)maincpu_clk;
++    rec[0] = (uint8_t)clk;
++    rec[1] = (uint8_t)(clk >> 8);
++    rec[2] = (uint8_t)(clk >> 16);
++    rec[3] = (uint8_t)(clk >> 24);
++    rec[4] = (uint8_t)addr;
++    rec[5] = (uint8_t)(addr >> 8);
++    rec[6] = value;
++    rec[7] = flags;
++    fwrite(rec, 1, 8, ar_bus_fp);
++    if (flags & 0x10) {
++        ar_bus_n_event++;
++    } else if (flags & 0x02) {
++        ar_bus_n_outside++;
++    } else if (flags & 0x01) {
++        ar_bus_n_write++;
++    } else {
++        ar_bus_n_read++;
++    }
++    ar_bus_last_clk = maincpu_clk;
+ }
+ 
+ void mem_inject(uint32_t addr, uint8_t value)
+ {
++    if (ar_bus_log_state > 0) {
++        ar_bus_log_access((uint16_t)addr, value, 0x03);   /* AR_BUS_LOG: store from outside */
++    }
+     /* printf("mem_inject addr: %04x  value: %02x\n", addr, value); */
+     if (!memory_hacks_ram_inject(addr, value)) {
+         mem_ram[addr & 0xffff] = value;
+@@ -1396,6 +1527,9 @@
+ 
+ void mem_bank_write(int bank, uint16_t addr, uint8_t byte, void *context)
+ {
++    if (ar_bus_log_state > 0) {
++        ar_bus_log_access(addr, byte, 0x03);   /* AR_BUS_LOG: store from outside (monitor) */
++    }
+     switch (bank) {
+         case 0:                   /* current */
+             mem_store(addr, byte);
+--- a/src/mainc64cpu.c	2025-12-24 19:51:33
++++ b/src/mainc64cpu.c	2026-12-13 23:47:57
+@@ -94,6 +94,30 @@
+ 
+ int check_ba_low = 0;
+ 
++#ifdef AR_TRACE_CPU_STORE
++/* AR_BUS_LOG (trace build): log of every bus access of the CPU, implemented
++   in c64/c64memsc.c. ar_bus_log_state: -1 = not initialized yet, 0 = off,
++   1 = on. ar_bus_sync marks the next read as an opcode fetch. */
++extern int ar_bus_log_state;
++extern int ar_bus_sync;
++extern CLOCK ar_bus_stolen_total;
++void ar_bus_log_access(uint16_t addr, uint8_t value, uint8_t flags);
++#define AR_BUS_W     0x01
++#define AR_BUS_DUMMY 0x04
++#define AR_BUS_SYNC  0x08
++#define AR_BUS(addr, value, flags) \
++    if (ar_bus_log_state) { \
++        ar_bus_log_access((uint16_t)(addr), (uint8_t)(value), (uint8_t)(flags)); \
++    }
++#define AR_BUS_READ_FLAGS(dummy) \
++    ((dummy) | (ar_bus_sync ? AR_BUS_SYNC : 0))
++#define AR_BUS_STOLEN(n) ar_bus_stolen_total += (n)
++#else
++#define AR_BUS(addr, value, flags)
++#define AR_BUS_READ_FLAGS(dummy) 0
++#define AR_BUS_STOLEN(n)
++#endif
++
+ inline static void interrupt_delay(void)
+ {
+     while (maincpu_clk >= alarm_context_next_pending_clk(maincpu_alarm_context)) {
+@@ -204,6 +228,7 @@
+ #endif
+ 
+         stolen_cycles += maincpu_clk - old_maincpu_clk;
++        AR_BUS_STOLEN(maincpu_clk - old_maincpu_clk);
+     }
+ }
+ 
+@@ -258,14 +283,29 @@
+     monitor_memmap_store(addr, type);
+ }
+ 
++#ifdef AR_TRACE_CPU_STORE
++/* AR_TRACE (trace build): CPU stores to $8000-$9fff, whatever the mapping */
++void actionreplay_trace_cpu_store(uint16_t addr, uint8_t value, int dummy);
++#define AR_TRACE_STORE(addr, value, dummy) \
++    if (((addr) & 0xe000) == 0x8000) { \
++        actionreplay_trace_cpu_store((uint16_t)(addr), (uint8_t)(value), (dummy)); \
++    }
++#else
++#define AR_TRACE_STORE(addr, value, dummy)
++#endif
++
+ static void memmap_mem_store(unsigned int addr, unsigned int value)
+ {
++    AR_TRACE_STORE(addr, value, 0)
++    AR_BUS(addr, value, AR_BUS_W)
+     memmap_mem_update(addr, 1, 0);
+     (*_mem_write_tab_ptr[(addr) >> 8])((uint16_t)(addr), (uint8_t)(value));
+ }
+ 
+ static void memmap_mem_store_dummy(unsigned int addr, unsigned int value)
+ {
++    AR_TRACE_STORE(addr, value, 1)
++    AR_BUS(addr, value, AR_BUS_W | AR_BUS_DUMMY)
+     memmap_mem_update(addr, 1, 1);
+     (*_mem_write_tab_ptr_dummy[(addr) >> 8])((uint16_t)(addr), (uint8_t)(value));
+ }
+@@ -273,16 +313,22 @@
+ /* read byte, check BA and mark as read */
+ static uint8_t memmap_mem_read(unsigned int addr)
+ {
++    uint8_t value;
+     check_ba();
+     memmap_mem_update(addr, 0, 0);
+-    return (*_mem_read_tab_ptr[(addr) >> 8])((uint16_t)(addr));
++    value = (*_mem_read_tab_ptr[(addr) >> 8])((uint16_t)(addr));
++    AR_BUS(addr, value, AR_BUS_READ_FLAGS(0))
++    return value;
+ }
+ 
+ static uint8_t memmap_mem_read_dummy(unsigned int addr)
+ {
++    uint8_t value;
+     check_ba();
+     memmap_mem_update(addr, 0, 1);
+-    return (*(_mem_read_tab_ptr_dummy[(addr) >> 8]))((uint16_t)(addr));
++    value = (*(_mem_read_tab_ptr_dummy[(addr) >> 8]))((uint16_t)(addr));
++    AR_BUS(addr, value, AR_BUS_READ_FLAGS(AR_BUS_DUMMY))
++    return value;
+ }
+ 
+ #ifndef STORE
+--- a/src/c64/c64cpusc.c	2025-12-24 19:51:33
++++ b/src/c64/c64cpusc.c	2026-12-13 23:48:10
+@@ -123,7 +123,7 @@
+ #if !defined WORDS_BIGENDIAN && defined ALLOW_UNALIGNED_ACCESS
+ #define FETCH_OPCODE(o)                                        \
+     do {                                                       \
+-        if (((int)reg_pc) < bank_limit) {                      \
++        if (((int)reg_pc) < bank_limit && !ar_bus_log_state) { /* AR_BUS_LOG: no fast path */                      \
+             check_ba();                                        \
+             o = (*((uint32_t *)(bank_base + reg_pc)) & 0xffffff); \
+             MEMMAP_UPDATE(reg_pc);                             \
+@@ -136,6 +136,7 @@
+                 CLK_INC();                                     \
+             }                                                  \
+         } else {                                               \
++            ar_bus_sync = (ar_bus_log_state != 0); /* AR_BUS_LOG */ \
+             o = LOAD(reg_pc);                                  \
+             SET_LAST_OPCODE(p0);                               \
+             CLK_INC();                                         \
+@@ -151,7 +152,7 @@
+ #else /* WORDS_BIGENDIAN || !ALLOW_UNALIGNED_ACCESS */
+ #define FETCH_OPCODE(o)                                          \
+     do {                                                         \
+-        if (((int)reg_pc) < bank_limit) {                        \
++        if (((int)reg_pc) < bank_limit && !ar_bus_log_state) { /* AR_BUS_LOG: no fast path */                        \
+             check_ba();                                          \
+             (o).ins = *(bank_base + reg_pc);                     \
+             MEMMAP_UPDATE(reg_pc);                               \
+@@ -166,6 +167,7 @@
+                 CLK_INC();                                       \
+             }                                                    \
+         } else {                                                 \
++            ar_bus_sync = (ar_bus_log_state != 0); /* AR_BUS_LOG */ \
+             (o).ins = LOAD(reg_pc);                              \
+             SET_LAST_OPCODE(p0);                                 \
+             CLK_INC();                                           \
+@@ -189,4 +191,6 @@
+ 
+ #define HAVE_Z80_REGS
+ 
++#define AR_TRACE_CPU_STORE /* AR_TRACE (trace build) */
++
+ #include "../mainc64cpu.c"
