@@ -12,7 +12,9 @@ Driver for the full-system simulation of the QNICE subsystem (tb/qsys_tb.vhd).
     sim.py run SCENARIO VARIANT [--cfg NAME] [--sim ghdl|nvc] [--sd FILE.blk]
                                 [--timeout SECONDS] [--tag TAG]
         Run the script scenarios/SCENARIO.stim with the ROM set VARIANT (see
-        ROMSETS) and collect the output in RUNS/SCENARIO[-TAG]/VARIANT_<sim>/.
+        ROMSETS; any other name is the folder <work>/roms/VARIANT with
+        m2m-rom.rom, m2m-strings.rom and m2m-rom.lis) and collect the output
+        in RUNS/SCENARIO[-TAG]/VARIANT_<sim>/.
 
 The firmware ROM and the string ROM are found by the design via relative file
 names (QNICE_FIRMWARE in globals.vhd: ../../../CORE/m2m-rom/m2m-rom.rom,
@@ -32,8 +34,9 @@ analyzed in place):
     register_file.vhd  power-up value zero for the CPU registers (REGFILE_INIT)
     block_rom.vhd      GHDL syntax patch (VHDL-87 file declaration)
     cycle_counter.vhd  GHDL syntax patch (case without others) and time
-                       compression (CYC_SPEEDUP)
-    qnice_wrapper.vhd  range guards for the simulation (RANGE_GUARDS)
+                       compression (CYC_SPEEDUP, at run time the command
+                       cycspeed of the script; the step of the counter is the
+                       signal cyc_step of the generated package sim_ctl)
     config.vhd         range guards for the simulation (RANGE_GUARDS)
     sdcard.vhd         entity of the repository, architecture replaced by the
                        behavioral model tb/sdcard_model_arch.vhd
@@ -109,9 +112,17 @@ GHDL_PATCHES = {
 # measured with this counter (2 s before the first SD card access, 2.5 s before
 # the core info is logged, SD card timeouts) take CYC_SPEEDUP times fewer clock
 # cycles. Busy loops (WAIT333MS, WAIT1SEC) and the UART are not affected. The
-# same patched file is used for all firmware variants.
+# same patched file is used for all firmware variants. CYC_SPEEDUP is the value
+# at the start of a run; the command "cycspeed <n>" of a script changes it
+# while the simulation runs ("cycspeed 1" for real time, for example while a
+# key is held to measure the key repeat of the Shell).
 CYC_SPEEDUP = 32
-CYC_PATCH = (r"counter <= counter \+ 1;", "counter <= counter + %d;   -- simulation: time compression")
+CYC_PATCH = (r"counter <= counter \+ 1;", "counter <= counter + work.sim_ctl.cyc_step;   -- simulation: time compression (start value %d)")
+SIM_CTL_PKG = """-- simulation only: run-time control of the time compression of the cycle counter
+package sim_ctl is
+   signal cyc_step : natural := %d;
+end package sim_ctl;
+"""
 
 # Power-up value of the CPU registers. The register file of the QNICE CPU has
 # no initial value in the source. On the FPGA it is a RAM that powers up with
@@ -134,32 +145,9 @@ REGFILE_INIT = [
 # in-range read as it is. They are plain text replacements; each one has to
 # match exactly the given number of times.
 #
-# qnice_wrapper.vhd, names of the auto-load ROMs: the original expression
-#     to_integer(unsigned(qnice_ramrom_addr_o(15 downto 0))) - 16#7300# + 1
-# is negative for every address, because bits 15..12 of qnice_ramrom_addr_o
-# belong to the window selector (0x0020) and not to the CPU address 0x7xxx.
-# Hardware returns the right characters because only the low bits of the index
-# reach the ROM. The guard uses bits 11..0 minus 0x300, which is the same index.
+# qnice_wrapper.vhd needs no guards any more: the design checks these indexes
+# itself since 4e3bb3fb (2026-11-22).
 RANGE_GUARDS = {
-    "qnice_wrapper.vhd": [
-        ("      variable strpos      : natural;",
-         "      variable strpos      : integer;   -- simulation: range guard", 1),
-        ("""                           if qnice_ramrom_addr_o(11 downto 4) = x"10" then""",
-         """                           if qnice_ramrom_addr_o(11 downto 4) = x"10" and   -- simulation: range guard
-                              to_integer(unsigned(qnice_ramrom_addr_o(3 downto 0))) <= C_VD_BUFFER'high then""", 1),
-        ("""                     elsif qnice_ramrom_addr_o(11 downto 8) = x"1" then""",
-         """                     elsif qnice_ramrom_addr_o(11 downto 8) = x"1" and   -- simulation: range guard
-                           to_integer(unsigned(qnice_ramrom_addr_o(7 downto 0))) <= C_CRTROMS_MAN'high then""", 1),
-        ("""                     elsif qnice_ramrom_addr_o(11 downto 8) = x"2" then""",
-         """                     elsif qnice_ramrom_addr_o(11 downto 8) = x"2" and   -- simulation: range guard
-                           to_integer(unsigned(qnice_ramrom_addr_o(7 downto 0))) <= C_CRTROMS_AUTO'high then""", 1),
-        ("""                        strpos := to_integer(unsigned(qnice_ramrom_addr_o(15 downto 0))) - 16#7300# + 1;
-                        qnice_ramrom_data_in <= std_logic_vector(to_unsigned(character'pos(C_CRTROMS_AUTO_NAMES(strpos)), 16));""",
-         """                        strpos := to_integer(unsigned(qnice_ramrom_addr_o(11 downto 0))) - 16#300# + 1;   -- simulation: range guard
-                        if strpos <= C_CRTROMS_AUTO_NAMES'length then
-                           qnice_ramrom_data_in <= std_logic_vector(to_unsigned(character'pos(C_CRTROMS_AUTO_NAMES(strpos)), 16));
-                        end if;""", 1),
-    ],
     "config.vhd": [
         ("   variable index           : integer;",
          "   variable index           : integer;\n   variable sim_gidx        : integer;   -- simulation: range guard", 1),
@@ -226,6 +214,17 @@ ROMSETS = {
 }
 
 
+def romset_of(variant):
+    """The ROM set of a variant: an entry of ROMSETS or the folder <work>/roms/<variant>."""
+    if variant in ROMSETS:
+        return ROMSETS[variant]
+    d = os.path.join(SCR, "roms", variant)
+    if not os.path.isdir(d):
+        sys.exit("FAIL: no ROM set %s (neither in ROMSETS nor the folder %s)" % (variant, d))
+    return (os.path.join(d, "m2m-rom.rom"), os.path.join(d, "m2m-strings.rom"),
+            os.path.join(d, "m2m-rom.lis"))
+
+
 def label_address(lis, name):
     """Address of a label from the label list at the end of a qasm listing, as 4 hex digits."""
     text = open(lis, errors="replace").read()
@@ -259,6 +258,12 @@ def prepare_sources(cfg):
     os.makedirs(os.path.join(work, "src"), exist_ok=True)
     files = []
     notes = []
+    pkg = os.path.join(work, "src", "sim_ctl_pkg.vhd")
+    pkg_text = SIM_CTL_PKG % CYC_SPEEDUP
+    if not os.path.exists(pkg) or open(pkg).read() != pkg_text:
+        with open(pkg, "w") as f:
+            f.write(pkg_text)
+    files.append(pkg)
     for rel in VHDL:
         src = os.path.join(REPO, rel)
         name = os.path.basename(rel)
@@ -273,12 +278,12 @@ def prepare_sources(cfg):
                 if n == 0:
                     sys.exit("FAIL: GHDL patch for %s does not apply" % name)
                 notes.append("%s: GHDL syntax patch, %d replacement(s) of /%s/" % (name, n, rx))
-            if name == "cycle_counter.vhd" and CYC_SPEEDUP != 1:
+            if name == "cycle_counter.vhd":
                 text, n = re.subn(CYC_PATCH[0], CYC_PATCH[1] % CYC_SPEEDUP, text)
                 if n != 1:
                     sys.exit("FAIL: cycle counter speed-up patch does not apply")
-                notes.append("%s: the cycle counter counts %d per clock cycle (time compression)" %
-                             (name, CYC_SPEEDUP))
+                notes.append("%s: the cycle counter counts %d per clock cycle (time compression; "
+                             "the command cycspeed changes it)" % (name, CYC_SPEEDUP))
         elif name == "register_file.vhd":
             text = open(src).read()
             for a, b in REGFILE_INIT:
@@ -365,7 +370,7 @@ def last_time_ns(path):
 def simulate(scenario, variant, cfg="default", sim="ghdl", timeout=36000, sd=None,
              stim_text=None, romset=None, tag=None, quiet=False):
     work = os.path.join(WORK, cfg)
-    fw, strings, lis = romset if romset else ROMSETS[variant]
+    fw, strings, lis = romset if romset else romset_of(variant)
     rundir = os.path.join(RUNS, scenario + ("-" + tag if tag else ""), variant + "_" + sim)
     shutil.rmtree(rundir, ignore_errors=True)
     cwd = os.path.join(rundir, "M2M", "QNICE", "vhdl")

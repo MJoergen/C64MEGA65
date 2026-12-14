@@ -10,6 +10,8 @@ Differences to the tool set of the string ROM:
 * The keyboard word knows the shortcut keys: F9, F11, F13 and Shift (bits 10 to 13, low active).
 * The CPU spy records the program counter at every new peak of the stack and of the register bank level (`spy_peaks.log`, with stack dumps from a shadow copy of the RAM); the scenario command `memdump <tag> <address> <n>` writes RAM words to `memdump.log`.
 * `crt.log` has the outputs of the cartridge parser and every access to its CSR window; `sdwrites.log` has the data of every block that is written to the SD card.
+* The time compression of the cycle counter can be changed while a script runs: the command `cycspeed <n>` lets the counter count `n` per clock cycle (`cycspeed 1` is real time, the start value is 32). Whatever the firmware times with `IO$CYC_MID` needs real time to be measured, for example the key repeat of the cursor keys (issue #273, `doc/dev-scroll/STATUS.md`). `vram.log` has every access to the video RAM with its time.
+* A ROM set that `sim.py` does not know by name (`OLD`, `NEW`, `E46`) is the folder `<work>/roms/<name>` with `m2m-rom.rom`, `m2m-strings.rom` and `m2m-rom.lis`.
 * `sim.py` has two more patch sets: `--cfg bank32` (32 register banks, unguarded: the simulator stops when the level reaches 32) and `--cfg bank32mod` (32 banks, index modulo 32, which is how the hardware behaves).
 
 The scripts find their inputs relative to their own location and expect this layout outside of the repository:

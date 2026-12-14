@@ -1,0 +1,35 @@
+# Scenario s1: key repeat in the menu at real speed, with the time-stamped video RAM log.
+#   spy watch 1: _OPTMGK_LOOP (key loop of the menu), watch 2: HANDLE_IO
+set sd_int 1
+reset
+wait_uart 1500 MHz
+wait_quiet 3000 300
+dump a_boot
+mark menu: open with Help
+press_until 0080 300
+wait_uart 800 Free OPTM heap space
+wait_quiet 3000 300
+cycspeed 1
+dump m_idle0
+mark menu: hold Down for 900 ms
+keys 0002
+wait_ms 900
+keys 0000
+mark menu: released
+wait_ms 60
+dump m_after_down
+mark menu: tap Up for 150 ms
+keys 0001
+wait_ms 150
+keys 0000
+mark menu: released
+wait_ms 60
+dump m_tap
+mark menu: hold Up for 330 ms
+keys 0001
+wait_ms 330
+keys 0000
+mark menu: released
+wait_ms 60
+dump m_330
+end

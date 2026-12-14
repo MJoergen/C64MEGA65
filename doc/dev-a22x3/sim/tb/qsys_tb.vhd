@@ -42,6 +42,9 @@
 --                                  bit), then release
 --    send <text>                   send <text> to the UART; \r \n \\ and \xHH
 --    dump <tag>                    write the video RAM to vram_<tag>.txt
+--    cycspeed <n>                  the cycle counter of QNICE counts n per clock
+--                                  cycle from now on (1: real time; the start value
+--                                  is CYC_SPEEDUP of sim.py)
 --    mark <text>                   write a line into events.log
 --    reset                         pulse the reset of the QNICE subsystem
 --    end                           end of the simulation
@@ -55,6 +58,8 @@
 --                 attribute in the high byte, character in the low byte)
 --    win.log      accesses of the 4k MMIO window: W <dev> <addr> <data> for each
 --                 write and R <dev> <addr> for each read
+--    vram.log     every access to the video RAM (devices 0 and 1) with its time:
+--                 <time> W <dev> <addr> <data> or <time> R <dev> <addr>
 --    regs.log     changes of the registers that are visible at the ports
 --    events.log   what the script did, and timeouts
 --    sd.log       commands of the SD card model (sdcard_model_arch.vhd)
@@ -620,11 +625,22 @@ begin
       variable prev_addr : std_logic_vector(27 downto 0) := (others => '0');
       variable prev_dev  : std_logic_vector(15 downto 0) := (others => '0');
       variable seen_d    : natural := 0;
+      file     fv        : text;
    begin
       if falling_edge(clk) then
          if not opened then
             opened := true;
             file_open(f, "win.log", write_mode);
+            file_open(fv, "vram.log", write_mode);
+         end if;
+         -- every access to the video RAM (devices 0 and 1) with its time
+         if ramrom_ce = '1' and (ramrom_dev = x"0000" or ramrom_dev = x"0001") then
+            if ramrom_we = '1' then
+               write(l, ts & " W " & hex(ramrom_dev) & " " & hex(ramrom_addr) & " " & hex(ramrom_data_out));
+            else
+               write(l, ts & " R " & hex(ramrom_dev) & " " & hex(ramrom_addr));
+            end if;
+            writeline(fv, l);
          end if;
          if dump_count /= seen_d then              -- checkpoint marker
             seen_d := dump_count;
@@ -1230,6 +1246,12 @@ begin
             md_count <= md_count + 1;
             log_event("memdump " & arg(1 to arg_len));
             wait for 2 * C_CLK_PERIOD;
+
+         elsif cmd(1 to cmd_len) = "cycspeed" then
+            get_word(sl, arg, arg_len);
+            n1 := to_int(arg, arg_len);
+            work.sim_ctl.cyc_step <= n1;
+            log_event("cycspeed " & integer'image(n1));
 
          elsif cmd(1 to cmd_len) = "mark" then
             get_text(sl, arg, arg_len);

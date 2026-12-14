@@ -1,0 +1,29 @@
+# Scenario b1: menu: timing of the key loop and of single cursor steps.
+# SD card sd/card_long120.blk.
+#   spy watch 1: _OPTMGK_LOOP (key loop of the menu)
+set sd_int 1
+reset
+wait_uart 1500 MHz
+wait_quiet 3000 300
+dump a_boot
+mark menu: open with Help
+press_until 0080 300
+wait_uart 800 Free OPTM heap space
+wait_quiet 3000 300
+cycspeed 1
+dump m_idle0
+wait_ms 20
+dump m_idle1
+mark menu: single Down
+press 0002 2
+wait_ms 3
+dump m_down1
+mark menu: single Down
+press 0002 2
+wait_ms 3
+dump m_down2
+mark menu: single Up
+press 0001 2
+wait_ms 3
+dump m_up1
+end
