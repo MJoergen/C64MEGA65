@@ -8,7 +8,7 @@ effort, it might be that we are not always doing it.
 Version WIP-V6-A31 - TBD
 ------------------------
 
-@TODO: WIP-V6-A31 is WIP-V6-A30 merged with WIP-V6-A24X4 (branch `reu1764`). It has no new feature: the Expansion Port work of WIP-V6-A23 to A24X4 (genuine Commodore REUs, issue #259; the Kung Fu Flash 2 on R5/R6, issue #233; the Idun cartridge, issue #259) is now in one build with everything of WIP-V6-A25 to A30, in particular with the turbo modes (issue #87) and the VIC-II fix (issue #260), which it had never met. To test: both halves still work, and the two combinations that are new, a hardware cartridge with the turbo on and a DMA cartridge in NTSC with sprites. The merge is simulated and not yet tested on any hardware. Everything of WIP-V6-A30 and of WIP-V6-A24X4 below still applies. Record: `doc/dev-merge-reu1764/STATUS.md`. The build also contains a candidate fix for the simulated Action Replay (issue #69), simulated and not yet tested on any hardware. Record: `doc/dev-actionreplay/STATUS.md`.
+@TODO: WIP-V6-A31 is WIP-V6-A30 merged with WIP-V6-A24X4 (branch `reu1764`). It has no new feature: the Expansion Port work of WIP-V6-A23 to A24X4 (genuine Commodore REUs, issue #259; the Kung Fu Flash 2 on R5/R6, issue #233; the Idun cartridge, issue #259) is now in one build with everything of WIP-V6-A25 to A30, in particular with the turbo modes (issue #87) and the VIC-II fix (issue #260), which it had never met. To test: both halves still work, and the two combinations that are new, a hardware cartridge with the turbo on and a DMA cartridge in NTSC with sprites. The merge is simulated and not yet tested on any hardware. Everything of WIP-V6-A30 and of WIP-V6-A24X4 below still applies. Record: `doc/dev-merge-reu1764/STATUS.md`. The build also contains a candidate fix for the simulated Action Replay (issue #69), simulated and not yet tested on any hardware. Record: `doc/dev-actionreplay/STATUS.md`. And it contains a candidate fix for the RAM under the CPU port (issue #272), simulated and not yet tested on any hardware either. Record: `doc/dev-cpuport/STATUS.md`.
 
 The Expansion Port, as in WIP-V6-A24X4:
 
@@ -27,6 +27,12 @@ The simulated Action Replay (issue #69), on R3/R3A or R6, with `Action_Replay_V6
 * @TODO Restore alone, then Run/Stop + Restore, then load again: still works.
 * @TODO F9 in BASIC: the complete freezer menu; `M` and `X` for the monitor and back; F3: BASIC again, and it takes input. Then freeze a running game and continue it with F3.
 * @TODO Regression: one EasyFlash game (`*.crt`) that is known to work starts and plays.
+
+The RAM under the CPU port (issue #272), on R3/R3A or R6, with the two programs of `tests/cpu-port` (load each with the `PRG:` line of the menu and start it with `RUN`). A write to `$00`/`$01` now leaves the byte that the VIC-II read last in the two RAM cells at these addresses, as on a real C64; both programs check that:
+
+* @TODO PAL, `ram0001-test1.prg`: the stripe at the top of the border is green and stays green for a minute (on WIP-V6-A30 it is light red).
+* @TODO PAL, `ef2-inst4a.prg`: the border turns green after about half a second (on WIP-V6-A30 it turns red).
+* @TODO NTSC (`Model` > `NTSC`), `ram0001-test1.prg`: green as in PAL.
 
 Regression of WIP-V6-A30:
 
