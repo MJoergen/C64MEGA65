@@ -8,7 +8,7 @@ effort, it might be that we are not always doing it.
 Version WIP-V6-A31 - TBD
 ------------------------
 
-@TODO: WIP-V6-A31 is WIP-V6-A30 merged with WIP-V6-A24X4 (branch `reu1764`). It has no new feature: the Expansion Port work of WIP-V6-A23 to A24X4 (genuine Commodore REUs, issue #259; the Kung Fu Flash 2 on R5/R6, issue #233; the Idun cartridge, issue #259) is now in one build with everything of WIP-V6-A25 to A30, in particular with the turbo modes (issue #87) and the VIC-II fix (issue #260), which it had never met. To test: both halves still work, and the two combinations that are new, a hardware cartridge with the turbo on and a DMA cartridge in NTSC with sprites. The merge is simulated and not yet tested on any hardware. Everything of WIP-V6-A30 and of WIP-V6-A24X4 below still applies. Record: `doc/dev-merge-reu1764/STATUS.md`. The build also contains a candidate fix for the simulated Action Replay (issue #69), simulated and not yet tested on any hardware. Record: `doc/dev-actionreplay/STATUS.md`. And it contains a candidate fix for the RAM under the CPU port (issue #272), simulated and not yet tested on any hardware either. Record: `doc/dev-cpuport/STATUS.md`.
+@TODO: WIP-V6-A31 is WIP-V6-A30 merged with WIP-V6-A24X4 (branch `reu1764`). It has no new feature: the Expansion Port work of WIP-V6-A23 to A24X4 (genuine Commodore REUs, issue #259; the Kung Fu Flash 2 on R5/R6, issue #233; the Idun cartridge, issue #259) is now in one build with everything of WIP-V6-A25 to A30, in particular with the turbo modes (issue #87) and the VIC-II fix (issue #260), which it had never met. To test: both halves still work, and the two combinations that are new, a hardware cartridge with the turbo on and a DMA cartridge in NTSC with sprites. The merge is simulated and not yet tested on any hardware. Everything of WIP-V6-A30 and of WIP-V6-A24X4 below still applies. Record: `doc/dev-merge-reu1764/STATUS.md`. The build also contains a fix for the simulated Action Replay (issue #69), simulated and not yet tested on any hardware. Record: `doc/dev-actionreplay/STATUS.md`. And it contains a fix for the RAM under the CPU port (issue #272), simulated and not yet tested on any hardware either. Record: `doc/dev-cpuport/STATUS.md`. One thing is new: a held cursor up or cursor down key moves much faster in the on-screen menu and in the file browser (issue #273), simulated and not yet tested on any hardware. Record: `doc/dev-scroll/STATUS.md`.
 
 The Expansion Port, as in WIP-V6-A24X4:
 
@@ -33,6 +33,14 @@ The RAM under the CPU port (issue #272), on R3/R3A or R6, with the two programs 
 * @TODO PAL, `ram0001-test1.prg`: the stripe at the top of the border is green and stays green for a minute (on WIP-V6-A30 it is light red).
 * @TODO PAL, `ef2-inst4a.prg`: the border turns green after about half a second (on WIP-V6-A30 it turns red).
 * @TODO NTSC (`Model` > `NTSC`), `ram0001-test1.prg`: green as in PAL.
+
+The key repeat of the cursor keys (issue #273), on R3/R3A and on R6. A held cursor up or cursor down key now repeats after 0.3 s at 20 lines per second in every menu; in the file browser it then gets faster and faster, up to two and a half pages per second:
+
+* @TODO Menu (Help): hold cursor down. After a third of a second the cursor runs at about 20 lines per second and wraps around at the end. It stops at once when the key is released, and a tap moves exactly one line.
+* @TODO File browser in a folder with 150 or more entries: hold cursor down. One page at the speed of the menu, then faster and faster for a second and a half, then constant. The list stays readable while it runs. A single picture in which one row is doubled or still empty is expected; rows that stay wrong after the release, or steady flicker, are not.
+* @TODO Release more than a page below the top: every row shows a different entry, in order. Press cursor left and then cursor right (each redraws the page): the page is the same as before. Then the same with cursor up from the end of the list; at the first and at the last entry the cursor just stops.
+* @TODO VGA and HDMI show the same list after a scroll.
+* @TODO Load a program from a mounted disk image, open the file browser for the other drive while it loads and hold cursor down for a few seconds: the program still loads.
 
 Regression of WIP-V6-A30:
 

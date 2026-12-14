@@ -130,6 +130,11 @@ Version 6 - MONTH DAY, 2026
   last item of the current menu or submenu.
   (GitHub issue https://github.com/MJoergen/C64MEGA65/issues/258)
 
+* On-screen menu and file browser: holding cursor up or cursor down moves much
+  faster than before. In the file browser the speed increases the longer you
+  hold the key, so that long folders are quick to scroll through.
+  (GitHub issue https://github.com/MJoergen/C64MEGA65/issues/273)
+
 ## Improved Compatibility of the Core
 
 * Generally improved hardware cartridge compatibility, thanks to four

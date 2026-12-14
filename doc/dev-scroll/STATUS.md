@@ -1,6 +1,6 @@
 # Faster and more consistent scrolling (issue #273)
 
-Branch `mh_fix_273`. Simulated, not synthesized, not tested on hardware. The specification is `SPEC.md` in this folder.
+Part of WIP-V6-A31 (branch `mh_fix_273`, merged into `develop` on 2026-12-14). Simulated, not synthesized, not tested on hardware. The specification is `SPEC.md` in this folder.
 
 ## 1. The problem
 
@@ -88,7 +88,7 @@ TL;DR: hold cursor down and cursor up in the menu and in a long folder of the fi
 5. Compare VGA and HDMI after a scroll: both show the same list.
 6. Load a program from a mounted disk image, open the file browser while it loads and hold cursor down for a few seconds: the program still loads.
 
-A single frame in which one row is doubled or still empty while the list runs is expected (the page is moved without waiting for the picture). Rows that stay wrong after the release, or steady flicker, are not. Please report the board (R3 or R6), and for a failure a photo of the screen.
+A single frame in which one row is doubled or still empty while the list runs is expected (the page is moved without waiting for the picture). Rows that stay wrong after the release, or steady flicker, are not. Please report the board (R3 or R6), and for a failure a photo of the screen. The section of WIP-V6-A31 in `tests/README.md` has these steps.
 
 ## 7. How the numbers were measured
 
