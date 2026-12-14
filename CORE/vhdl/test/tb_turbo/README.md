@@ -55,6 +55,8 @@ The hardware cartridge model sees the pins as `handle_hardware_expansion_proc` d
 
 The bench also contains two simulator patches, applied identically to every source set: `preCycle <= sysCycleDef'succ(preCycle)` is guarded (nvc evaluates `'succ` of the last value before the following `if` overrides it), and `rfsh_cycle` gets its FPGA power-up value `"00"` (otherwise the state machine never starts in simulation).
 
+The baseline is older than the fix of issue #272, with which a CPU write to `$0000`/`$0001` stores the byte of the VIC-II's fetch in the RAM underneath instead of the CPU's byte (`ramDout` in `fpga64_sid_iec.vhd`, bench `CORE/vhdl/test/tb_cpuport`). `run.sh` gives the baseline that assignment, so every source set has it: the test program writes `$01`, and without this the per-clock traces of the baseline and of the working tree would differ in the data of these writes and in what the two RAM cells hold afterwards. The check of the RAM writes expects the VIC-II's byte for these writes.
+
 ### Test program
 
 `gen_cart.py` builds an Ultimax cartridge whose boot code copies a program to RAM `$0200` and runs it. The program reports phases by writing to `$0FF0`; the bench applies the turbo settings when phase 1 is reached, so the boot code runs at 1 MHz.

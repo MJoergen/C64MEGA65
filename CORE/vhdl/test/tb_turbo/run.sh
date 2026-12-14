@@ -89,8 +89,9 @@ export_sources() {
    else cp "$REPO/CORE/vhdl/cartridge_heuristics.vhd" "$D/src/" || return 1; fi
 }
 
-# patch_sources <dir> <d6048db 0|1>: the two simulator patches (identical for every source set)
-# and optionally upstream d6048db
+# patch_sources <dir> <d6048db 0|1>: the two simulator patches (identical for every source set), the
+# assignment of ramDout of issue #272 for a source set that does not have it yet, and optionally
+# upstream d6048db
 patch_sources() {
    python3 - "$1/src/fpga64_sid_iec.vhd" "$2" <<'EOF'
 import sys
@@ -110,6 +111,13 @@ rep("\t\tpreCycle <= sysCycleDef'succ(preCycle);\n",
 rep("signal rfsh_cycle   : unsigned(1 downto 0);",
     'signal rfsh_cycle   : unsigned(1 downto 0) := "00"; -- tb_turbo: simulator patch (FPGA power-up value)',
     "rfsh_cycle init")
+# The RAM under the CPU port (issue #272): a CPU write to $0000/$0001 stores the byte of the VIC-II's
+# fetch, not the CPU's byte. The baseline is older than this assignment and gets it here, so that every
+# source set has it and the comparisons between the sets keep to the subject of this bench. A source
+# set that already has an assignment of its own keeps it; the check of the RAM writes judges it.
+if s.count("ramDout <= cpuDo;") == 1:
+    s = s.replace("ramDout <= cpuDo;",
+                  "ramDout <= lastVicDi when cpuAddr(15 downto 1) = 0 and dma_active = '0' else cpuDo; -- tb_turbo: the assignment of issue #272")
 if d6:
     rep("signal cs_vic       : std_logic;", "signal cs_io        : std_logic;\nsignal cs_vic       : std_logic;", "d6048db decl")
     rep("IOE <= ioe_i;\nIOF <= iof_i;\n", "IOE <= ioe_i;\nIOF <= iof_i;\ncs_io <= cs_vic or cs_sid or cs_color or cs_cia1 or cs_cia2 or ioe_i or iof_i;\n", "d6048db cs_io")

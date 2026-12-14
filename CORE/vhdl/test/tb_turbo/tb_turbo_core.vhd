@@ -886,6 +886,7 @@ begin
       alias cpuWe        is <<signal .tb_turbo_core.dut.cpuWe        : std_logic>>;
       alias cpuDi        is <<signal .tb_turbo_core.dut.cpuDi        : unsigned(7 downto 0)>>;
       alias cpuDo        is <<signal .tb_turbo_core.dut.cpuDo        : unsigned(7 downto 0)>>;
+      alias lastVicDi    is <<signal .tb_turbo_core.dut.lastVicDi    : unsigned(7 downto 0)>>;
       alias turbo_m      is <<signal .tb_turbo_core.dut.turbo_m      : std_logic_vector(2 downto 0)>>;
       alias turbo_state  is <<signal .tb_turbo_core.dut.turbo_state  : std_logic>>;
       alias cpuHasBus    is <<signal .tb_turbo_core.dut.cpuHasBus    : std_logic>>;
@@ -985,6 +986,7 @@ begin
          variable strobe_prev  : std_logic := '1';
          variable sampled      : boolean := false;
          variable a            : unsigned(15 downto 0);
+         variable wr_exp       : unsigned(7 downto 0);
          variable dma_seen     : boolean := false;
          variable src, cs      : integer;
          variable prev_en      : time := 0 ns;
@@ -1151,13 +1153,20 @@ begin
                         end if;
                      end if;
                   end if;
-                  -- every CPU write to RAM must reach the RAM during this access
+                  -- every CPU write to RAM must reach the RAM during this access. A CPU write to
+                  -- $0000/$0001 goes into the port of the 6510 and stores the byte of the VIC-II's
+                  -- fetch of this cycle in the RAM (issue #272, ramDout in fpga64_sid_iec.vhd).
                   if cpuWe = '1' and cs_ramLoc = '1' then
                      wr_chk <= wr_chk + 1;
                      if slot /= 28 then
                         wr_turbo <= wr_turbo + 1;
                      end if;
-                     if not (last_wr_time > prev_en and last_wr_addr = a and last_wr_data = cpuDo) then
+                     if a(15 downto 1) = 0 and dma_active = '0' then
+                        wr_exp := lastVicDi;
+                     else
+                        wr_exp := cpuDo;
+                     end if;
+                     if not (last_wr_time > prev_en and last_wr_addr = a and last_wr_data = wr_exp) then
                         wr_err <= wr_err + 1;
                         if wr_err < 4 then
                            report "RAM write lost: $" & hex(a) & " <- $" & hex(cpuDo) & " in state " & integer'image(slot)

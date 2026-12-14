@@ -185,6 +185,14 @@ Version 6 - MONTH DAY, 2026
   (GitHub issue https://github.com/MJoergen/C64MEGA65/issues/260 and
   https://github.com/MiSTer-devel/C64_MiSTer/issues/69)
 
+* The RAM under the CPU port now behaves like on a real C64. A write to `$00`
+  or `$01` sets the port of the CPU, and the two RAM cells at these addresses
+  are written, too, but not with the program's value: the CPU keeps it off the
+  data bus, so the RAM takes the byte that the VIC-II read a moment before.
+  The CPU cannot read these two cells, but the VIC-II and an REU can, and some
+  programs use this to tell a real C64 from an emulator. Fix by enver-haase.
+  (GitHub issue https://github.com/MJoergen/C64MEGA65/issues/272)
+
 * Hardware support for these cartridges:
 
   - 1541 Ultimate II+ and Ultimate II+L
