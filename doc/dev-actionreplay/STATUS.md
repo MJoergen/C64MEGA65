@@ -4,7 +4,7 @@ In `develop` since 2026-12-14, as part of WIP-V6-A31 (branch `mh_fix_69`, made o
 
 ## Status
 
-- Two defects of the simulated Action Replay are fixed, both in simulation only: not synthesized, not tested on hardware.
+- Two defects of the simulated Action Replay are fixed. The first one, the report, is confirmed on hardware with WIP-V6-A31 (paich64, 2026-12-14), and issue #69 is closed. The second one is verified in simulation only.
 - Defect 1 (the report): with the cartridge's fastloader installed, `LOAD` ended in the freezer menu. Cause: in the core, `$DF00-$DFFF` and `$9F00-$9FFF` were two memories; in the cartridge they are one.
 - Defect 2 (found on the way): after the first press of the Restore key the cartridge was stuck, because the core treated that key like the freeze button when it locked the cartridge's mode bits.
 - One intended change outside the Action Replay: a write to `$9Fxx` in Ultimax mode no longer changes the RAM of an EasyFlash at `$DFxx`.
@@ -87,7 +87,7 @@ A second difference of the same kind had no effect in the reported case and is c
 
 Nothing changes for the other cartridge types: `crt_ar_ram` is 0 for them, and the removed copy could only act on a type that sets `iof_wr_ena_o` or `ioe_wr_ena_o` (types 1, 20, 32; for type 20, the Super Snapshot V5, never together with a write through ROML).
 
-## Verification (simulation only)
+## Verification in simulation
 
 **The reference.** VICE 3.10, built headless (`x64sc-headless` on the development machine), PAL C64, 1541 with true drive emulation, the `.crt` above: after F7, `LOAD"*",8,1` prints `SEARCHING FOR *`, `LOADING $0801 $0E37`, `READY.`, and the loaded bytes equal the file (also for a second file of 30 blocks, and for `LOAD"$",8` with `LIST`). Without a drive on the bus it prints `?DEVICE NOT PRESENT  ERROR`. The freeze button brings the freezer menu, F3 returns to BASIC, which takes input again.
 
@@ -107,7 +107,12 @@ Nothing changes for the other cartridge types: `crt_ar_ram` is 0 for them, and t
 
 ## Hardware test
 
-Not done. What a tester should try, with the same `.crt`, a `.d64` in drive 8 and the standard Kernal:
+Done by paich64 on 2026-12-14 with WIP-V6-A31 (board not named), reported in issue #69:
+
+- The fastloader installs, and a game loads from drive 8 with it; the freezer menu no longer appears by itself.
+- In the running game (Sensible Soccer) F9 opens the freezer menu, `K` shows the sprites, `Q` leaves them, and F3 continues the game where it was; three times in a row.
+
+Not reported yet: steps 2, 4, 5 and 7 of the test plan, i.e. the directory, the Restore key (defect 2), the freezer and the monitor from BASIC, and an EasyFlash game as a control. The test plan, with the same `.crt`, a `.d64` in drive 8 and the standard Kernal:
 
 1. Start the cartridge, F7: BASIC with the line `FASTLOAD V6.0`.
 2. `LOAD"$",8` and `LIST`: the directory.
