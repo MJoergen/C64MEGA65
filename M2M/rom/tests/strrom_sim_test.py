@@ -13,8 +13,8 @@ string ROM instance, preloaded from the file that the tool has written.
 
 The string ROM of the test contains the string ROM strings of the Shell (the
 marked sections of all sources; if there is no room for all of them next to the
-longest string of the test, then the longest sections are left out and the test
-says so) and strings for the edge cases: the empty
+longest string of the test, then the sections in MAY_BE_LEFT_OUT are left out
+and the test says so) and strings for the edge cases: the empty
 string, one character, CR/LF, special characters, labels in the middle of a
 string, a string that ends at the last address of a 4k window, a string that
 is one character too long for the rest of a window, a string that fills a
@@ -84,6 +84,12 @@ STRINGS_ASM = os.path.join(ROM_SRC, "strings.asm")
 
 # sources that are searched for string ROM sections of the Shell
 SHELL_SOURCES = ["M2M/rom/*.asm", "M2M/rom/monitor/*.asm", "CORE/m2m-rom/*.asm"]
+
+# SST_G_LONG needs a 4k window of its own. If there is none next to all
+# strings of the Shell, then these sections are left out, in this order, until
+# there is room; strrom_test.py checks the content of their strings. If that is
+# not enough, the test fails: decide then which section can be spared.
+MAY_BE_LEFT_OUT = ["CORE/m2m-rom/warnings_c64.asm"]
 
 WIN = 4096                              # size of the 4k window of QNICE
 WIN_BASE = 0x7000                       # M2M$RAMROM_DATA
@@ -749,21 +755,24 @@ class Test:
                                        if not line.startswith("#")]
                                     + [(path, ";STRROM_END")])
             extras.append((path, lines, extra))
-        # SST_G_LONG needs a 4k window of its own. If there is none next to
-        # all strings of the Shell, then leave out sections, the longest one
-        # first. strrom_test.py checks the content of every string.
+        spare = list(MAY_BE_LEFT_OUT)
         while True:
             try:
                 self.layout = Layout(units, extras, self.size)
                 break
             except NoRoom:
-                if not extras:
+                if not spare:
                     raise
-                size_of = [sum(len(u.words) for u in e[2]) for e in extras]
-                path = extras.pop(size_of.index(max(size_of)))[0]
+                name = spare.pop(0)
+                section = [e for e in extras
+                           if os.path.relpath(e[0], REPO) == name]
+                if len(section) != 1:
+                    raise TestError("MAY_BE_LEFT_OUT: no string ROM section "
+                                    "of its own in " + name)
+                extras.remove(section[0])
                 self.notes.append("no room for the %d characters of %s: left "
-                                  "out" % (max(size_of),
-                                           os.path.relpath(path, REPO)))
+                                  "out" % (sum(len(u.words) for u in
+                                               section[0][2]), name))
         self.notes += self.layout.notes
         strings = self.strings_part = self.layout.strings_part()
 

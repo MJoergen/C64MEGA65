@@ -1179,8 +1179,9 @@ P1581_OSM9_FORMAT  .ASCII_W "9:Internal 1581 Format "
 ; menu item has been handled by the framework.
 ;
 ; Additional output: R8=OSM_SEL_CANCEL: cancel the selection. The framework
-; restores the state from before the selection, redraws the menu and does
-; nothing else; in particular it does not call OSM_SEL_POST.
+; restores the state from before the selection, redraws the menu (except in
+; the invisible session of a keyboard shortcut) and does nothing else; in
+; particular it does not call OSM_SEL_POST.
 OSM_SEL_PRE     INCRB
 
                 ; Warning windows (issue #213): Some settings have side

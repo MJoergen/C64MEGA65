@@ -429,7 +429,8 @@ pre-empt or follow up on the framework's action:
   shows a *warning window* if the selection switches on something with side
   effects (issue #213). If the user leaves the window, the callback returns
   `OSM_SEL_CANCEL` in `R8`: the framework then restores the state from before
-  the selection, redraws the menu and skips everything else, including
+  the selection, redraws the menu (except in the invisible session of a
+  keyboard shortcut) and skips everything else, including
   `OSM_SEL_POST`. The behavior is specified in `doc/dev-warnings/SPEC.md`.
 * `OSM_SEL_PRE` reacts to *CRT: Load* (`C64_OPTM_G_MOUNT_CRT`): if the core is
   not already in "Simulate cartridge" mode, it switches to that mode with

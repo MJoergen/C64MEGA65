@@ -265,9 +265,9 @@ _HLP_RESETPOS   MOVE    OPTM_START, R0
                 ; exactly as when the user closes the menu. The waiting time
                 ; before the reconnect is only needed if the session read a
                 ; key of the user (HM_KEYREAD: file browser or error window of
-                ; HANDLE_MOUNTING); the shortcut key itself is not part of
-                ; the C64 keyboard. The last selected line (LRS) of the user
-                ; stays untouched.
+                ; HANDLE_MOUNTING, warning window); the shortcut key itself is
+                ; not part of the C64 keyboard. The last selected line (LRS) of
+                ; the user stays untouched.
 _HLP_DIRECT     RSUB    SC$IN_SESSION, 1
                 RSUB    SCR$OSM_OFF, 1          ; hide a file browser, if any
                 RSUB    ROSM_SAVE, 1            ; save settings if appropriate

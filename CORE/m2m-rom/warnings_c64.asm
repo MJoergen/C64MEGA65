@@ -79,6 +79,7 @@ WARN_PRE        SYSCALL(enter, 1)
                 XOR     R3, R3                  ; R3: 1=selection resets the
                                                 ; C64 right away
                 XOR     R4, R4                  ; R4: number of the warning
+                                                ; (WARN_NUM: none)
                 XOR     R5, R5                  ; R5: 1=there was a window
                 XOR     R6, R6                  ; R6: 1=do not show again
 
@@ -109,11 +110,12 @@ _WRNP_NEXT      ADD     1, R4
                 RBRA    _WRNP_FIND, !Z
                 RBRA    _WRNP_WAIT, 1           ; no warning
 
-                ; CRT:%s - The state REU_CRT is about to become true by
-                ; loading a .crt file if the simulated REU is on:
+                ; CRT:%s - If "Use hardware slot" is selected, then OSM_SEL_PRE
+                ; is going to switch to "Simulate cartridge", which resets the
+                ; C64, with and without a REU. If the simulated REU is on, then
+                ; the state REU_CRT is about to become true:
                 ;
-                ; a) "Use hardware slot" is selected: OSM_SEL_PRE is going to
-                ;    switch to "Simulate cartridge", which resets the C64.
+                ; a) "Use hardware slot" is selected: The combination is new.
                 ; b) "Simulate cartridge" is selected, but no .crt is loaded:
                 ;    The settings come from the config file and this is the
                 ;    first .crt after the start of the core, so the user has
@@ -121,13 +123,7 @@ _WRNP_NEXT      ADD     1, R4
                 ;    not shown again (WARN_REU_CRT_OK).
                 ;
                 ; Space on a loaded .crt unloads it: no warning.
-_WRNP_CRT       MOVE    C64_FLAG_WARN_REU_CRT, R4
-                XOR     R7, R7                  ; state before the selection
-                MOVE    C64_OSM_SIM_REU, R8
-                RSUB    _WRN_GET, 1
-                RBRA    _WRNP_OK, !C            ; REU is off: no warning
-
-                MOVE    C64_OPTM_G_MOUNT_CRT, R8
+_WRNP_CRT       MOVE    C64_OPTM_G_MOUNT_CRT, R8
                 RSUB    CRTROM_G_ID, 1          ; R8: CRT/ROM id of the .crt
                 RBRA    _WRNP_OK, !C
                 MOVE    CRTROM_MAN_LDF, R1
@@ -138,12 +134,19 @@ _WRNP_CRT       MOVE    C64_FLAG_WARN_REU_CRT, R4
                 CMP     OPTM_KEY_SELALT, R2     ; Space: unload
                 RBRA    _WRNP_OK, Z
 
-_WRNP_CRT_1     MOVE    C64_OSM_SIM_CRT, R8
+_WRNP_CRT_1     XOR     R7, R7                  ; state before the selection
+                MOVE    C64_OSM_SIM_CRT, R8
                 RSUB    _WRN_GET, 1
                 RBRA    _WRNP_CRT_2, C
-                MOVE    1, R3                   ; case a)
-                RBRA    _WRNP_SHOW, 1
-_WRNP_CRT_2     CMP     1, R1                   ; case b)
+                MOVE    1, R3                   ; hardware slot: reset
+_WRNP_CRT_2     MOVE    WARN_NUM, R4            ; R4: no warning..
+                MOVE    C64_OSM_SIM_REU, R8
+                RSUB    _WRN_GET, 1
+                RBRA    _WRNP_WAIT, !C          ; ..if the REU is off
+                MOVE    C64_FLAG_WARN_REU_CRT, R4
+                CMP     1, R3
+                RBRA    _WRNP_SHOW, Z           ; case a)
+                CMP     1, R1                   ; case b)
                 RBRA    _WRNP_OK, Z
                 MOVE    WARN_REU_CRT_OK, R8
                 CMP     1, @R8
@@ -251,8 +254,14 @@ _WRNS_RRNET     MOVE    C64_OSM_RRNET_OFF, R8   ; every other item is "On"
 _WRNS_JIFFYDOS  MOVE    C64_OSM_KERNAL_JIFFY, R8
                 RBRA    _WRN_GET, 1
 
-                ; the right SID port only matters for a stereo SID
-_WRNS_SID       RSUB    _WRN_STEREO, 1
+                ; The right SID port only matters for a stereo SID. Selecting
+                ; another port always leads to a new state, also from DE00 to
+                ; DF00, because other devices use the new address.
+_WRNS_SID       CMP     0, R7                   ; before the selection?
+                RBRA    _WRNS_SID_1, !Z         ; no
+                CMP     C64_OPTM_G_SID_PORT, R0
+                RBRA    _WRNS_NO, Z
+_WRNS_SID_1     RSUB    _WRN_STEREO, 1
                 RBRA    _WRNS_NO, !C
                 MOVE    C64_OSM_STEREO_R_DE00, R8
                 RSUB    _WRN_GET, 1
@@ -345,8 +354,9 @@ _WRNT_IEC_9     MOVE    C64_OSM_DRV9_OFF, R8
                 MOVE    WRN_IEC_9, R8
                 RSUB    SCR$PRINTSTR, 1
                 RBRA    _WRNT_IEC, 1
-_WRNT_IEC_0     MOVE    WRN_IEC_0, R8
+_WRNT_IEC_0     MOVE    WRN_IEC_0, R8           ; nothing to change
                 RSUB    SCR$PRINTSTR, 1
+                RET
 _WRNT_IEC       MOVE    WRN_IEC_2, R8
                 RSUB    SCR$PRINTSTR, 1
                 RET
@@ -364,8 +374,7 @@ _WRNT_REU_SID   RSUB    _WRN_STEREO, 1
                 RET
 
                 ; REU and simulated cartridge: On R3 and R3A, the scaler for
-                ; HDMI uses the HyperRAM, too. The window has no room for two
-                ; notes.
+                ; HDMI uses the HyperRAM, too
 _WRNT_REU_CRT   MOVE    WRN_REU_CRT, R8
                 RSUB    SCR$PRINTSTR, 1
                 MOVE    M2M$RAMROM_DEV, R8
@@ -377,7 +386,7 @@ _WRNT_REU_CRT   MOVE    WRN_REU_CRT, R8
                 RBRA    _WRNT_REU_SID, !Z
                 MOVE    WRN_N_R3, R8
                 RSUB    SCR$PRINTSTR, 1
-                RET
+                RBRA    _WRNT_REU_SID, 1
 
                 ; RR-Net: the second SID might use the same addresses
 _WRNT_RRNET     MOVE    WRN_RRNET, R8
@@ -442,21 +451,20 @@ WRN_REU         .ASCII_P "\n Simulated 1750 REU 512KB\n\n"
                 .ASCII_P " The simulated REU is stable and works. But\n"
                 .ASCII_P " most C64 software was never made for a REU\n"
                 .ASCII_P " and can crash or misbehave while it is on.\n"
-                .ASCII_P " So switch it on for software that needs it\n"
-                .ASCII_P " and do not forget to switch it off again.\n\n"
+                .ASCII_P " So do not forget to switch it off again.\n\n"
                 .ASCII_P " The same is true for a cartridge in the\n"
                 .ASCII_P " hardware slot: There are great uses for it\n"
                 .ASCII_P " together with a REU, but many cartridges\n"
-                .ASCII_P " do not get along with a REU.\n\n"
+                .ASCII_P " can fail, and a real REU must not be in\n"
+                .ASCII_P " the slot at the same time.\n\n"
                 .ASCII_W " The C64 will be reset.\n"
 WRN_REU_CRT     .ASCII_P "\n REU and simulated cartridge\n\n"
                 .ASCII_P " The simulated REU works together with a\n"
                 .ASCII_P " simulated cartridge (.crt file). But most\n"
                 .ASCII_P " cartridges and most C64 programs were not\n"
                 .ASCII_P " made for a REU: They can crash, misbehave\n"
-                .ASCII_P " or lose features, for example saving.\n\n"
-                .ASCII_P " So use both together only if you know that\n"
-                .ASCII_P " the cartridge supports a REU.\n\n"
+                .ASCII_P " or lose features, for example saving. Use\n"
+                .ASCII_P " both only if the cartridge supports a REU.\n\n"
                 .ASCII_W " The C64 will be reset.\n"
 WRN_RRNET       .ASCII_P "\n Simulated RR-Net\n\n"
                 .ASCII_P " RR-Net connects the C64 to your network\n"
@@ -470,10 +478,11 @@ WRN_RRNET       .ASCII_P "\n Simulated RR-Net\n\n"
                 .ASCII_W " The C64 will be reset.\n"
 WRN_JIFFYDOS    .ASCII_P "\n JiffyDOS\n\n"
                 .ASCII_P " JiffyDOS makes loading and saving a lot\n"
-                .ASCII_P " faster. But it replaces the Kernal of the\n"
-                .ASCII_P " C64, and not all software can handle that:\n"
-                .ASCII_P " Some games, demos and fast loaders crash\n"
-                .ASCII_P " or do not load.\n\n"
+                .ASCII_P " faster (if the drive has JiffyDOS, too).\n"
+                .ASCII_P " But it replaces the Kernal of the C64, and\n"
+                .ASCII_P " not all software can handle that: Some\n"
+                .ASCII_P " games, demos and fast loaders crash or do\n"
+                .ASCII_P " not load.\n\n"
                 .ASCII_P " If something does not work, then try it\n"
                 .ASCII_P " with the standard Kernal first.\n\n"
                 .ASCII_W " The C64 will be reset.\n"
@@ -492,25 +501,30 @@ WRN_HDMI_RAW    .ASCII_P "\n HDMI Frame Sync: Raw\n\n"
                 .ASCII_P " Not every TV or monitor can show this: The\n"
                 .ASCII_P " screen might stay black, and then you do\n"
                 .ASCII_P " not see this menu either.\n\n"
-                .ASCII_P " If this happens, press these two keys:\n\n"
+                .ASCII_P " If it is still black after five seconds,\n"
+                .ASCII_P " press these two keys:\n\n"
                 .ASCII_P "     Cursor up and then Enter\n\n"
                 .ASCII_P " This switches back to Flicker-free. Do it\n"
-                .ASCII_W " before you close the menu.\n"
+                .ASCII_P " before you close the menu, because closing\n"
+                .ASCII_W " it saves the setting in the config file.\n"
 WRN_IEC_1       .ASCII_P "\n IEC: Use hardware port\n\n"
                 .ASCII_P " You can connect disk drives and other IEC\n"
                 .ASCII_P " devices to the IEC port of the MEGA65.\n\n"
                 .ASCII_P " Each device needs a number of its own. If\n"
                 .ASCII_P " two drives have the same number, loading\n"
                 .ASCII_W " and saving fail.\n\n"
-WRN_IEC_0       .ASCII_W " Both drives of the core are off right now.\n"
+WRN_IEC_0       .ASCII_P " Both drives of the core are off right now:\n"
+                .ASCII_W " your devices can use the numbers 8 and 9.\n"
 WRN_IEC_8       .ASCII_W " The core itself has a drive 8 right now.\n"
 WRN_IEC_9       .ASCII_W " The core itself has a drive 9 right now.\n"
 WRN_IEC_89      .ASCII_W " The core itself has drives 8 and 9.\n"
 WRN_IEC_2       .ASCII_P " Give your device another number or switch\n"
                 .ASCII_P " off the drive of the core: see Drive\n"
-                .ASCII_W " Settings in the menu.\n"
-WRN_N_R3        .ASCII_P "\n MEGA65 R3: REU, cartridge and HDMI share\n"
-                .ASCII_P " the same memory chip (HyperRAM). This can\n"
+                .ASCII_P " Settings in the menu. In the mode 'Disk\n"
+                .ASCII_P " Image: If mounted' a drive of the core is\n"
+                .ASCII_W " only there while an image is mounted.\n"
+WRN_N_R3        .ASCII_P "\n MEGA65 R3 and R3A: REU, cartridge and HDMI\n"
+                .ASCII_P " share one memory chip (HyperRAM). This can\n"
                 .ASCII_W " lead to minor glitches.\n"
 WRN_N_SID_DF00  .ASCII_P "\n CAUTION: Your second SID is set to DF00,\n"
                 .ASCII_W " the address of the REU. Change it first.\n"

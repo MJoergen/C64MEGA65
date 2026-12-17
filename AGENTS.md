@@ -1321,9 +1321,8 @@ The framework cannot grow files on FAT32. Generate a correctly-sized
 `M2M/tools/make_config.sh c64mega65-<version>.cfg auto`, where `<version>`
 matches the `CORE_VERSION` constant in `CORE/vhdl/config.vhd` (size must
 match `OPTM_SIZE` + `OPTM_FLAGS` from `config.vhd`). The version suffix on the
-filename
-was introduced in V6 (issue #182), and a `.cfg` extension was added in V6
-(issue #239), so multiple core versions can keep their settings side by side
+filename was introduced in V6 (issue #182), and a `.cfg` extension was added in
+V6 (issue #239), so multiple core versions can keep their settings side by side
 on the same SD card; `CFG_FILE` in `config.vhd`
 derives the full path from `CORE_VERSION`.
 
@@ -1618,7 +1617,7 @@ Notes:
 | Drive LED (activity, error blink, yellow while saving) | `main.vhd` (`drive_led_o`, `drive_led_col_o`, `img_drive_busy`), `CORE/vhdl/c1581_error_led.vhd`, `led` and `pwr_led` of `iec_drive.sv`; bench `CORE/vhdl/test/tb_drive_led/` |
 | A save lands in the wrong file, or a menu line shows a file that is not mounted or loaded | `HANDLE_MOUNTING` and `LOAD_IMAGE` (`M2M/rom/shell.asm`): the file handle of a drive (`HNDL_VD_FILES`, used by `FLUSH_CACHE` for the write-back) and the menu line may only change after `PREP_LOAD_IMAGE` accepted the file; test `M2M/rom/tests/mount_reject_test.py` |
 | The menu line of a drive shows a wrong text after `<Saving>` | `OPTM_CB_SHOW` (`M2M/rom/options.asm`, cases #2a and #2b): every drive has a parking slot at `@OPTM_HEAP_LAST` + drive number x `@SCR$OSM_O_DX`, and the last word of the slot keeps the "%s is replaced" flag of the parked text; budget check in `HELP_MENU`; memory map at `OPTM_HEAP` in `M2M/rom/shell_vars.asm`; test `M2M/rom/tests/saving_text_test.py` |
-| The key that ended the file browser reaches the C64 after a keyboard shortcut, or a shortcut reacts a third of a second late | `HM_KEYREAD` (`M2M/rom/shell_vars.asm`): `HANDLE_MOUNTING` sets it before it reads a key, `SC$SESSION` clears it, and `_HLP_DIRECT` (`M2M/rom/options.asm`) waits 333 ms before it reconnects the keyboard only if it is set; tests `M2M/rom/tests/shortcuts_test.py` and `mount_reject_test.py` |
+| The key that ended the file browser reaches the C64 after a keyboard shortcut, or a shortcut reacts a third of a second late | `HM_KEYREAD` (`M2M/rom/shell_vars.asm`): `HANDLE_MOUNTING` and the warning windows (`M2M/rom/warnings.asm`) set it before they read a key, `SC$SESSION` clears it, and `_HLP_DIRECT` (`M2M/rom/options.asm`) waits 333 ms before it reconnects the keyboard only if it is set; tests `M2M/rom/tests/shortcuts_test.py` and `mount_reject_test.py` |
 | A warning window appears although nothing was switched on, does not appear, comes back although its box was ticked, or a setting changes although the user left the window | `WARN_PRE` and `_WRN_STATE` (`CORE/m2m-rom/warnings_c64.asm`: the state of each warning before and after the selection), `OPTM_CB_SEL` from `_OPTMC_CANCEL` on (`M2M/rom/options.asm`), the invisible settings `OPTM_FLAG_*` (`config.vhd`; the size of the config file), `doc/dev-warnings/SPEC.md`; tests `M2M/rom/tests/warnings_test.py`, scenarios in `doc/dev-warnings/sim/` |
 | The menu shows an old state after a PRG or CRT was loaded by a keyboard shortcut | `_OPTM_GK_MNT` (`M2M/rom/options.asm`) updates the menu items and `M2M$CFM_DATA`, but its tail `_OPTM_GK_MNT_S` does not redraw the menu while `OPTM_DIRECT` is set; the next opening of the menu draws everything anew; tests `M2M/rom/tests/hidden_redraw_test.py` and `mount_reject_test.py` |
 | `.crt` won't load / parse | `crt_parser.vhd` (state machine + error codes), `sw_cartridge_wrapper.vhd` (QNICE side) |

@@ -1551,8 +1551,9 @@ class Screen:
 def text_of(d, w, notes):
     """The labels of the strings of a window: title and text, then the notes
     (SPEC.md section 2, table of the notes)."""
-    if w == "WARN_IEC":     # the note about the drives is inside of the text
-        return ["WRN_IEC_1"] + notes + ["WRN_IEC_2"]
+    if w == "WARN_IEC":     # the note about the drives is inside of the text;
+        # the advice behind it only makes sense if the core has a drive
+        return ["WRN_IEC_1"] + notes + ([] if notes == ["WRN_IEC_0"] else ["WRN_IEC_2"])
     return [{"WARN_REU": "WRN_REU", "WARN_REU_CRT": "WRN_REU_CRT", "WARN_RRNET": "WRN_RRNET",
              "WARN_JIFFYDOS": "WRN_JIFFYDOS", "WARN_SID": "WRN_SID",
              "WARN_HDMI_RAW": "WRN_HDMI_RAW"}[w]] + notes
@@ -1789,6 +1790,8 @@ class Model:
         if w == "WARN_JIFFYDOS":
             return s("KERNAL_JIFFY")
         if w == "WARN_SID":
+            if group == self.G["SID_PORT"] and not after:
+                return False            # another port is always a new state
             return stereo and (s("STEREO_R_DE00") or s("STEREO_R_DF00"))
         if w == "WARN_HDMI_RAW":
             if group == self.G["HDMI_FF"]:
@@ -1804,10 +1807,9 @@ class Model:
         """The notes of SPEC.md section 2 (state after the selection)."""
         I, s = self.I, lambda n: self.sel(I[n], True)
         stereo = not s("MONO_6581") and not s("MONO_8580")
-        if w == "WARN_REU_CRT" and self.case.board == "3":
-            return ["WRN_N_R3"]
         if w in ("WARN_REU", "WARN_REU_CRT"):
-            return ["WRN_N_SID_DF00"] if stereo and s("STEREO_R_DF00") else []
+            r3 = ["WRN_N_R3"] if w == "WARN_REU_CRT" and self.case.board == "3" else []
+            return r3 + (["WRN_N_SID_DF00"] if stereo and s("STEREO_R_DF00") else [])
         if w == "WARN_RRNET":
             return ["WRN_N_SID_DE00"] if stereo and s("STEREO_R_DE00") else []
         if w == "WARN_SID":
@@ -1924,15 +1926,13 @@ class Model:
         G = self.G
         w, resets, shown, tick = None, False, False, 0
         if group == G["MOUNT_CRT"]:
-            reu = self.bits[self.I["SIM_REU"]]
             loaded = self.case.ldf[1] == 1
-            if not reu or (loaded and key == self.d.optm_key["SELALT"]):
-                return True
-            w = "WARN_REU_CRT"
-            if not self.bits[self.I["SIM_CRT"]]:
-                resets = True                         # case a)
-            elif loaded or self.ok:
-                w = None                              # replacing, or confirmed
+            if loaded and key == self.d.optm_key["SELALT"]:
+                return True                           # unload
+            # from "Use hardware slot" to "Simulate cartridge": new, reset
+            resets = not self.bits[self.I["SIM_CRT"]]
+            if self.bits[self.I["SIM_REU"]] and (resets or not (loaded or self.ok)):
+                w = "WARN_REU_CRT"
         else:
             resets = group in [G[n] for n in RESET_GROUPS]
             found = [x for x in TITLES if self.state(x, True, group) and not self.state(x, False, group)]
@@ -2434,7 +2434,7 @@ class Gen:
         n = 0
         for target, before, desc in moves:
             for vdnum, drives in dirty_sets:
-                for mode in ("saved", "back", "unrelated", "box", "tick back", "direct back"):
+                for mode in ("saved", "back", "back, two keys", "unrelated", "box", "tick back", "direct back"):
                     n += 1
                     sel = dict(base)
                     sel.update(before)
@@ -2454,9 +2454,12 @@ class Gen:
                     for dr in drives:
                         until[dr] = end + polls + dr if mode in ("saved", "unrelated", "box") else 0xFFFF
                     keys = list(first) if w and not flags else []
-                    if mode in ("back", "tick back", "direct back"):
+                    if mode in ("back", "back, two keys", "tick back", "direct back"):
                         lk = [K["SPACE"], K["RUNSTOP"], K["RETURN"]][n % 3]
                         keys.append((end + 2 + n % 4, end + 5 + n % 4, lk))
+                    if mode == "back, two keys":    # both are new in the same scan
+                        uk = [K["RETURN"], K["SPACE"], K["HELP"], K["F13"], K["DOWN"]][n % 5]
+                        keys.append((end + 2 + n % 4, end + 5 + n % 4, uk))
                     if mode == "unrelated":
                         for i, uk in enumerate((K["LEFT"], K["F13"], K["HELP"], K["DOWN"], K["SHIFT"])):
                             keys.append((end + 1 + i, end + 2 + i, uk))
@@ -2628,6 +2631,10 @@ def static_checks(d, model, errors):
         errors.append("make_rom.sh exports OPTM_FLAGS = %s, config.vhd has %s" % (d.c.get("OPTM_FLAGS"), nflags))
     if vhdl_natural(cfg, "OPTM_SIZE") + (nflags or 0) > 512:
         errors.append("OPTM_SIZE + OPTM_FLAGS is more than 512")
+    # the testbed calls WARN_INIT itself: the firmware has to do it as well
+    start = re.search(r"^START_FIRMWARE\b.*?\bRBRA\s+START_SHELL,\s*1", read(CORE), re.M | re.S)
+    if not start or not re.search(r"^[^;\n]*\bRSUB\s+WARN_INIT,\s*1", start.group(0), re.M):
+        errors.append("m2m-rom.asm: START_FIRMWARE does not call WARN_INIT before it jumps to START_SHELL")
     wn = re.search(r"^WARN_NUM\s+\.EQU\s+(\S+)", read(WARN_C64), re.M)
     if not wn or int(wn.group(1), 0) != nflags:
         errors.append("warnings_c64.asm: WARN_NUM is %s, OPTM_FLAGS is %s" % (wn and wn.group(1), nflags))
@@ -2641,7 +2648,8 @@ def static_checks(d, model, errors):
         errors.append("the flags of config.vhd %s are not the warnings of SPEC.md %s" % (sorted(flags), sorted(TITLES)))
     # every window with every note: line length, title in line 2, end of the
     # text in line 18
-    notes = {"WARN_REU": [[], ["WRN_N_SID_DF00"]], "WARN_REU_CRT": [[], ["WRN_N_R3"], ["WRN_N_SID_DF00"]],
+    notes = {"WARN_REU": [[], ["WRN_N_SID_DF00"]],
+             "WARN_REU_CRT": [[], ["WRN_N_R3"], ["WRN_N_SID_DF00"], ["WRN_N_R3", "WRN_N_SID_DF00"]],
              "WARN_RRNET": [[], ["WRN_N_SID_DE00"]], "WARN_JIFFYDOS": [[], ["WRN_N_JIFFYDOS"]],
              "WARN_SID": [[], ["WRN_N_REU"], ["WRN_N_RRNET"]], "WARN_HDMI_RAW": [[]],
              "WARN_IEC": [["WRN_IEC_0"], ["WRN_IEC_8"], ["WRN_IEC_9"], ["WRN_IEC_89"]]}
@@ -2868,6 +2876,11 @@ MUTANTS = [
      "_WARN_KEYS_DONE INCRB"),
     ("keys_done_new_kept", "warn", "RSUB    KEYB$SCAN, 1\n                MOVE    KEYB_NEWKEYS, R0\n"
      "                MOVE    0, @R0\n                DECRB", "RSUB    KEYB$SCAN, 1\n                DECRB"),
+    ("keys_done_missing_at_wait_leave", "warn",
+     "RSUB    _WARN_KEYS_DONE, 1\n                RSUB    SCR$OSM_OFF, 1\n                SYSCALL(leave, 1)\n"
+     "                AND     0xFFFB, SR              ; clear Carry: leave\n                RET\n\n_WARNW_DONE",
+     "RSUB    SCR$OSM_OFF, 1\n                SYSCALL(leave, 1)\n"
+     "                AND     0xFFFB, SR              ; clear Carry: leave\n                RET\n\n_WARNW_DONE"),
     ("keys_done_missing_at_go", "warn", "RSUB    _WARN_KEYS_DONE, 1\n                RSUB    SCR$OSM_OFF, 1\n"
      "                MOVE    R1, @--SP", "RSUB    SCR$OSM_OFF, 1\n                MOVE    R1, @--SP"),
     # warnings.asm: the screen
@@ -2896,6 +2909,8 @@ MUTANTS = [
      "                RBRA    _WRNS_NO, C", "MOVE    C64_OSM_MONO_8580, R8"),
     ("rule1_sid_de00_ignored", "warn_c64", "MOVE    C64_OSM_STEREO_R_DE00, R8\n                RSUB    _WRN_GET, 1\n"
      "                RBRA    _WRNS_YES, C", "MOVE    C64_OSM_STEREO_R_DE00, R8"),
+    ("rule1_sid_port_change", "warn_c64", "CMP     C64_OPTM_G_SID_PORT, R0\n                RBRA    _WRNS_NO, Z",
+     "CMP     C64_OPTM_G_SID_PORT, R0"),
     ("rule1_hdmi_ntsc_group", "warn_c64", "MOVE    C64_OSM_HDMI_RAW_NTSC, R8\n                CMP     C64_OPTM_G_HDMI_FF_NTSC, R0",
      "MOVE    C64_OSM_HDMI_RAW, R8\n                CMP     C64_OPTM_G_HDMI_FF_NTSC, R0"),
     ("rule1_hdmi_any_group", "warn_c64", "CMP     C64_OPTM_G_HDMI_FF, R0\n                RBRA    _WRN_GET, Z",
@@ -2923,12 +2938,18 @@ MUTANTS = [
      "RSUB    WARN$WAIT, 1"),
     ("rule2_ok_ignored", "warn_c64", "MOVE    WARN_REU_CRT_OK, R8\n                CMP     1, @R8\n"
      "                RBRA    _WRNP_OK, Z", "MOVE    WARN_REU_CRT_OK, R8"),
-    ("rule2_case_a_no_wait", "warn_c64", "MOVE    1, R3                   ; case a)", "MOVE    0, R3"),
+    ("rule3_crt_line_never", "warn_c64", "MOVE    1, R3                   ; hardware slot: reset",
+     "MOVE    0, R3"),
+    ("rule3_crt_line_only_with_reu", "warn_c64", "RBRA    _WRNP_WAIT, !C          ; ..if the REU is off",
+     "RBRA    _WRNP_OK, !C"),
+    ("rule3_crt_line_confirms", "warn_c64", "_WRNP_CRT_2     MOVE    WARN_NUM, R4",
+     "_WRNP_CRT_2     MOVE    C64_FLAG_WARN_REU_CRT, R4"),
+    ("rule2_case_a_as_b", "warn_c64", "RBRA    _WRNP_SHOW, Z           ; case a)", "MOVE    R0, R0"),
     ("rule2_space_unload_warns", "warn_c64", "CMP     OPTM_KEY_SELALT, R2     ; Space: unload\n"
      "                RBRA    _WRNP_OK, Z", "CMP     OPTM_KEY_SELALT, R2"),
-    ("rule2_reu_off_warns", "warn_c64", "RBRA    _WRNP_OK, !C            ; REU is off: no warning", "MOVE    R0, R0"),
-    ("rule2_loaded_warns", "warn_c64", "_WRNP_CRT_2     CMP     1, R1                   ; case b)\n"
-     "                RBRA    _WRNP_OK, Z", "_WRNP_CRT_2     CMP     1, R1"),
+    ("rule2_reu_off_warns", "warn_c64", "RBRA    _WRNP_WAIT, !C          ; ..if the REU is off", "MOVE    R0, R0"),
+    ("rule2_loaded_warns", "warn_c64", "CMP     1, R1                   ; case b)\n"
+     "                RBRA    _WRNP_OK, Z", "CMP     1, R1"),
     ("ok_not_set", "warn_c64", "MOVE    WARN_REU_CRT_OK, R8\n                MOVE    1, @R8",
      "MOVE    WARN_REU_CRT_OK, R8\n                MOVE    0, @R8"),
     ("redraw_missing", "warn_c64", "RSUB    OPTM_SHOW, 1\n                RSUB    SCR$OSM_O_ON, 1", "MOVE    R0, R0"),
@@ -2941,6 +2962,11 @@ MUTANTS = [
      "                XOR     R10, R10"),
     # warnings_c64.asm: the notes
     ("note_r3_digit", "warn_c64", "CMP     '3', @R8", "CMP     '4', @R8"),
+    ("note_r3_hides_sid", "warn_c64", "MOVE    WRN_N_R3, R8\n                RSUB    SCR$PRINTSTR, 1\n"
+     "                RBRA    _WRNT_REU_SID, 1", "MOVE    WRN_N_R3, R8\n                RSUB    SCR$PRINTSTR, 1\n"
+     "                RET"),
+    ("note_iec_advice_when_off", "warn_c64", "RSUB    SCR$PRINTSTR, 1\n                RET\n"
+     "_WRNT_IEC       MOVE", "RSUB    SCR$PRINTSTR, 1\n_WRNT_IEC       MOVE"),
     ("note_r3_no_device", "warn_c64", "MOVE    M2M$RAMROM_DEV, R8\n                MOVE    M2M$SYS_INFO, @R8",
      "MOVE    M2M$RAMROM_DEV, R8"),
     ("note_iec_8_9_swapped", "warn_c64", "RBRA    _WRNT_IEC_8, C          ; only drive 8 is on",

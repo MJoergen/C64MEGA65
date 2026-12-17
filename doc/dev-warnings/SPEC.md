@@ -9,7 +9,7 @@ Some settings of the menu have side effects that surprise people: most C64 softw
 - **Go on:** press Cursor left, Cursor right, Cursor up and Cursor down, one after the other. The name of each key is highlighted as soon as it was pressed. A wrong cursor key starts the sequence again; pressing the last key once more does not (the cursor keys repeat while they are held). After the fourth key the window closes, the setting is applied, and the menu is back with the cursor on the same line.
 - **Go back:** Space, Run/Stop or Enter closes the window. The setting keeps its old value, and the C64 is not reset.
 - **Do not show again:** F13 and then Enter ticks the box "Do not show this warning again", F13 and Enter again unticks it. Enter has to be the next key after F13 (Shift does not count); after any other key, Enter closes the window as usual, and the hint below the box shows which of the two applies. The tick counts only if the user goes on afterwards. It is saved in the config file together with the other settings when the menu is closed.
-- Any other key does nothing, and a key that is still held when the window closes does not reach the menu or the file browser.
+- Any other key does nothing, and a key that is still held when the window closes does not count as a new key in the menu or in the file browser. Only Cursor up or down, if it is still held after the user left the window, goes on repeating there, as everywhere in the Shell (`doc/dev-scroll/SPEC.md`).
 
 Each warning has a box of its own. A warning that was switched off comes back only with a new config file; there is deliberately no menu item for it. Without a config file on the SD card the tick lasts until the core is started again, like every other setting.
 
@@ -33,7 +33,7 @@ A window never appears when the user switches something off, and never for setti
 - REU on while "Simulate cartridge" is selected, with or without a loaded `.crt`: `WARN_REU_CRT`.
 - "Simulate cartridge" while the REU is on: `WARN_REU_CRT`. "Use hardware slot" while the REU is on: `WARN_REU`.
 - RR-Net from Off to any other item: `WARN_RRNET`. From one of the "On" items to another: no window.
-- Right SID port DE00 or DF00 while a mono SID is selected: no window, because the port has no effect then. A stereo SID afterwards: `WARN_SID`. From DE00 to DF00: no window.
+- Right SID port DE00 or DF00 while a mono SID is selected: no window, because the port has no effect then. A stereo SID afterwards: `WARN_SID`. From DE00 to DF00 or back while a stereo SID is selected: `WARN_SID` again, because other devices use the new address; so a change of the port always counts as a new state.
 - `WARN_HDMI_RAW` looks only at the group in which the user made the selection: PAL and NTSC each have a group of their own and remember their own choice, so switching between PAL and NTSC shows no window.
 
 **Rule 2, loading a `.crt` file.** Pressing Enter (or Space, if no `.crt` is loaded) on the line `CRT:` while the REU is on shows `WARN_REU_CRT` before the file browser opens if
@@ -48,17 +48,17 @@ Replacing a loaded `.crt` and loading the next one after a confirmed warning sho
 | Window | Condition | Note |
 |---|---|---|
 | `WARN_REU_CRT` | the board is an R3 or R3A | REU, cartridge and HDMI share the HyperRAM, which can lead to minor glitches. On R4 and later the frame buffer of the HDMI scaler is in the SDRAM, so there is no note. |
-| `WARN_REU`; `WARN_REU_CRT` on other boards than R3 | a stereo SID is selected and its right port is DF00 | the second SID uses an address of the REU |
+| `WARN_REU`, `WARN_REU_CRT` | a stereo SID is selected and its right port is DF00 | the second SID uses an address of the REU |
 | `WARN_RRNET` | a stereo SID is selected and its right port is DE00 | the second SID uses an address of RR-Net |
 | `WARN_SID` | port DF00 and the REU is on, or port DE00 and RR-Net is on | the REU or RR-Net is on |
 | `WARN_JIFFYDOS` | `/c64/jd-c64.bin` was not loaded when the core started | without this file the screen stays black |
-| `WARN_IEC` | always | which of the drive numbers 8 and 9 the core itself uses (a drive counts as used if its mode is not "Off") |
+| `WARN_IEC` | always | which of the drive numbers 8 and 9 the core itself uses (a drive counts as used if its mode is not "Off"), and what to do about it; if both are off, any number is free |
 
 ## 3. The reset
 
 REU, RR-Net, Kernal and the mode of the Expansion Port reset the C64 when they change (`OSM_SEL_POST`), in both directions and with or without a window. `main.vhd` ignores such a reset as long as a virtual drive holds data that is not yet on the SD card (`prevent_reset`), so the setting would change without the reset that it needs: software does not notice that a REU has appeared, or the Kernal changes under a running program.
 
-**Rule 3.** If a selection resets the C64 right away and a virtual drive holds unsaved data, a window explains this and waits. It closes by itself as soon as everything is saved; then the setting is applied and the reset takes effect. Space, Run/Stop and Enter cancel the selection. If there was a warning before, its tick is only saved if this window was not cancelled either. The rule applies to the groups Kernal, Expansion Port, REU and RR-Net in both directions, and to loading a `.crt` while the REU is on and "Use hardware slot" is selected.
+**Rule 3.** If a selection resets the C64 right away and a virtual drive holds unsaved data, a window explains this and waits. It closes by itself as soon as everything is saved; then the setting is applied and the reset takes effect. Space, Run/Stop and Enter cancel the selection. If there was a warning before, its tick is only saved if this window was not cancelled either. The rule applies to the groups Kernal, Expansion Port, REU and RR-Net in both directions, and to loading a `.crt` while "Use hardware slot" is selected, with and without the REU, because this switches to "Simulate cartridge".
 
 The check is exact: `vdrives.vhd` sets the dirty flag of a drive only when QNICE acknowledges a write of the drive, i.e. inside of `HANDLE_IO`, and between the check and the reset nobody calls `HANDLE_IO`.
 
