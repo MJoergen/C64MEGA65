@@ -777,10 +777,18 @@ def build(tmp):
             raise SetupError("make_rom.sh did not write %s" % rel(p))
 
 
+# The firmware with all strings in place is larger than the 32k words below
+# 0x8000, where the RAM starts. The reference build is never executed, it only
+# tells which string belongs to which label, so its RAM starts at REF_RAM.
+RAM_ORG = re.compile(r"^([ \t]+\.ORG[ \t]+)(0x8000|0xB000)\b")
+REF_RAM = "0xB000"
+
+
 def reference_build(tmp):
     """Assembles the firmware with the strings in place, like the "asm"
     wrapper of QNICE: C preprocessor, delete the lines that start with "#",
-    qasm. Returns the Source and the reference Listing and words."""
+    qasm; the RAM is moved, see REF_RAM. Returns the Source and the reference
+    Listing and words."""
     cpp = shutil.which("cc") or shutil.which("gcc")
     if not cpp:
         raise SetupError("neither cc nor gcc found (C preprocessor)")
@@ -795,14 +803,21 @@ def reference_build(tmp):
     asm = os.path.join(tmp, "ref.asm")
     with open(asm, "w", encoding="latin-1", newline="\n") as f:
         for t in src.text:
-            f.write(t + "\n")
+            f.write(RAM_ORG.sub(r"\g<1>" + REF_RAM, t) + "\n")
     out = os.path.join(tmp, "ref.out")
     r = run([QASM, asm, out], tmp)
     lis = os.path.join(tmp, "ref.lis")
     if r.returncode != 0 or not os.path.exists(out):
         sys.stdout.write(decode(r.stdout))
         raise SetupError("the reference build (qasm) failed")
-    return src, Listing(lis), read_out(out)
+    ref = Listing(lis)
+    org = [k for k, (t, _) in enumerate(ref.lines) if RAM_ORG.match(t)]
+    if len(org) != 1:
+        raise SetupError("expected one \".ORG 0x8000\" (start of the RAM) in "
+                         "the firmware, found %d" % len(org))
+    t, words = ref.lines[org[0]]
+    ref.lines[org[0]] = (RAM_ORG.sub(r"\g<1>0x8000", t), words)
+    return src, ref, read_out(out)
 
 
 def strrom_size():

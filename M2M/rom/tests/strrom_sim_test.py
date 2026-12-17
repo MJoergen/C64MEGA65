@@ -11,8 +11,10 @@ builds the real firmware and simulates the real QNICE CPU inside the real
 qnice_wrapper.vhd with ghdl (strrom_sim_tb.vhd): real device decoding, real
 string ROM instance, preloaded from the file that the tool has written.
 
-The string ROM of the test contains every string ROM string of the Shell
-(the marked sections of all sources) and strings for the edge cases: the empty
+The string ROM of the test contains the string ROM strings of the Shell (the
+marked sections of all sources; if there is no room for all of them next to the
+longest string of the test, then the longest sections are left out and the test
+says so) and strings for the edge cases: the empty
 string, one character, CR/LF, special characters, labels in the middle of a
 string, a string that ends at the last address of a 4k window, a string that
 is one character too long for the rest of a window, a string that fills a
@@ -197,6 +199,10 @@ RX_ASCII = re.compile(r"[ \t]+\.ASCII_([WP])[ \t]+\"")
 
 class TestError(Exception):
     """The test cannot be built or run; this is a failure, too."""
+
+
+class NoRoom(TestError):
+    """The strings do not fit into the string ROM."""
 
 
 def read_text(path):
@@ -529,7 +535,7 @@ class Layout:
         try:
             place(aligned + pair + tail, size)
         except TestError:
-            raise TestError(
+            raise NoRoom(
                 "The strings of the test do not fit into the string ROM any "
                 "more next to the real strings of the Shell. Remove strings "
                 "from the test or increase C_STRROM_ADDR_WIDTH.")
@@ -743,7 +749,21 @@ class Test:
                                        if not line.startswith("#")]
                                     + [(path, ";STRROM_END")])
             extras.append((path, lines, extra))
-        self.layout = Layout(units, extras, self.size)
+        # SST_G_LONG needs a 4k window of its own. If there is none next to
+        # all strings of the Shell, then leave out sections, the longest one
+        # first. strrom_test.py checks the content of every string.
+        while True:
+            try:
+                self.layout = Layout(units, extras, self.size)
+                break
+            except NoRoom:
+                if not extras:
+                    raise
+                size_of = [sum(len(u.words) for u in e[2]) for e in extras]
+                path = extras.pop(size_of.index(max(size_of)))[0]
+                self.notes.append("no room for the %d characters of %s: left "
+                                  "out" % (max(size_of),
+                                           os.path.relpath(path, REPO)))
         self.notes += self.layout.notes
         strings = self.strings_part = self.layout.strings_part()
 

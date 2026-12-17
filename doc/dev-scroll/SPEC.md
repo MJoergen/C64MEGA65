@@ -22,7 +22,7 @@ A repeat profile is a table of words in the firmware ROM: the first word is the 
 
 | Profile | Used by | Content |
 |---|---|---|
-| `KEYB_REP_STD` | `KEYB$SCAN`: menus, help and welcome screens, main loop, waiting for Space after a failed load | `L = 2`: 229 (300 ms), 38 (49.8 ms, 20.08 steps per second) |
+| `KEYB_REP_STD` | `KEYB$SCAN`: menus, help and welcome screens, main loop, waiting for Space after a failed load, warning windows | `L = 2`: 229 (300 ms), 38 (49.8 ms, 20.08 steps per second) |
 | `KEYB_REP_ACC` | `KEYB$SCAN_ACC`: file browser | `L = 83`: 229, then 25 x 38, then the acceleration phase of 56 intervals from 36 down to 11, then 10 (13.1 ms, 76.3 steps per second) |
 
 The acceleration phase follows a speed that doubles every 0.75 seconds: with `tick = 65536 / 50000000` seconds, `v0 = 1 / (38 * tick)` and `t = 0`, the next interval is `round(1 / (v0 * 2 ** (t / 0.75) * tick))`, and `t` grows by that interval times `tick`; the phase ends when the interval would be 10 or less, and 10 is the last entry. The first value of this sequence is 38 again, which is why the table has 25 and not 24 intervals of 38. With this profile the cursor has moved 26 lines after 1.5 s, 38 after 2 s, 90 after 3 s, 166 after 4 s and 243 after 5 s; a list of 1000 entries takes 15 seconds from top to bottom.
@@ -61,7 +61,7 @@ Consequences:
 
 ### 2.5 Callers
 
-`M2M/rom/selectfile.asm` (`_S_INPUT_LOOP`) calls `KEYB$SCAN_ACC`. All other callers call `KEYB$SCAN`: `MAIN_LOOP` and `_HM_SDMOUNTED5A` in `shell.asm`, `_OPTMGK_KEYSCAN` in `options.asm`, `_WHS_SP_1` in `whs.asm`.
+`M2M/rom/selectfile.asm` (`_S_INPUT_LOOP`) calls `KEYB$SCAN_ACC`. All other callers call `KEYB$SCAN`: `MAIN_LOOP` and `_HM_SDMOUNTED5A` in `shell.asm`, `_OPTMGK_KEYSCAN` in `options.asm`, `_WHS_SP_1` in `whs.asm`, `_WARNA_KEY` (`WARN$ASK`), `_WARNW_LOOP` (`WARN$WAIT`) and `_WARN_KEYS_DONE` (the close of both) in `warnings.asm` (the warning windows of issue #213).
 
 ## 3. The file browser (`M2M/rom/selectfile.asm`, `M2M/rom/screen.asm`)
 

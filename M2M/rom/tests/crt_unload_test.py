@@ -11,6 +11,11 @@ an independent model of the intended behavior:
   * CRTROM_M_UNLD, CRTROM_G_ID            (M2M/rom/crts-and-roms.asm)
   * UNLOAD_CRTROM and OSM_SEL_PRE         (CORE/m2m-rom/m2m-rom.asm)
 
+OSM_SEL_PRE calls WARN_PRE (the warning windows of issue #213) before
+anything else; here WARN_PRE is a stub that prints its inputs and either lets
+the selection go on (Carry = 0) or cancels it (Carry = 1). The warning
+windows themselves are tested by warnings_test.py.
+
 The stubs stand in for the hardware (CSR registers of the CRT/ROM devices,
 M2M$CSR, virtual drives, settings) and for the rest of HANDLE_MOUNTING (file
 browser path, virtual drive path, menu redraw path). Every stub call is
@@ -180,6 +185,8 @@ _ROW            MOVE    @R6++, R0               ; R0: kind
                 MOVE    @R6++, @R4
                 MOVE    TB_PREP, R4
                 MOVE    @R6++, @R4
+                MOVE    TB_WARN, R7             ; the same word is the result..
+                MOVE    @R4, @R7                ; ..of WARN_PRE (kind 5)
                 MOVE    TB_LASTDEV, R4
                 MOVE    0xFFFF, @R4
                 MOVE    TB_CSR, R4
@@ -297,11 +304,37 @@ S_SCRATCH       .ASCII_W " SCRATCH"
 S_PREP          .ASCII_W "PREP"
 S_COPY          .ASCII_W "COPY"
 S_REJECT        .ASCII_W "REJECT"
+S_WARN          .ASCII_W "WARN_PRE"
 {strs}
 
 ; ----------------------------------------------------------------------------
 ; Stubs
 ; ----------------------------------------------------------------------------
+
+; WARN_PRE (warnings_c64.asm): prints R8, R9, R10 and returns Carry = TB_WARN
+; (1 = the user left a warning window: cancel the selection); all registers
+; stay unchanged
+WARN_PRE        INCRB
+                MOVE    R8, R0
+                MOVE    S_WARN, R8
+                SYSCALL(puts, 1)
+                MOVE    R0, R8
+                RSUB    PRHEX, 1
+                MOVE    R9, R8
+                RSUB    PRHEX, 1
+                MOVE    R10, R8
+                RSUB    PRHEX, 1
+                SYSCALL(crlf, 1)
+                MOVE    R0, R8
+                MOVE    TB_WARN, R0
+                CMP     0, @R0
+                RBRA    _WARN_C1, !Z
+                AND     0xFFFB, SR
+                DECRB
+                RET
+_WARN_C1        OR      0x0004, SR
+                DECRB
+                RET
 
 ; CRTROM_M_GI: R8 = CRT/ROM id -> C=1, R8 = group word, R9 = menu index
 CRTROM_M_GI     INCRB
@@ -584,6 +617,7 @@ TB_NVD          .BLOCK  1
 TB_DIRTY        .BLOCK  1
 TB_PARSE_N      .BLOCK  1
 TB_PREP         .BLOCK  1
+TB_WARN         .BLOCK  1
 TB_LASTDEV      .BLOCK  1
 VDRIVES_BUFS    .DW     0x0101, 0x0102
 HNDL_VD_FILES   .DW     TB_FH, TB_FH
@@ -625,9 +659,10 @@ def make_rows():
     for g in (G_PRG, G_CRT, G_OTHER, 0, 0xFF):
         rows.append((4, g, 0x9999, 0xAAAA, 0, 0, 0, 0, 0, 0, 0))
     # kind 5: OSM_SEL_PRE for the CRT line and for an unrelated group
-    for g, key, ldf, sim, item in itertools.product((G_CRT, G_OTHER), (KEY_SELECT, KEY_SELALT),
-                                                     (0, 1), (0, 1), (0, 1)):
-        rows.append((5, g, item, key, 1, ldf, sim, 2, 0, 0, 0))
+    # (the last word: 1 = WARN_PRE cancels the selection)
+    for g, key, ldf, sim, item, warn in itertools.product((G_CRT, G_OTHER), (KEY_SELECT, KEY_SELALT),
+                                                           (0, 1), (0, 1), (0, 1), (0, 1)):
+        rows.append((5, g, item, key, 1, ldf, sim, 2, 0, 0, warn))
     # kind 6: LOAD_IMAGE with an accepted and a rejected file, CRT/ROM and disk image mode
     for cid, mode, prep in itertools.product((0, 1), (0, 1), (0, 1)):
         rows.append((6, cid, 0x1234, mode, 1, 1, 1, 2, 0, 0, prep))
@@ -690,11 +725,15 @@ def model(rows):
             regs[0] = ids[0] if ids else r8
         elif kind == 5:
             group, key = r8, r10
-            if group == G_CRT and not (key == KEY_SELALT and st["ldf"][1] == 1) and sim == 0:
+            out.append("WARN_PRE %s %s %s" % (h(r8), h(r9), h(r10)))
+            if prep:                             # cancelled: R8 = OSM_SEL_CANCEL, R9 = 0,
+                regs[0], regs[1] = 1, 0          # and nothing else happens
+            elif group == G_CRT and not (key == KEY_SELALT and st["ldf"][1] == 1) and sim == 0:
                 out.append("FORCE %s 0001" % h(SIM_IDX))
                 out.append("RESET " + h(st["csr"]))
                 st["csr"] &= 0xFFFE
-            regs[0], regs[1] = 0, 0
+            if not prep:
+                regs[0], regs[1] = 0, 0
         elif kind == 6:
             cid, mode = r8, r10
             if mode == 0:                        # a disk image is checked with the scratch
@@ -799,6 +838,11 @@ MUTANTS = [
     ("unld_r9_lost", "unld", "MOVE    R1, R9\n                MOVE    R2, R10\n                DECRB",
      "MOVE    R2, R10\n                DECRB"),
     ("gid_no_flag_mask", "unld", "AND     0x00FF, R8              ; remove flags", "MOVE    R8, R8"),
+    ("pre_cancel_ignored", "pre", "RBRA    _OSM_PRE_START, !C", "RBRA    _OSM_PRE_START, 1"),
+    ("pre_cancel_wrong_r8", "pre", "MOVE    OSM_SEL_CANCEL, R8", "MOVE    0, R8"),
+    ("pre_cancel_r9_kept", "pre", "MOVE    OSM_SEL_CANCEL, R8\n                XOR     R9, R9",
+     "MOVE    OSM_SEL_CANCEL, R8"),
+    ("pre_no_warn_pre", "pre", "RSUB    WARN_PRE, 1", "AND     0xFFFB, SR"),
 ]
 
 

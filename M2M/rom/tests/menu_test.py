@@ -36,8 +36,10 @@ model without any in-asm assertions.
 import os
 import random
 import re
+import shutil
 import subprocess
 import sys
+import tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.abspath(os.path.join(HERE, "..", "..", ".."))
@@ -2947,9 +2949,17 @@ C_MENU = [
     ("C_MENU_MOUSE_P2_RCLICK",  "MOUSE_P2_RCLICK", 0),  # MEGA+left = right, port 2
     ("C_MENU_PADDLES_P1_ATARI", "PADDLES_P1", 1),   # Atari CX30 paddles at port 1
     ("C_MENU_PADDLES_P2_ATARI", "PADDLES_P2", 1),   # Atari CX30 paddles at port 2
-    # the simulated RR-Net is not a list of single C_MENU_* constants: mega65.vhd
-    # decodes its three "On" items as one slice, see rrnet_range() below
+    # the simulated RR-Net: mega65.vhd decodes its three "On" items as one
+    # slice, see rrnet_range() below; "Off" is only used by the firmware (the
+    # warning windows of issue #213)
+    ("C_MENU_RRNET_OFF",    "SIM_RRNET", 0),
 ]
+
+# C_MENU_* constants of mega65.vhd that are not group members: verify checks
+# each of them on its own; every other C_MENU_* constant needs an entry in
+# C_MENU
+C_MENU_OTHERS = ("C_MENU_MODEL", "C_MENU_KERNAL", "C_MENU_VOLUME_OPENER",
+                 "C_MENU_DRV8_1581_LN", "C_MENU_DRV9_1581_LN")
 
 
 def group_members(menu, gname):
@@ -3603,6 +3613,42 @@ def heap_branches(asm):
     return out
 
 
+def flags_check(cfg):
+    """The invisible settings of config.vhd (cfg without comments): OPTM_FLAGS
+    flags OPTM_FLAG_*, numbered 0..OPTM_FLAGS-1 without a gap, OPTM_SIZE +
+    OPTM_FLAGS at most 512 (the menu state has 512 bits), and
+    M2M/tools/make_config.sh <file> auto makes a file of OPTM_SIZE +
+    OPTM_FLAGS bytes 0xFF. Returns (errors, OPTM_FLAGS)."""
+    errors = []
+    size = re.search(r"constant\s+OPTM_SIZE\s*:\s*natural\s*:=\s*(\d+)", cfg)
+    count = re.search(r"constant\s+OPTM_FLAGS\s*:\s*natural\s*:=\s*(\d+)", cfg)
+    flags = [(m.group(1), int(m.group(2))) for m in
+             re.finditer(r"constant\s+(OPTM_FLAG_\w+)\s*:\s*natural\s*:=\s*(\d+)", cfg)]
+    if not size or not count:
+        return ["config.vhd: OPTM_SIZE or OPTM_FLAGS (natural) not found"], 0
+    size, count = int(size.group(1)), int(count.group(1))
+    if sorted(v for _, v in flags) != list(range(count)):
+        errors.append("config.vhd: the %d flags OPTM_FLAG_* are not numbered 0..%d without a gap: %s"
+                      % (count, count - 1, ", ".join("%s=%d" % f for f in flags)))
+    if len({nm for nm, _ in flags}) != len(flags):
+        errors.append("config.vhd: a flag OPTM_FLAG_* is defined twice")
+    if size + count > 512:
+        errors.append("config.vhd: OPTM_SIZE + OPTM_FLAGS = %d, more than the 512 bits of the menu state"
+                      % (size + count))
+    tmp = tempfile.mkdtemp(prefix="menu_test_cfg.")
+    try:
+        f = os.path.join(tmp, "new.cfg")
+        r = subprocess.run(["bash", "make_config.sh", f, "auto"], cwd=os.path.join(REPO, "M2M", "tools"),
+                           stdin=subprocess.DEVNULL, capture_output=True, text=True)
+        data = open(f, "rb").read() if os.path.exists(f) else b""
+        if r.returncode != 0 or data != b"\xff" * (size + count):
+            errors.append("M2M/tools/make_config.sh <file> auto made %d bytes (exit code %d), expected "
+                          "OPTM_SIZE + OPTM_FLAGS = %d bytes 0xFF" % (len(data), r.returncode, size + count))
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+    return errors, count
+
+
 def heap_check():
     """Returns (errors, numbers) of the menu heap check, see above."""
     errors = []
@@ -3794,6 +3840,8 @@ def verify():
     # --- mega65.vhd: C_MENU_* values
     mconsts = parse_vhdl_constants(mega, "C_MENU_")
     errors += c_menu_errors()
+    for name in sorted(set(mconsts) - {c[0] for c in C_MENU} - set(C_MENU_OTHERS)):
+        errors.append("%s is not known to the golden model: add it to C_MENU" % name)
     for name, val in c_menu_values().items():
         if mconsts.get(name) != val:
             errors.append("%s = %s, model says %d"
@@ -3907,6 +3955,11 @@ def verify():
     herrors, hnum = heap_check()
     errors += herrors
 
+    # --- config.vhd: the invisible settings (OPTM_FLAGS, issue #213) and the
+    # size of a new config file
+    ferrors, fnum = flags_check(cfg)
+    errors += ferrors
+
     if errors:
         print("VERIFY FAIL (%d errors):" % len(errors))
         for e in errors:
@@ -3925,6 +3978,8 @@ def verify():
     print("  HDMI Frame Sync: %s, HDMI view in PAL and NTSC"
           % " ".join("%s=%d" % (r[0], c_menu_values()[r[0]]) for r in HDMI_SYNC))
     print("  " + heap_summary(hnum))
+    print("  invisible settings: OPTM_FLAGS=%d (OPTM_FLAG_* 0..%d), OPTM_SIZE + OPTM_FLAGS = %d of 512, "
+          "make_config.sh auto: %d bytes" % (fnum, fnum - 1, n + fnum, n + fnum))
     # additionally drive the real SEL_OPTM_DEPS decoder through ghdl, if present
     return vhdl_check()
 
@@ -4657,6 +4712,32 @@ MUTANTS = [
          "Peak use is 4851 + 702 = 5553, leaving 207"),
     )
 ] + RCLICK_MUTANTS + FRAMESYNC_MUTANTS
+
+# the invisible settings (OPTM_FLAGS, issue #213), the size of a new config
+# file and the constant C_MENU_RRNET_OFF of the warning windows
+MUTANTS += [
+    ("config.vhd  a gap in the numbers of the flags", _CFG,
+     "constant OPTM_FLAG_WARN_IEC      : natural := 6;", "constant OPTM_FLAG_WARN_IEC      : natural := 7;",
+     "verify"),
+    ("config.vhd  two flags with the same number", _CFG,
+     "constant OPTM_FLAG_WARN_SID      : natural := 4;", "constant OPTM_FLAG_WARN_SID      : natural := 3;",
+     "verify"),
+    ("config.vhd  OPTM_FLAGS one more than there are flags", _CFG,
+     "constant OPTM_FLAGS              : natural := 7;", "constant OPTM_FLAGS              : natural := 8;",
+     "verify"),
+    ("config.vhd  OPTM_FLAGS one less than there are flags", _CFG,
+     "constant OPTM_FLAGS              : natural := 7;", "constant OPTM_FLAGS              : natural := 6;",
+     "verify"),
+    ("make_config.sh  auto makes a file of the size OPTM_SIZE", "M2M/tools/make_config.sh",
+     "SIZE=$((OPTM_SIZE + OPTM_FLAGS))", "SIZE=$OPTM_SIZE", "verify"),
+    ("mega65.vhd  C_MENU_RRNET_OFF on the first On item", _MEGA,
+     "constant C_MENU_RRNET_OFF     : natural := 197;", "constant C_MENU_RRNET_OFF     : natural := 198;",
+     "verify"),
+    ("mega65.vhd  a C_MENU_* constant that the model does not know", _MEGA,
+     "constant C_MENU_RRNET_OFF     : natural := 197;",
+     "constant C_MENU_RRNET_OFF     : natural := 197;\nconstant C_MENU_RRNET_OFF2    : natural := 197;",
+     "verify"),
+]
 
 
 def _quiet_run():

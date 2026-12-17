@@ -45,8 +45,12 @@ def core_version(text):
 
 
 def menu_defaults(text):
-    """Returns (size, set of the indexes of the lines that are selected by default)."""
+    """Returns (size of the config file, set of the indexes of the lines that are selected by
+    default). The config file has one byte per menu line and then one per invisible setting
+    (OPTM_FLAGS, all 0 by default)."""
     size = int(re.search(r"constant OPTM_SIZE\s*:\s*natural\s*:=\s*(\d+)", text).group(1))
+    m = re.search(r"constant OPTM_FLAGS\s*:\s*natural\s*:=\s*(\d+)", text)
+    flags = int(m.group(1)) if m else 0
     body = text[text.index("constant OPTM_GROUPS"):]
     body = body[body.index("(") + 1:]
     # one aggregate element per menu line; elements are separated by commas at
@@ -73,7 +77,7 @@ def menu_defaults(text):
     elems = [e.strip() for e in elems if e is not None and e.strip()]
     if len(elems) != size:
         sys.exit("FAIL: OPTM_GROUPS has %d elements, OPTM_SIZE is %d" % (len(elems), size))
-    return size, {i for i, e in enumerate(elems) if re.search(r"\bOPTM_G_STDSEL\b", e)}
+    return size + flags, {i for i, e in enumerate(elems) if re.search(r"\bOPTM_G_STDSEL\b", e)}
 
 
 def osm_const(name):

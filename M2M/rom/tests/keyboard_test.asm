@@ -156,4 +156,5 @@ ASCAL_FILTER_LEN .EQU  0x0100                   ; value from filters.asm
 SD_CYC_MID      .BLOCK 1
 SD_CYC_HI       .BLOCK 1
 SD_WAIT_DONE    .BLOCK 1
+OPTM_FLAGS      .EQU 0
 OPTM_ICOUNT     .BLOCK 1

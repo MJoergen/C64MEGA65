@@ -853,7 +853,8 @@ SST_CASES       .DW     SST_RT_ALL, IO$HEX_NIBBLES
 
 #include "../screen_vars.asm"
 
-; variables of the Shell that ../tools.asm refers to
+; variables and constants of the Shell that ../tools.asm refers to
+OPTM_FLAGS      .EQU 0
 OPTM_ICOUNT     .BLOCK 1
 SD_WAIT_DONE    .BLOCK 1
 SD_CYC_MID      .BLOCK 1

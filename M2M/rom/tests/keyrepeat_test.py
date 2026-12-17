@@ -304,6 +304,9 @@ CALLERS = {
     ("M2M/rom/shell.asm", "_HM_SDMOUNTED5A"): "KEYB$SCAN",
     ("M2M/rom/options.asm", "_OPTMGK_KEYSCAN"): "KEYB$SCAN",
     ("M2M/rom/whs.asm", "_WHS_SP_1"): "KEYB$SCAN",
+    ("M2M/rom/warnings.asm", "_WARNA_KEY"): "KEYB$SCAN",
+    ("M2M/rom/warnings.asm", "_WARNW_LOOP"): "KEYB$SCAN",
+    ("M2M/rom/warnings.asm", "_WARN_KEYS_DONE"): "KEYB$SCAN",
 }
 
 
