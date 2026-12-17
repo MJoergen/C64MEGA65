@@ -1,6 +1,6 @@
 # Warning windows (issue #213): record
 
-Part of WIP-V6-A32, on `develop`. Simulated, not synthesized, not tested on hardware. The specification is `SPEC.md` in this folder.
+Part of WIP-V6-A32, which works on hardware (sy2002 on 2026-12-17, board not named); the step by step test is open (section 6). The empty characters between the texts and the lines of the windows (`SPEC.md`, section 5.1) are newer than WIP-V6-A32 and come with the next alpha. The specification is `SPEC.md` in this folder.
 
 ## 1. The problem
 
@@ -31,7 +31,7 @@ Decided while it was built:
 | | before | now | limit |
 |---|---|---|---|
 | firmware ROM | 20630 | 21652 | 28672 words |
-| string ROM | 9071 | 13167 | 16384 characters |
+| string ROM | 9071 | 12995 | 16384 characters |
 | config file | 333 | 340 | bytes, see `OPTM_SIZE` and `OPTM_FLAGS` |
 | register banks, deepest chain | 41 | 41 | 64 |
 | general stack, deepest chain | 717 | 717 | 766 words (768 minus two that the file browser keeps) |
@@ -40,7 +40,7 @@ Going on in a warning window redraws the menu while `OPTM_RUN` is on the stack a
 
 ## 4. Verification
 
-Everything below is simulation or emulation of the firmware; nothing ran on a MEGA65. The specification and the code were written first; the tests were written by someone else from the specification.
+Everything below is simulation or emulation of the firmware. The specification and the code were written first; the tests were written by someone else from the specification.
 
 **The firmware code in the QNICE emulator** (`M2M/rom/tests/warnings_test.py`): the real `warnings.asm`, `warnings_c64.asm`, `OPTM_CB_SEL`, `OSM_SEL_PRE`, `OSM_SEL_POST` and the real menu engine with the menu of `config.vhd` against an independent model: more than 5000 selections and key sequences, the complete screen of every window with every note, registers, stack and register bank of every routine, and 76 mutants, all caught. `--full` runs rule 1 on the product of all settings that it depends on (about 62000 cases).
 

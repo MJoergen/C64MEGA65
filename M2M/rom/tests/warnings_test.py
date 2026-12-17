@@ -54,8 +54,10 @@ extracted code; each one must make the comparison fail.
 
 The static checks: the flags are numbered 0..6 without a gap, make_rom.sh
 exports them correctly, WARN_NUM equals OPTM_FLAGS, every text line has at
-most 43 characters, the text ends in line 18 at the latest, the title is in
-line 2 and is the one of the table in SPEC.md. In addition the stubs of the
+most 42 characters, the text ends in line 17 at the latest, the title is in
+line 2 and is the one of the table in SPEC.md, and on the complete screen of
+every window with every note the text touches neither the frame nor the
+separator. In addition the stubs of the
 firmware without RELEASE are checked, and that this firmware still
 assembles and fits into the RAM.
 
@@ -1565,7 +1567,7 @@ class Layout:
 
     def __init__(self, d):
         sc = Screen(d)
-        sc.printstr(d.s["WRN_ASK"], 1, 20)
+        sc.printstr(d.s["WRN_ASK"], 1, 21)
         self.keys = []
         for name in ("Left", "Right", "Up", "Down"):
             rows = [y for y in range(sc.dy) if re.search(r"\b%s\b" % name, sc.row(y))]
@@ -1605,7 +1607,7 @@ def render_new(d, lay, kind, labels, k, box, armed):
         sc.put(d.dx - 1, 19, d.col["NC_VE_RIGHT"])
         for x in range(1, d.dx - 1):
             sc.put(x, 19, d.col["NC_SH"])
-        sc.printstr(d.s["WRN_ASK"], 1, 20)
+        sc.printstr(d.s["WRN_ASK"], 1, 21)
         sc.put(lay.box[0], lay.box[1], 251 if box else 0x20)
         sc.printstr(d.s["WRN_HINT_ENTER" if armed else "WRN_HINT_F13"], 1, lay.hint_y)
         for i, (y, x, n) in enumerate(lay.keys):
@@ -1619,20 +1621,39 @@ def check_layout(d, lay, labels, title, errors, what):
     sc = Screen(d)
     for lab in labels:
         sc.printstr(d.s[lab])
-    for lab in labels:          # every line at most 43 characters (with the space)
+    for lab in labels:          # every line at most 42 characters (with the space)
         t = "".join(chr(c) for c in d.s[lab] if c not in (0, 10))
         for line in t.split("\r"):
-            if len(line) > d.dx - 2:
+            if len(line) > d.dx - 3:
                 errors.append("%s: %s: a line has %d characters: %r" % (what, lab, len(line), line))
     rows = [y for y in range(1, d.dy - 1) if sc.row(y)[1:d.dx - 1].strip("\x00 ")]
     if not rows or rows[0] != 2 or sc.row(2)[1:].rstrip("\x00 ") != " " + title:
         errors.append("%s: the title in line 2 is not %r" % (what, title))
-    if rows and rows[-1] > 18:
-        errors.append("%s: the text ends in line %d, after line 18" % (what, rows[-1]))
+    if rows and rows[-1] > 17:
+        errors.append("%s: the text ends in line %d, after line 17" % (what, rows[-1]))
     for y in range(d.dy):
         if sc.chars[y * d.dx] != Screen(d).chars[y * d.dx] or \
                 sc.chars[y * d.dx + d.dx - 1] != Screen(d).chars[y * d.dx + d.dx - 1]:
             errors.append("%s: the text overwrites the frame in line %d" % (what, y))
+
+
+def check_margins(d, sc, kind, errors, what):
+    """SPEC.md section 5.1: one empty character between the text and the frame
+    on all four sides, and one empty line above and below the separator. sc is
+    the complete screen of the window, which the test compares with the screen
+    that the firmware draws."""
+    def empty(x, y):
+        return sc.chars[y * d.dx + x] in (0, 0x20)
+    rows = [1, d.dy - 2] + ([18, 20] if kind == "ask" else [])
+    for y in rows:
+        if not all(empty(x, y) for x in range(1, d.dx - 1)):
+            errors.append("%s: line %d is not empty: %r" % (what, y, sc.row(y)))
+    for y in range(1, d.dy - 1):
+        if kind == "ask" and y == 19:
+            continue
+        for x in (1, d.dx - 2):
+            if not empty(x, y):
+                errors.append("%s: column %d is not empty in line %d: %r" % (what, x, y, sc.row(y)))
 
 
 # ---------------------------------------------------------------------------
@@ -2647,7 +2668,7 @@ def static_checks(d, model, errors):
     if sorted(flags) != sorted(TITLES):
         errors.append("the flags of config.vhd %s are not the warnings of SPEC.md %s" % (sorted(flags), sorted(TITLES)))
     # every window with every note: line length, title in line 2, end of the
-    # text in line 18
+    # text in line 17, empty characters between the text and the lines
     notes = {"WARN_REU": [[], ["WRN_N_SID_DF00"]],
              "WARN_REU_CRT": [[], ["WRN_N_R3"], ["WRN_N_SID_DF00"], ["WRN_N_R3", "WRN_N_SID_DF00"]],
              "WARN_RRNET": [[], ["WRN_N_SID_DE00"]], "WARN_JIFFYDOS": [[], ["WRN_N_JIFFYDOS"]],
@@ -2657,17 +2678,21 @@ def static_checks(d, model, errors):
     for w, variants in notes.items():
         for nt in variants:
             n += 1
-            check_layout(d, Layout(d), text_of(d, w, nt), TITLES[w], errors, "%s %s" % (w, nt))
+            what = "%s %s" % (w, nt)
+            check_layout(d, Layout(d), text_of(d, w, nt), TITLES[w], errors, what)
+            for k, box, armed in ((0, 0, 0), (4, 1, 1)):
+                check_margins(d, render(d, Layout(d), "ask", text_of(d, w, nt), k, box, armed), "ask", errors, what)
     check_layout(d, Layout(d), ["WRN_WAIT"], "Please wait", errors, "the window of rule 3")
+    check_margins(d, render(d, Layout(d), "wait", ["WRN_WAIT"]), "wait", errors, "the window of rule 3")
     for lab in ("WRN_ASK", "WRN_HINT_F13", "WRN_HINT_ENTER"):
         t = "".join(chr(c) for c in d.s[lab] if c not in (0, 10))
         for line in t.split("\r"):
-            if len(line) > d.dx - 2:
+            if len(line) > d.dx - 3:
                 errors.append("%s: a line has %d characters" % (lab, len(line)))
     if len(d.s["WRN_HINT_F13"]) != len(d.s["WRN_HINT_ENTER"]):
         errors.append("the two hints have different lengths: one does not overwrite the other")
     sc = Screen(d)
-    sc.printstr(d.s["WRN_ASK"], 1, 20)
+    sc.printstr(d.s["WRN_ASK"], 1, 21)
     last = max(y for y in range(sc.dy) if sc.row(y)[1:d.dx - 1].strip("\x00 "))
     if Layout(d).hint_y >= d.dy - 1 or last >= d.dy - 1:
         errors.append("the instructions do not fit above the frame")
@@ -3036,7 +3061,8 @@ def main():
         if not errors:
             print("PASS: static: flags 0..%d without a gap, exported by make_rom.sh, WARN_NUM = OPTM_FLAGS, "
                   "the warnings and titles of SPEC.md, %d windows: lines of at most %d characters, title in "
-                  "line 2, text up to line 18" % (model.nflags - 1, n_layouts, d.dx - 2))
+                  "line 2, text up to line 17, no text touches the frame or the separator" % (
+                      model.nflags - 1, n_layouts, d.dx - 3))
 
         errors = []
         info = nonrelease_checks(bench, errors)

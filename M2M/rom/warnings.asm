@@ -18,7 +18,7 @@
 ;   2. SCR$PRINTSTR     Prints the text, as often as needed. The text starts
 ;                       in the first line of the window: first "\n", then the
 ;                       title (WARN$OPEN has colored the second line) and then
-;                       lines 4 to 18 for the text itself.
+;                       lines 4 to 17 for the text itself.
 ;   3. WARN$ASK         Prints the instructions below the text, shows the
 ;                       window and waits for the decision of the user.
 ;
@@ -39,13 +39,15 @@
 ; ****************************************************************************
 
 ; Lines of the window. The frame uses the lines 0 and 32 and the columns 0 and
-; 44; lines and columns are counted like the cursor (SCR$GOTOXY)
+; 44; lines and columns are counted like the cursor (SCR$GOTOXY). The text
+; keeps one empty character away from the frame and from the separator: the
+; columns 1 and 43 and the lines 1, 18, 20 and 31 stay empty.
 WARN_Y_TITLE    .EQU 2                          ; title
 WARN_Y_LINE     .EQU 19                         ; separator line
-WARN_Y_ASK      .EQU 20                         ; first line of WRN_ASK
-WARN_Y_KEYS     .EQU 23                         ; names of the four keys
-WARN_Y_BOX      .EQU 28                         ; "Do not show again"
-WARN_Y_HINT     .EQU 29                         ; how to tick the box
+WARN_Y_ASK      .EQU 21                         ; first line of WRN_ASK
+WARN_Y_KEYS     .EQU 24                         ; names of the four keys
+WARN_Y_BOX      .EQU 29                         ; "Do not show again"
+WARN_Y_HINT     .EQU 30                         ; how to tick the box
 WARN_X_BOX      .EQU 3                          ; inside of the brackets
 
 WARN_T_DONE     .EQU 229                        ; IO$CYC_MID: 0.3 seconds
@@ -384,7 +386,7 @@ _WARN_FILL_1    MOVE    R2, @R10++
 
 ; make_rom.sh stores these strings in the string ROM (see strrom.asm): their
 ; labels are handles, so pass them only to SCR$PRINTSTR or SCR$PRINTSTRXY.
-; A line has at most 43 characters. The position of the names of the four keys
+; A line has at most 42 characters. The position of the names of the four keys
 ; is defined in WARN_KEYS, and WRN_ASK starts in line WARN_Y_ASK.
 ;STRROM_BEGIN
 WRN_ASK         .ASCII_P " To continue, press these cursor keys one\n"
