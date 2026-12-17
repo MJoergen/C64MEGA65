@@ -531,7 +531,9 @@ constant C_MENU_8521          : natural := 193;
 -- There is deliberately no VIC-II model selection: we stick to the hardcoded old-HMOS variant
 -- of fpga64_sid_iec.vhd. See issue #120 and doc/vic_ii_variants.md
 -- Simulated RR-Net (issue #234): the RR-Net radio group runs 197 .. 200, with "Off" first at
--- 197. Only the three "On" items are sliced here; "Off" is encoded as "none of them selected"
+-- 197. Only the three "On" items are sliced here; "Off" is encoded as "none of them selected".
+-- C_MENU_RRNET_OFF is only used by the firmware (warning windows, issue #213).
+constant C_MENU_RRNET_OFF     : natural := 197;
 subtype R_MENU_RRNET is natural range 200 downto 198;
 -- Keyboard Shortcuts submenu (GitHub issue #142): one key picker for each of the function keys
 -- F9 to F14 (F10, F12 and F14 are Shift+F9, Shift+F11 and Shift+F13). Each picker is a radio group

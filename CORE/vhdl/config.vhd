@@ -287,7 +287,7 @@ constant ASCAL_USAGE       : natural := 1;   -- V6: AUSE_CUSTOM. ASCAL_INIT clea
 constant ASCAL_MODE        : natural := 0;   -- ignored when ASCAL_USAGE=1; m2m-rom sets the mode per HDMI Filter selection (No Filter/Sharp Bilinear/Bicubic -> native NEAREST/SBILINEAR/BICUBIC, the other 5 -> POLYPHASE)
 
 -- Save on-screen-display settings if the file specified by CFG_FILE exists and if it has
--- the length of OPTM_SIZE bytes. If the first byte of the file has the value 0xFF then it
+-- the length of OPTM_SIZE + OPTM_FLAGS bytes. If the first byte of the file has the value 0xFF then it
 -- is considered as "default", i.e. the menu items specified by OPTM_G_STDSEL are selected.
 -- If the file does not exists, then settings are not saved and OPTM_G_STDSEL always denotes the standard settings.
 constant SAVE_SETTINGS     : boolean := true;
@@ -398,7 +398,7 @@ constant OPTM_SIZE         : natural := 333; -- amount of items including empty 
                                              -- needs to be equal to the number of lines in OPTM_ITEMS and amount of items in OPTM_GROUPS
                                              -- IMPORTANT: If SAVE_SETTINGS is true and OPTM_SIZE changes: Make sure to re-generate and
                                              -- and re-distribute the config file. You can make a new one using M2M/tools/make_config.sh
-                                             -- Valid range: 1 to 512 (the menu state is the 512-bit osm_control vector)
+                                             -- Valid range: 1 to 512 - OPTM_FLAGS (the menu state is the 512-bit osm_control vector)
 
 -- Net size of the Options menu on the screen in characters (excluding the frame, which is hardcoded to two characters)
 -- Without submenus: Use OPTM_SIZE as height, otherwise use the height of the largest menu view (usually the main menu):
@@ -1206,6 +1206,29 @@ constant OPTM_GROUPS       : OPTM_GTYPE := ( OPTM_G_HEADLINE,                   
                                              OPTM_G_LINE,
                                              OPTM_G_CLOSE
                                            );
+
+--------------------------------------------------------------------------------------------------------------------
+-- Invisible settings ("flags")
+--
+-- A flag is a setting that is saved in the config file but that is not part of the menu: 0 = off (factory default),
+-- 1 = on. The flags follow the menu items: flag n is bit OPTM_SIZE + n of the menu state (osm_control, M2M$CFM_DATA)
+-- and byte OPTM_SIZE + n of the config file, so the config file has OPTM_SIZE + OPTM_FLAGS bytes. The firmware reads
+-- and writes a flag like a menu item, with M2M$GET_SETTING and M2M$SET_SETTING; a flag costs neither menu heap nor
+-- stack. make_rom.sh exports the constants to the firmware (OPTM_FLAGS and C64_FLAG_*).
+--
+-- All flags of this core are the "Do not show this warning again" of a warning window (issue #213): 1 = the user
+-- ticked the box. They are not in the menu on purpose: the warnings come back with a new config file. The firmware
+-- (CORE/m2m-rom/warnings_c64.asm) expects the warnings to be numbered from 0 on without a gap.
+--------------------------------------------------------------------------------------------------------------------
+
+constant OPTM_FLAGS              : natural := 7;   -- amount of flags; OPTM_SIZE + OPTM_FLAGS: maximum 512
+constant OPTM_FLAG_WARN_REU      : natural := 0;   -- simulated REU with the hardware slot (with or without a cartridge)
+constant OPTM_FLAG_WARN_REU_CRT  : natural := 1;   -- simulated REU together with a simulated cartridge
+constant OPTM_FLAG_WARN_RRNET    : natural := 2;   -- simulated RR-Net
+constant OPTM_FLAG_WARN_JIFFYDOS : natural := 3;   -- Kernal: JiffyDOS
+constant OPTM_FLAG_WARN_SID      : natural := 4;   -- stereo SID: right SID port at DE00 or DF00
+constant OPTM_FLAG_WARN_HDMI_RAW : natural := 5;   -- HDMI Frame Sync: Raw
+constant OPTM_FLAG_WARN_IEC      : natural := 6;   -- IEC: Use hardware port
 
 --------------------------------------------------------------------------------------------------------------------
 -- !!! CAUTION: M2M FRAMEWORK CODE !!! DO NOT TOUCH ANYTHING BELOW THIS LINE !!!

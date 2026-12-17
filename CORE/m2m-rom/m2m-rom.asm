@@ -16,7 +16,9 @@
 ;
 ; If RELEASE is not defined, then it is assumed that we are in the develop and
 ; debug mode so that the firmware runs in RAM and can be changed/loaded using
-; the standard QNICE Monitor mechanisms such as "M/L" or QTransfer.
+; the standard QNICE Monitor mechanisms such as "M/L" or QTransfer. All strings
+; are part of the firmware then, and there is no room for the warning windows
+; (warnings_c64.asm).
 
 #define RELEASE
 
@@ -37,6 +39,7 @@
 ; ----------------------------------------------------------------------------
 
 START_FIRMWARE  RSUB    P1581_OSM_INIT, 1
+                RSUB    WARN_INIT, 1
                 RBRA    START_SHELL, 1
 
 ; ----------------------------------------------------------------------------
@@ -1174,8 +1177,24 @@ P1581_OSM9_FORMAT  .ASCII_W "9:Internal 1581 Format "
 ; Identical to the OSM_SEL_POST callback function (see above) but it is being
 ; called before the functionality and semantics associated with a certain
 ; menu item has been handled by the framework.
+;
+; Additional output: R8=OSM_SEL_CANCEL: cancel the selection. The framework
+; restores the state from before the selection, redraws the menu and does
+; nothing else; in particular it does not call OSM_SEL_POST.
 OSM_SEL_PRE     INCRB
 
+                ; Warning windows (issue #213): Some settings have side
+                ; effects that the user needs to confirm. This comes before
+                ; everything else, because nothing is allowed to change if the
+                ; user leaves the window.
+                RSUB    WARN_PRE, 1
+                RBRA    _OSM_PRE_START, !C
+                MOVE    OSM_SEL_CANCEL, R8
+                XOR     R9, R9
+                DECRB
+                RET
+
+_OSM_PRE_START
                 ; Symmetric idle-gate for the per-drive mode radio groups of
                 ; the "Drive Settings" submenu (issues #90 and #93): ignore an
                 ; attempt to change the mode of drive 8 or 9 while EITHER the
@@ -1378,6 +1397,12 @@ _CUSTOM_MSG_RET DECRB
 ; The SC_KEY callback and its helpers live in their own file so that the
 ; testbed M2M/rom/tests/shortcuts_test.asm can include them
 #include "shortcuts_c64.asm"
+
+; ----------------------------------------------------------------------------
+; Warning windows (issue #213): used by OSM_SEL_PRE
+; ----------------------------------------------------------------------------
+
+#include "warnings_c64.asm"
 
 ; ----------------------------------------------------------------------------
 ; Core specific constants and strings
@@ -1714,6 +1739,10 @@ P1581_OSM_LDRV  .BLOCK 1                        ; status line of the drive that
                                                 ; drive 8 or 9 can be the
                                                 ; internal 1581 (issue #93)
 
+; Warning windows (warnings_c64.asm): 1=the user confirmed the warning REU_CRT
+; since the core has been started, so loading a .crt does not show it again
+WARN_REU_CRT_OK .BLOCK 1
+
 ; ----------------------------------------------------------------------------
 ; Heap and Stack: Need to be located in RAM after the variables
 ; ----------------------------------------------------------------------------
@@ -1768,9 +1797,9 @@ HEAP            .BLOCK 1
 ; The stack starts at 0xFEE0 (search var VAR$STACK_START in m2m-rom.lis to
 ; calculate the address). To see, if there is enough room for the stack
 ; given the HEAP_SIZE do this calculation: Add 30208 words to HEAP which
-; is currently 0x82A1 (the core-specific buffers and status words above sit
+; is currently 0x82A2 (the core-specific buffers and status words above sit
 ; just before it) and subtract the result from 0xFEE0. This yields currently a
-; stack size of 1599, which is more than 1.5k words and therefore sufficient.
+; stack size of 1598, which is more than 1.5k words and therefore sufficient.
 ; Mind the menu: OPTM_RUN and OPTM_SHOW each reserve one stack word per menu
 ; line (333 lines today), so a much larger menu needs a larger stack.
 

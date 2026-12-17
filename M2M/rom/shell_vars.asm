@@ -74,8 +74,9 @@ HANDLE_DEV      .BLOCK  FAT32$DEV_STRUCT_SIZE
 ; * File-handle for config file (saving/loading OSM settings) is valid (i.e.
 ;   not null) when SAVE_SETTINGS (config.vhd) is true and when the file
 ;   specified by CFG_FILE (config.vhd) exists and has exactly the size of
-;   OPTM_SIZE (config.vhd). The convention "checking CONFIG_FILE for not null"
-;   can be used as a trigger for various actions in the shell.
+;   OPTM_SIZE + OPTM_FLAGS (config.vhd). The convention
+;   "checking CONFIG_FILE for not null" can be used as a trigger for various
+;   actions in the shell.
 ; * OLD_SETTINGS is used to determine changes in the 512-bit (32-word)
 ;   M2M$CFM_DATA register so that we can implement a smart saving mechanism:
 ;   When pressing "Help" to close the on-screen-menu, we only save the
@@ -202,10 +203,11 @@ VD_NXT_INFO     .BLOCK  VDRIVES_MAX             ; 4 x VDRIVES_MAX words
                 .BLOCK  VDRIVES_MAX
 
 ; HM_KEYREAD:       Non-zero: HANDLE_MOUNTING waited for a key of the user
-;                   (file browser or error window). SC$SESSION clears it
-;                   before an invisible menu session of a keyboard shortcut,
-;                   HANDLE_MOUNTING sets it, and HELP_MENU reads it at the end
-;                   of such a session: only if it is set, HELP_MENU waits
+;                   (file browser or error window) or a warning window did
+;                   (warnings.asm). SC$SESSION clears it before an invisible
+;                   menu session of a keyboard shortcut, HANDLE_MOUNTING and
+;                   the warning windows set it, and HELP_MENU reads it at the
+;                   end of such a session: only if it is set, HELP_MENU waits
 ;                   before it reconnects the keyboard to the core, so that the
 ;                   last key that the user pressed in the window does not
 ;                   reach the core. The exit of the visible menu always waits

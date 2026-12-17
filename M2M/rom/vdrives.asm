@@ -282,6 +282,39 @@ _VDA_C1         OR      0x0004, SR              ; set Carry
 _VDA_RET        DECRB
                 RET
 
+; Check if any virtual drive holds unsaved data, i.e. data that is in its
+; write cache but not yet on the SD card. The core may ignore a reset as long
+; as this is the case.
+;
+; A drive can only get unsaved data while HANDLE_IO serves it. So the answer
+; "no unsaved data" stays true until HANDLE_IO is called the next time.
+;
+; Returns: Carry=1 if there is unsaved data, else Carry=0
+;          All registers are unchanged
+VD_ANY_DIRTY    INCRB
+                MOVE    R8, R0                  ; save R8 and R9
+                MOVE    R9, R1
+                MOVE    VDRIVES_NUM, R2         ; R2: amount of vdrives
+                MOVE    @R2, R2
+                XOR     R3, R3                  ; R3: current vdrive
+
+_VDAD_1         CMP     R2, R3                  ; all drives checked?
+                RBRA    _VDAD_C0, Z             ; yes: no unsaved data
+                MOVE    R3, R8
+                MOVE    VD_CACHE_DIRTY, R9
+                RSUB    VD_DRV_READ, 1
+                CMP     0, R8                   ; unsaved data?
+                RBRA    _VDAD_C1, !Z            ; yes
+                ADD     1, R3
+                RBRA    _VDAD_1, 1
+
+_VDAD_C0        MOVE    R0, R8
+                MOVE    R1, R9
+                RBRA    _VDD_C0, 1              ; DECRB and RET
+_VDAD_C1        MOVE    R0, R8
+                MOVE    R1, R9
+                RBRA    _VDD_C1, 1              ; DECRB and RET
+
 ; Return the menu group ID of a single-select menu item that corresponds
 ; to the given virtual drive ID
 ;

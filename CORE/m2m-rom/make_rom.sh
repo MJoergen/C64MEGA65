@@ -49,6 +49,16 @@ awk '/constant C_MENU_/ {gsub("C_MENU_", "C64_OSM_"); gsub(";", ""); printf("%-2
 
 awk '/constant OPTM_G_/ && !/16#/ {gsub("OPTM_G_", "C64_OPTM_G_"); gsub(";", ""); printf("%-27s .EQU %s\n", $2, $6)}' ../vhdl/config.vhd >> osm_const.asm
 
+{
+    echo ""
+    echo "; -----------------------------------------------------------------"
+    echo "; C64 specific invisible settings (flags)"
+    echo "; -----------------------------------------------------------------"
+    echo ""
+} >> osm_const.asm
+
+awk '/^constant OPTM_FLAG_/ {gsub("OPTM_FLAG_", "C64_FLAG_"); gsub(";", ""); printf("%-27s .EQU %s\n", $2, $6)}' ../vhdl/config.vhd >> osm_const.asm
+
 ##############################################################################
 # M2M framework: Generate globals.asm
 ##############################################################################
@@ -73,6 +83,17 @@ crt_top=$(awk '/constant C_HMAP_CRT_GUARD / {gsub(/.*:= *x"|".*/, "", $0); print
 crt_max=$(( (0x${crt_top} - 0x${crt_base}) * 8192 ))
 printf 'C64_CRT_MAX_SIZE_HI         .EQU 0x%04X\n' $(( (crt_max >> 16) & 0xFFFF )) >> globals.asm
 printf 'C64_CRT_MAX_SIZE_LO         .EQU 0x%04X\n' $((  crt_max        & 0xFFFF )) >> globals.asm
+
+# Amount of invisible settings that follow the menu items in M2M$CFM_DATA and in the config file
+# (config.vhd). The Shell needs it to load, save and access them, so it must not be missing.
+optm_flags=$(awk '/^constant OPTM_FLAGS / {gsub(/.*:=|;.*/, "", $0); split($0, a, " "); print a[1]}' ../vhdl/config.vhd)
+case "$optm_flags" in
+    ''|*[!0-9]*)
+        echo "ERROR: cannot read the constant OPTM_FLAGS from ../vhdl/config.vhd."
+        rm -f m2m-rom.out m2m-rom.rom m2m-strings.rom
+        exit 1 ;;
+esac
+echo "OPTM_FLAGS                  .EQU ${optm_flags}" >> globals.asm
 
 ##############################################################################
 # M2M framework: Generate shell_fhandles.asm
