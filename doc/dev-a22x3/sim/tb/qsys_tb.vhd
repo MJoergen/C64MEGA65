@@ -45,6 +45,15 @@
 --    cycspeed <n>                  the cycle counter of QNICE counts n per clock
 --                                  cycle from now on (1: real time; the start value
 --                                  is CYC_SPEEDUP of sim.py)
+--    vddirty <drive> <0|1>         set or clear the register VD_CACHE_DIRTY of a
+--                                  virtual drive (0 = drive 8) in the model of the
+--                                  core devices: unsaved data that the firmware
+--                                  cannot save (the flush start flag stays 0), until
+--                                  the script clears it again
+--    vdreg <drive> <offset> <value> write any register of the window of a virtual
+--                                  drive in the model (decimal offset: 12 dirty, 13
+--                                  flushing, 14 flush start), for example 14 = 1 to let
+--                                  the firmware save the image of a mounted drive
 --    mark <text>                   write a line into events.log
 --    reset                         pulse the reset of the QNICE subsystem
 --    end                           end of the simulation
@@ -210,6 +219,11 @@ architecture sim of qsys_tb is
    signal md_tag           : string(1 to 24) := (others => ' ');
    signal md_addr          : natural := 0;
    signal md_len           : natural := 0;
+   -- vddirty: the stimulus asks the model of the core devices to write the dirty flag of a drive
+   signal vdd_count        : natural := 0;
+   signal vdd_drive        : natural := 0;
+   signal vdd_value        : natural := 0;
+   signal vdd_offs         : natural := 12;
 
    file   events_f         : text;
 
@@ -521,6 +535,7 @@ begin
       variable offs        : natural;
       variable d           : integer;
       variable mounted     : integer := 0;
+      variable vdd_seen    : natural := 0;
 
       impure function find(k : integer) return integer is
       begin
@@ -536,6 +551,20 @@ begin
       end function;
    begin
       if falling_edge(clk) then
+         -- script commands vddirty and vdreg: a register in the window of the drive (1 + drive)
+         if vdd_count /= vdd_seen then
+            vdd_seen := vdd_count;
+            key := to_integer(unsigned(C_VD_DEVICE(7 downto 0))) * 65536 + 1 + vdd_drive;
+            idx := find(key);
+            if idx < 0 then
+               assert n_pages < C_MAX_PAGES report "core device model: too many pages" severity failure;
+               idx := n_pages;
+               keys(idx) := key;
+               ptrs(idx) := new page_t;
+               n_pages := n_pages + 1;
+            end if;
+            ptrs(idx)(vdd_offs) := vdd_value;
+         end if;
          if ramrom_ce = '1' and unsigned(ramrom_dev) >= x"0100" and crt_sel = '0' then
             -- key: device (low byte is enough: 0x0100 .. 0x01FF) and 4k window
             key  := to_integer(unsigned(ramrom_dev(7 downto 0))) * 65536 + to_integer(unsigned(ramrom_addr(27 downto 12)));
@@ -1252,6 +1281,32 @@ begin
             n1 := to_int(arg, arg_len);
             work.sim_ctl.cyc_step <= n1;
             log_event("cycspeed " & integer'image(n1));
+
+         elsif cmd(1 to cmd_len) = "vddirty" then
+            get_word(sl, arg, arg_len);
+            n1 := to_int(arg, arg_len);
+            get_word(sl, arg, arg_len);
+            n2 := to_int(arg, arg_len);
+            vdd_drive <= n1;
+            vdd_offs  <= 12;
+            vdd_value <= n2;
+            vdd_count <= vdd_count + 1;
+            log_event("vddirty drive " & integer'image(n1) & " value " & integer'image(n2));
+            wait for 2 * C_CLK_PERIOD;
+
+         elsif cmd(1 to cmd_len) = "vdreg" then
+            get_word(sl, arg, arg_len);
+            n1 := to_int(arg, arg_len);
+            vdd_drive <= n1;
+            get_word(sl, arg, arg_len);
+            n2 := to_int(arg, arg_len);
+            vdd_offs <= n2;
+            get_word(sl, arg, arg_len);
+            vdd_value <= to_int(arg, arg_len);
+            vdd_count <= vdd_count + 1;
+            log_event("vdreg drive " & integer'image(n1) & " offset " & integer'image(n2) &
+                      " value " & integer'image(to_int(arg, arg_len)));
+            wait for 2 * C_CLK_PERIOD;
 
          elsif cmd(1 to cmd_len) = "mark" then
             get_text(sl, arg, arg_len);

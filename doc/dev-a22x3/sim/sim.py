@@ -10,11 +10,15 @@ Driver for the full-system simulation of the QNICE subsystem (tb/qsys_tb.vhd).
         CONFIG_PATCHES and use a patched copy (fatal error scenarios).
 
     sim.py run SCENARIO VARIANT [--cfg NAME] [--sim ghdl|nvc] [--sd FILE.blk]
-                                [--timeout SECONDS] [--tag TAG]
+                                [--timeout SECONDS] [--tag TAG] [--board R3|R4|R5|R6]
         Run the script scenarios/SCENARIO.stim with the ROM set VARIANT (see
         ROMSETS; any other name is the folder <work>/roms/VARIANT with
         m2m-rom.rom, m2m-strings.rom and m2m-rom.lis) and collect the output
-        in RUNS/SCENARIO[-TAG]/VARIANT_<sim>/.
+        in RUNS/SCENARIO[-TAG]/VARIANT_<sim>/. A SCENARIO that contains a slash
+        is the path of a script file (for example a scenario of another folder
+        of doc/). --board sets the name of the board that the firmware reads
+        (M2M$SYS_BOARD, the generic G_BOARD of qnice_wrapper.vhd) to
+        MEGA65_<board>; the default is MEGA65_R6.
 
 The firmware ROM and the string ROM are found by the design via relative file
 names (QNICE_FIRMWARE in globals.vhd: ../../../CORE/m2m-rom/m2m-rom.rom,
@@ -368,9 +372,12 @@ def last_time_ns(path):
 
 
 def simulate(scenario, variant, cfg="default", sim="ghdl", timeout=36000, sd=None,
-             stim_text=None, romset=None, tag=None, quiet=False):
+             stim_text=None, romset=None, tag=None, quiet=False, board=None):
     work = os.path.join(WORK, cfg)
     fw, strings, lis = romset if romset else romset_of(variant)
+    stim_path = scenario if "/" in scenario else os.path.join(HERE, "scenarios", scenario + ".stim")
+    scenario = os.path.splitext(os.path.basename(scenario))[0]
+    generics = ["-gG_BOARD=MEGA65_" + board] if board else []
     rundir = os.path.join(RUNS, scenario + ("-" + tag if tag else ""), variant + "_" + sim)
     shutil.rmtree(rundir, ignore_errors=True)
     cwd = os.path.join(rundir, "M2M", "QNICE", "vhdl")
@@ -385,7 +392,7 @@ def simulate(scenario, variant, cfg="default", sim="ghdl", timeout=36000, sd=Non
         with open(strrom, "w") as f:                    # the old firmware never reads it
             f.write("00\n" * 16384)
     if stim_text is None:
-        stim_text = open(os.path.join(HERE, "scenarios", scenario + ".stim")).read()
+        stim_text = open(stim_path).read()
     # {LABEL} in a script stands for the address of this label in the firmware of the variant
     stim_text = re.sub(r"\{([A-Za-z_$][A-Za-z0-9_$]*)\}", lambda m: label_address(lis, m.group(1)), stim_text)
     with open(os.path.join(cwd, "stim.txt"), "w") as f:
@@ -396,7 +403,7 @@ def simulate(scenario, variant, cfg="default", sim="ghdl", timeout=36000, sd=Non
         binary = os.path.join(work, "qsys_tb")
         if not os.path.exists(binary):
             sys.exit("run 'sim.py build --cfg %s --sim ghdl' first" % cfg)
-        cmd = [binary, "--ieee-asserts=disable-at-0", "--max-stack-alloc=0"]
+        cmd = [binary, "--ieee-asserts=disable-at-0", "--max-stack-alloc=0"] + generics
     else:
         # Each run analyzes and elaborates into a library of its own, so that several runs
         # can execute at the same time (the ROM files are read when the design is elaborated).
@@ -411,7 +418,7 @@ def simulate(scenario, variant, cfg="default", sim="ghdl", timeout=36000, sd=Non
             addr = int(label_address(lis, m.group(1)), 16) + int(m.group(2) or 0)
             watch.append("-gG_WATCH%d=%d" % (k + 1, addr))
         cmd = [NVC] + NVC_OPTS + ["--ieee-warnings=off-at-0", "--work=work:" + lib,
-                                  "-a", "--relaxed"] + files + ["-e", "-gG_SPY=true"] + watch + ["qsys_tb", "-r", "qsys_tb"]
+                                  "-a", "--relaxed"] + files + ["-e", "-gG_SPY=true"] + watch + generics + ["qsys_tb", "-r", "qsys_tb"]
     # The messages of the simulator go to a file. A simulation that floods it
     # (for example with metavalue warnings after a crash of the firmware) is
     # stopped, so that it can neither fill the disk nor run forever.
@@ -456,6 +463,7 @@ def simulate(scenario, variant, cfg="default", sim="ghdl", timeout=36000, sd=Non
         f.write("scenario %s variant %s cfg %s simulator %s\n" % (scenario, variant, cfg, sim))
         f.write("firmware ROM %s\nstring ROM %s\nSD card %s\n" % (fw, strings or "all zero", sd or "none"))
         f.write("cycle counter speed-up %d\n" % CYC_SPEEDUP)
+        f.write("board %s\n" % ("MEGA65_" + board if board else "MEGA65_R6 (default of qsys_tb.vhd)"))
         f.write("exit code %d\nwall time %.1f s\nsimulated time %.3f ms = %d clock cycles\n" %
                 (rc, wall, sim_ns / 1e6, cycles))
         if wall > 0:
@@ -482,11 +490,13 @@ def main():
     r.add_argument("--timeout", type=int, default=36000)
     r.add_argument("--sd", default=None)
     r.add_argument("--tag", default=None)
+    r.add_argument("--board", default=None, choices=["R3", "R4", "R5", "R6"])
     args = ap.parse_args()
     if args.cmd == "build":
         build(args.cfg, args.sim)
     else:
-        rc = simulate(args.scenario, args.variant, args.cfg, args.sim, args.timeout, args.sd, tag=args.tag)
+        rc = simulate(args.scenario, args.variant, args.cfg, args.sim, args.timeout, args.sd, tag=args.tag,
+                      board=args.board)
         sys.exit(1 if rc else 0)
 
 

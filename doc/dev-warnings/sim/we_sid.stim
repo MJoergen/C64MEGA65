@@ -1,0 +1,228 @@
+# Scenario we_sid (issue #213), SD card sd/card_full.blk, board R6: the second SID at DE00 or DF00.
+#   A  port first: DE00 with a mono SID: no window; L: 6581 R: 6581: WARN_SID; Run/Stop back;
+#      confirmed; DE00 to DF00: WARN_SID again, confirmed; DF00 to DE00: WARN_SID again,
+#      Space back (DF00 stays); D420: no window; mono 6581: no window
+#   B  stereo first: L: 8580 R: 8580 (port D420): no window; DE00: WARN_SID; Enter back;
+#      confirmed; mono 8580: no window; L: 6581 R: 6581: WARN_SID again, confirmed
+# Keys: 0001 up, 0002 down, 0004 left, 0008 right, 0010 return, 0020 space,
+# 0040 run/stop, 0080 help, 0100 F1, 1000 F13, 2400 Shift+F9 = F10. Every key: hold it
+# 3 ms, then wait until neither the UART nor the video RAM was active for 20 ms.
+set sd_int 1
+reset
+wait_uart 1500 MHz
+wait_quiet 20000 300
+mark A1: Help, Left, 11 x Down: SID; Return; Left, 8 x Down: DE00; Return: no window
+press 0080 3
+wait_osm 1 300
+wait_quiet 20000 500
+press 0004 3
+wait_quiet 20000 500
+press 0002 3
+wait_quiet 20000 500
+press 0002 3
+wait_quiet 20000 500
+press 0002 3
+wait_quiet 20000 500
+press 0002 3
+wait_quiet 20000 500
+press 0002 3
+wait_quiet 20000 500
+press 0002 3
+wait_quiet 20000 500
+press 0002 3
+wait_quiet 20000 500
+press 0002 3
+wait_quiet 20000 500
+press 0002 3
+wait_quiet 20000 500
+press 0002 3
+wait_quiet 20000 500
+press 0002 3
+wait_quiet 20000 500
+press 0010 3
+wait_quiet 20000 500
+press 0004 3
+wait_quiet 20000 500
+press 0002 3
+wait_quiet 20000 500
+press 0002 3
+wait_quiet 20000 500
+press 0002 3
+wait_quiet 20000 500
+press 0002 3
+wait_quiet 20000 500
+press 0002 3
+wait_quiet 20000 500
+press 0002 3
+wait_quiet 20000 500
+press 0002 3
+wait_quiet 20000 500
+press 0002 3
+wait_quiet 20000 500
+dump a1_cursor
+press 0010 3
+wait_quiet 20000 500
+dump a1_de00
+mark A2: 6 x Up: L: 6581 R: 6581; Return: WARN_SID
+press 0001 3
+wait_quiet 20000 500
+press 0001 3
+wait_quiet 20000 500
+press 0001 3
+wait_quiet 20000 500
+press 0001 3
+wait_quiet 20000 500
+press 0001 3
+wait_quiet 20000 500
+press 0001 3
+wait_quiet 20000 500
+press 0010 3
+wait_quiet 20000 500
+dump a2_window
+mark A3: Run/Stop: back
+press 0040 3
+wait_quiet 20000 500
+dump a3_back
+mark A4: Return, Left, Right, Up, Down: stereo
+press 0010 3
+wait_quiet 20000 500
+press 0004 3
+wait_quiet 20000 500
+press 0008 3
+wait_quiet 20000 500
+press 0001 3
+wait_quiet 20000 500
+press 0002 3
+wait_quiet 20000 500
+dump a4_confirmed
+mark A5: 7 x Down: DF00; Return: WARN_SID again (from DE00 to DF00)
+press 0002 3
+wait_quiet 20000 500
+press 0002 3
+wait_quiet 20000 500
+press 0002 3
+wait_quiet 20000 500
+press 0002 3
+wait_quiet 20000 500
+press 0002 3
+wait_quiet 20000 500
+press 0002 3
+wait_quiet 20000 500
+press 0002 3
+wait_quiet 20000 500
+press 0010 3
+wait_quiet 20000 500
+dump a5_window
+mark A5b: Left, Right, Up, Down: DF00
+press 0004 3
+wait_quiet 20000 500
+press 0008 3
+wait_quiet 20000 500
+press 0001 3
+wait_quiet 20000 500
+press 0002 3
+wait_quiet 20000 500
+dump a5_df00
+mark A5c: Up: DE00; Return: WARN_SID again (from DF00 to DE00); Space: DF00 stays
+press 0001 3
+wait_quiet 20000 500
+press 0010 3
+wait_quiet 20000 500
+dump a5c_window
+press 0020 3
+wait_quiet 20000 500
+dump a5c_back
+mark A6: 2 x Up: D420; Return: no window
+press 0001 3
+wait_quiet 20000 500
+press 0001 3
+wait_quiet 20000 500
+press 0010 3
+wait_quiet 20000 500
+dump a6_d420
+mark A7: Left: 6581; Return: no window
+press 0004 3
+wait_quiet 20000 500
+press 0010 3
+wait_quiet 20000 500
+dump a7_mono
+mark B1: 5 x Down: L: 8580 R: 8580; Return: no window
+press 0002 3
+wait_quiet 20000 500
+press 0002 3
+wait_quiet 20000 500
+press 0002 3
+wait_quiet 20000 500
+press 0002 3
+wait_quiet 20000 500
+press 0002 3
+wait_quiet 20000 500
+press 0010 3
+wait_quiet 20000 500
+dump b1_stereo
+mark B2: 3 x Down: DE00; Return: WARN_SID
+press 0002 3
+wait_quiet 20000 500
+press 0002 3
+wait_quiet 20000 500
+press 0002 3
+wait_quiet 20000 500
+press 0010 3
+wait_quiet 20000 500
+dump b2_window
+mark B3: Enter: back
+press 0010 3
+wait_quiet 20000 500
+dump b3_back
+mark B4: Return, Left, Right, Up, Down: DE00
+press 0010 3
+wait_quiet 20000 500
+press 0004 3
+wait_quiet 20000 500
+press 0008 3
+wait_quiet 20000 500
+press 0001 3
+wait_quiet 20000 500
+press 0002 3
+wait_quiet 20000 500
+dump b4_confirmed
+mark B5: 7 x Up: 8580; Return: no window
+press 0001 3
+wait_quiet 20000 500
+press 0001 3
+wait_quiet 20000 500
+press 0001 3
+wait_quiet 20000 500
+press 0001 3
+wait_quiet 20000 500
+press 0001 3
+wait_quiet 20000 500
+press 0001 3
+wait_quiet 20000 500
+press 0001 3
+wait_quiet 20000 500
+press 0010 3
+wait_quiet 20000 500
+dump b5_mono
+mark B6: Down: L: 6581 R: 6581; Return: WARN_SID; confirmed
+press 0002 3
+wait_quiet 20000 500
+press 0010 3
+wait_quiet 20000 500
+dump b6_window
+press 0004 3
+wait_quiet 20000 500
+press 0008 3
+wait_quiet 20000 500
+press 0001 3
+wait_quiet 20000 500
+press 0002 3
+wait_quiet 20000 500
+dump b6_confirmed
+mark C: Help closes the menu
+press 0080 3
+wait_osm 0 1000
+wait_quiet 20000 1000
+wait_ms 400
+dump c_closed
+end

@@ -1,0 +1,175 @@
+# Scenario wc_crtcfg (issue #213), SD card sd/card_reucrt.blk (config file: REU on, Simulate
+# cartridge): the first .crt after the start; the notes of WARN_REU_CRT. Run it with --board R6
+# and with --board R3.
+#   A  no window at the start; CRT line: WARN_REU_CRT (R3: the note about the HyperRAM); Space
+#      back: no file browser; confirmed: file browser, GOOD.CRT; Space unloads; Return: no
+#      window, file browser; Run/Stop
+#   B  SID: L: 6581 R: 6581 (no window, port D420); DF00: WARN_SID with the note "REU is on";
+#      confirmed
+#   C  Use hardware slot: WARN_REU with the note about DF00, confirmed; Simulate cartridge:
+#      WARN_REU_CRT: on R6 the note about DF00, on R3 the note about the HyperRAM and then
+#      the note about DF00; Space
+# Keys: 0001 up, 0002 down, 0004 left, 0008 right, 0010 return, 0020 space,
+# 0040 run/stop, 0080 help, 0100 F1, 1000 F13, 2400 Shift+F9 = F10. Every key: hold it
+# 3 ms, then wait until neither the UART nor the video RAM was active for 20 ms.
+set sd_int 1
+reset
+wait_uart 1500 MHz
+wait_quiet 20000 300
+mark A0: Help: REU on and Simulate cartridge, no window
+press 0080 3
+wait_osm 1 300
+wait_quiet 20000 500
+dump a0_menu
+mark A1: Left, 5 x Down: CRT line; Return: WARN_REU_CRT
+press 0004 3
+wait_quiet 20000 500
+press 0002 3
+wait_quiet 20000 500
+press 0002 3
+wait_quiet 20000 500
+press 0002 3
+wait_quiet 20000 500
+press 0002 3
+wait_quiet 20000 500
+press 0002 3
+wait_quiet 20000 500
+dump a1_cursor
+press 0010 3
+wait_quiet 20000 500
+dump a1_window
+mark A2: Space: back, no file browser
+press 0020 3
+wait_quiet 20000 500
+dump a2_back
+mark A3: Return, Left, Right, Up, Down: file browser; Down, Return on GOOD.CRT
+press 0010 3
+wait_quiet 20000 500
+press 0004 3
+wait_quiet 20000 500
+press 0008 3
+wait_quiet 20000 500
+press 0001 3
+wait_quiet 20000 500
+press 0002 3
+wait_quiet 20000 500
+dump a3_browser
+press 0002 3
+wait_quiet 20000 500
+press 0010 3
+wait_uart 1500 Parsing CRT/ROM image: OK
+wait_quiet 20000 500
+dump a3_loaded
+mark A4: Space: unload; Return: no window, file browser; Run/Stop
+press 0020 3
+wait_uart 1500 Unloaded CRT/ROM #
+wait_quiet 20000 1000
+dump a4_unloaded
+press 0010 3
+wait_quiet 20000 500
+dump a4_browser
+press 0040 3
+wait_quiet 20000 500
+dump a4_back
+mark B1: Left, 11 x Down: SID; Return; Left, 2 x Down: L: 6581 R: 6581; Return: no window
+press 0004 3
+wait_quiet 20000 500
+press 0002 3
+wait_quiet 20000 500
+press 0002 3
+wait_quiet 20000 500
+press 0002 3
+wait_quiet 20000 500
+press 0002 3
+wait_quiet 20000 500
+press 0002 3
+wait_quiet 20000 500
+press 0002 3
+wait_quiet 20000 500
+press 0002 3
+wait_quiet 20000 500
+press 0002 3
+wait_quiet 20000 500
+press 0002 3
+wait_quiet 20000 500
+press 0002 3
+wait_quiet 20000 500
+press 0002 3
+wait_quiet 20000 500
+press 0010 3
+wait_quiet 20000 500
+press 0004 3
+wait_quiet 20000 500
+press 0002 3
+wait_quiet 20000 500
+press 0002 3
+wait_quiet 20000 500
+press 0010 3
+wait_quiet 20000 500
+dump b1_stereo
+mark B2: 7 x Down: DF00; Return: WARN_SID with the note about the REU; confirmed
+press 0002 3
+wait_quiet 20000 500
+press 0002 3
+wait_quiet 20000 500
+press 0002 3
+wait_quiet 20000 500
+press 0002 3
+wait_quiet 20000 500
+press 0002 3
+wait_quiet 20000 500
+press 0002 3
+wait_quiet 20000 500
+press 0002 3
+wait_quiet 20000 500
+press 0010 3
+wait_quiet 20000 500
+dump b2_window
+press 0004 3
+wait_quiet 20000 500
+press 0008 3
+wait_quiet 20000 500
+press 0001 3
+wait_quiet 20000 500
+press 0002 3
+wait_quiet 20000 500
+dump b2_confirmed
+mark C1: Run/Stop; Left, 3 x Down: Use hardware slot; Return: WARN_REU with the note about DF00
+press 0040 3
+wait_quiet 20000 500
+press 0004 3
+wait_quiet 20000 500
+press 0002 3
+wait_quiet 20000 500
+press 0002 3
+wait_quiet 20000 500
+press 0002 3
+wait_quiet 20000 500
+press 0010 3
+wait_quiet 20000 500
+dump c1_window
+press 0004 3
+wait_quiet 20000 500
+press 0008 3
+wait_quiet 20000 500
+press 0001 3
+wait_quiet 20000 500
+press 0002 3
+wait_quiet 20000 500
+dump c1_confirmed
+mark C2: Down: Simulate cartridge; Return: WARN_REU_CRT with the note(s); Space
+press 0002 3
+wait_quiet 20000 500
+press 0010 3
+wait_quiet 20000 500
+dump c2_window
+press 0020 3
+wait_quiet 20000 500
+dump c2_back
+mark D: Help closes the menu
+press 0080 3
+wait_osm 0 1000
+wait_quiet 20000 1000
+wait_ms 400
+dump d_closed
+end

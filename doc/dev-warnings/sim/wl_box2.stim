@@ -1,0 +1,97 @@
+# Scenario wl_box2 (issue #213), the card after wa_reu (blkapply.py: REU on, flag 0 = 1 in the
+# config file), board R6: a warning whose box was ticked does not come back, the others do.
+#   A  no window at the start; REU off and on: no window; Simulate cartridge: WARN_REU_CRT, Space;
+#      IEC: WARN_IEC (its box was ticked, but the window was left), Space; JiffyDOS: WARN_JIFFYDOS,
+#      Space
+#   B  Help closes the menu: nothing changed, nothing is written
+# Keys: 0001 up, 0002 down, 0004 left, 0008 right, 0010 return, 0020 space,
+# 0040 run/stop, 0080 help, 0100 F1, 1000 F13, 2400 Shift+F9 = F10. Every key: hold it
+# 3 ms, then wait until neither the UART nor the video RAM was active for 20 ms.
+set sd_int 1
+reset
+wait_uart 1500 MHz
+wait_quiet 20000 300
+mark A0: Help
+press 0080 3
+wait_osm 1 300
+wait_quiet 20000 500
+dump a0_menu
+mark A1: Left, 6 x Down: REU; Return: off; Return: on; no window
+press 0004 3
+wait_quiet 20000 500
+press 0002 3
+wait_quiet 20000 500
+press 0002 3
+wait_quiet 20000 500
+press 0002 3
+wait_quiet 20000 500
+press 0002 3
+wait_quiet 20000 500
+press 0002 3
+wait_quiet 20000 500
+press 0002 3
+wait_quiet 20000 500
+press 0010 3
+wait_quiet 20000 500
+dump a1_off
+press 0010 3
+wait_quiet 20000 500
+dump a1_on
+mark A2: 2 x Up: Simulate cartridge; Return: WARN_REU_CRT; Space
+press 0001 3
+wait_quiet 20000 500
+press 0001 3
+wait_quiet 20000 500
+press 0010 3
+wait_quiet 20000 500
+dump a2_window
+press 0020 3
+wait_quiet 20000 500
+dump a2_back
+mark A3: Right, 5 x Up: IEC; Return: WARN_IEC; Space
+press 0008 3
+wait_quiet 20000 500
+press 0001 3
+wait_quiet 20000 500
+press 0001 3
+wait_quiet 20000 500
+press 0001 3
+wait_quiet 20000 500
+press 0001 3
+wait_quiet 20000 500
+press 0001 3
+wait_quiet 20000 500
+press 0010 3
+wait_quiet 20000 500
+dump a3_window
+press 0020 3
+wait_quiet 20000 500
+dump a3_back
+mark A4: Down: Kernal; Return; Left, 3 x Down: JiffyDOS; Return: WARN_JIFFYDOS; Space; Run/Stop
+press 0002 3
+wait_quiet 20000 500
+press 0010 3
+wait_quiet 20000 500
+press 0004 3
+wait_quiet 20000 500
+press 0002 3
+wait_quiet 20000 500
+press 0002 3
+wait_quiet 20000 500
+press 0002 3
+wait_quiet 20000 500
+press 0010 3
+wait_quiet 20000 500
+dump a4_window
+press 0020 3
+wait_quiet 20000 500
+dump a4_back
+press 0040 3
+wait_quiet 20000 500
+mark B: Help closes the menu: nothing is written
+press 0080 3
+wait_osm 0 1000
+wait_quiet 20000 1000
+wait_ms 400
+dump b_closed
+end

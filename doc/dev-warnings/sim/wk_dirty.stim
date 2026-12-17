@@ -1,0 +1,300 @@
+# Scenario wk_dirty (issue #213), SD card sd/card_full.blk, board R6: rule 3, unsaved data of a
+# virtual drive (the script command vddirty sets and clears VD_CACHE_DIRTY of a drive).
+#   A  drive 8 dirty, Kernal Games System: "Please wait"; nothing changes while it waits; drive 8
+#      saved: the window closes by itself, Games System, then the reset
+#   B  drive 9 dirty, Kernal Standard: "Please wait"; Space: cancelled
+#   C  drive 8 dirty, JiffyDOS: warning ticked and confirmed, "Please wait", Run/Stop: cancelled,
+#      flag 3 stays 0; JiffyDOS again: warning (box not ticked), ticked and confirmed, "Please
+#      wait", saved: JiffyDOS, flag 3, reset
+#   D  Simulate cartridge (REU off) with drive 8 dirty: "Please wait"; Enter: cancelled; CRT line
+#      (REU off, hardware slot): "Please wait" without a warning; Space: cancelled, no file
+#      browser; again, saved: Simulate cartridge, reset, file browser; Run/Stop; Use hardware
+#      slot: reset; REU on with drive 8 dirty: warning confirmed, "Please wait", saved: REU on,
+#      reset
+#   E  CRT line (REU on, hardware slot) with drive 8 dirty: WARN_REU_CRT confirmed, "Please
+#      wait", saved: file browser; Run/Stop
+#   F  HDMI Raw with drive 8 dirty: only the warning, no "Please wait" (no reset)
+# Keys: 0001 up, 0002 down, 0004 left, 0008 right, 0010 return, 0020 space,
+# 0040 run/stop, 0080 help, 0100 F1, 1000 F13, 2400 Shift+F9 = F10. Every key: hold it
+# 3 ms, then wait until neither the UART nor the video RAM was active for 20 ms.
+set sd_int 1
+reset
+wait_uart 1500 MHz
+wait_quiet 20000 300
+mark A1: Help, Left, 13 x Down: Kernal; Return; Left, Down: Games System; drive 8 dirty; Return: Please wait
+press 0080 3
+wait_osm 1 300
+wait_quiet 20000 500
+press 0004 3
+wait_quiet 20000 500
+press 0002 3
+wait_quiet 20000 500
+press 0002 3
+wait_quiet 20000 500
+press 0002 3
+wait_quiet 20000 500
+press 0002 3
+wait_quiet 20000 500
+press 0002 3
+wait_quiet 20000 500
+press 0002 3
+wait_quiet 20000 500
+press 0002 3
+wait_quiet 20000 500
+press 0002 3
+wait_quiet 20000 500
+press 0002 3
+wait_quiet 20000 500
+press 0002 3
+wait_quiet 20000 500
+press 0002 3
+wait_quiet 20000 500
+press 0002 3
+wait_quiet 20000 500
+press 0002 3
+wait_quiet 20000 500
+press 0010 3
+wait_quiet 20000 500
+press 0004 3
+wait_quiet 20000 500
+press 0002 3
+wait_quiet 20000 500
+dump a1_cursor
+vddirty 0 1
+wait_ms 30
+wait_quiet 20000 500
+press 0010 3
+wait_quiet 20000 500
+dump a1_wait
+wait_ms 50
+dump a1_wait_50ms
+mark A2: drive 8 saved: the window closes by itself
+vddirty 0 0
+wait_ms 30
+wait_quiet 20000 500
+dump a2_done
+mark B1: drive 9 dirty; Up: Standard; Return: Please wait; Space: cancelled
+vddirty 1 1
+wait_ms 30
+wait_quiet 20000 500
+press 0001 3
+wait_quiet 20000 500
+press 0010 3
+wait_quiet 20000 500
+dump b1_wait
+press 0020 3
+wait_quiet 20000 500
+dump b1_back
+vddirty 1 0
+wait_ms 30
+wait_quiet 20000 500
+mark C1: drive 8 dirty; 3 x Down: JiffyDOS; Return: warning; F13, Enter, Left, Right, Up, Down: Please wait
+vddirty 0 1
+wait_ms 30
+wait_quiet 20000 500
+press 0002 3
+wait_quiet 20000 500
+press 0002 3
+wait_quiet 20000 500
+press 0002 3
+wait_quiet 20000 500
+press 0010 3
+wait_quiet 20000 500
+dump c1_window
+press 1000 3
+wait_quiet 20000 500
+press 0010 3
+wait_quiet 20000 500
+press 0004 3
+wait_quiet 20000 500
+press 0008 3
+wait_quiet 20000 500
+press 0001 3
+wait_quiet 20000 500
+press 0002 3
+wait_quiet 20000 500
+dump c1_wait
+mark C2: Run/Stop: cancelled
+press 0040 3
+wait_quiet 20000 500
+dump c2_back
+mark C3: Return: warning again; F13, Enter, Left, Right, Up, Down: Please wait; drive 8 saved
+press 0010 3
+wait_quiet 20000 500
+dump c3_window
+press 1000 3
+wait_quiet 20000 500
+press 0010 3
+wait_quiet 20000 500
+press 0004 3
+wait_quiet 20000 500
+press 0008 3
+wait_quiet 20000 500
+press 0001 3
+wait_quiet 20000 500
+press 0002 3
+wait_quiet 20000 500
+dump c3_wait
+vddirty 0 0
+wait_ms 30
+wait_quiet 20000 500
+dump c3_done
+mark D1: Run/Stop; Left, 4 x Down: Simulate cartridge; drive 8 dirty; Return: Please wait; Enter: cancelled
+press 0040 3
+wait_quiet 20000 500
+press 0004 3
+wait_quiet 20000 500
+press 0002 3
+wait_quiet 20000 500
+press 0002 3
+wait_quiet 20000 500
+press 0002 3
+wait_quiet 20000 500
+press 0002 3
+wait_quiet 20000 500
+vddirty 0 1
+wait_ms 30
+wait_quiet 20000 500
+press 0010 3
+wait_quiet 20000 500
+dump d1_wait
+press 0010 3
+wait_quiet 20000 500
+dump d1_back
+mark D1b: Down: CRT line; Return: Please wait; Space: cancelled
+press 0002 3
+wait_quiet 20000 500
+press 0010 3
+wait_quiet 20000 500
+dump d1b_wait
+press 0020 3
+wait_quiet 20000 500
+dump d1b_back
+mark D1c: Return: Please wait; drive 8 saved: Simulate cartridge, reset, file browser; Run/Stop
+press 0010 3
+wait_quiet 20000 500
+dump d1c_wait
+vddirty 0 0
+wait_ms 30
+wait_quiet 20000 500
+dump d1c_browser
+press 0040 3
+wait_quiet 20000 500
+dump d1c_back
+mark D1d: 2 x Up: Use hardware slot; Return: no window, reset
+press 0001 3
+wait_quiet 20000 500
+press 0001 3
+wait_quiet 20000 500
+press 0010 3
+wait_quiet 20000 500
+dump d1d_hwslot
+mark D2: drive 8 dirty; 3 x Down: REU; Return: warning; confirmed: Please wait; drive 8 saved
+vddirty 0 1
+wait_ms 30
+wait_quiet 20000 500
+press 0002 3
+wait_quiet 20000 500
+press 0002 3
+wait_quiet 20000 500
+press 0002 3
+wait_quiet 20000 500
+press 0010 3
+wait_quiet 20000 500
+dump d2_window
+press 0004 3
+wait_quiet 20000 500
+press 0008 3
+wait_quiet 20000 500
+press 0001 3
+wait_quiet 20000 500
+press 0002 3
+wait_quiet 20000 500
+dump d2_wait
+vddirty 0 0
+wait_ms 30
+wait_quiet 20000 500
+dump d2_done
+mark E1: drive 8 dirty; Up: CRT line; Return: WARN_REU_CRT; confirmed: Please wait; drive 8 saved: file browser; Run/Stop
+vddirty 0 1
+wait_ms 30
+wait_quiet 20000 500
+press 0001 3
+wait_quiet 20000 500
+press 0010 3
+wait_quiet 20000 500
+dump e1_window
+press 0004 3
+wait_quiet 20000 500
+press 0008 3
+wait_quiet 20000 500
+press 0001 3
+wait_quiet 20000 500
+press 0002 3
+wait_quiet 20000 500
+dump e1_wait
+vddirty 0 0
+wait_ms 30
+wait_quiet 20000 500
+dump e1_browser
+press 0040 3
+wait_quiet 20000 500
+dump e1_back
+mark F1: drive 8 dirty; Left, 9 x Down: HDMI; Return; Right, 4 x Up: Raw; Return: warning; confirmed: no Please wait
+vddirty 0 1
+wait_ms 30
+wait_quiet 20000 500
+press 0004 3
+wait_quiet 20000 500
+press 0002 3
+wait_quiet 20000 500
+press 0002 3
+wait_quiet 20000 500
+press 0002 3
+wait_quiet 20000 500
+press 0002 3
+wait_quiet 20000 500
+press 0002 3
+wait_quiet 20000 500
+press 0002 3
+wait_quiet 20000 500
+press 0002 3
+wait_quiet 20000 500
+press 0002 3
+wait_quiet 20000 500
+press 0002 3
+wait_quiet 20000 500
+press 0010 3
+wait_quiet 20000 500
+press 0008 3
+wait_quiet 20000 500
+press 0001 3
+wait_quiet 20000 500
+press 0001 3
+wait_quiet 20000 500
+press 0001 3
+wait_quiet 20000 500
+press 0001 3
+wait_quiet 20000 500
+press 0010 3
+wait_quiet 20000 500
+dump f1_window
+press 0004 3
+wait_quiet 20000 500
+press 0008 3
+wait_quiet 20000 500
+press 0001 3
+wait_quiet 20000 500
+press 0002 3
+wait_quiet 20000 500
+dump f1_confirmed
+vddirty 0 0
+wait_ms 30
+wait_quiet 20000 500
+mark G: Help closes the menu
+press 0080 3
+wait_osm 0 1000
+wait_quiet 20000 1000
+wait_ms 400
+dump g_closed
+end

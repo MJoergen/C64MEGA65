@@ -13,12 +13,24 @@ Builds sd/card_full.blk for the scenarios of the merged firmware (e46bc75):
     /c64/GOOD.CRT                 valid cartridge: header + one 8 KB CHIP packet
     /c64/TOOBIG.CRT               4 MB: larger than the cartridge pool
 
-    python3 make_sd2.py [--no-f9] [--bad]
-        --no-f9: keep the factory default of F9
-        --bad:   also /c64/BAD.D64 (1000 bytes: a .d64 of the wrong size); writes
-                 sd/card_bad.blk instead of sd/card_full.blk
+    python3 make_sd2.py [--no-f9] [--bad] [--jd] [--on NAME] [--off NAME] [--flag N]
+                        [--name NAME]
+        --no-f9:     keep the factory default of F9
+        --bad:       also /c64/BAD.D64 (1000 bytes: a .d64 of the wrong size); writes
+                     sd/card_bad.blk instead of sd/card_full.blk
+        --jd:        also /c64/jd-c64.bin (64 bytes; the Shell does not check the
+                     content of an auto-load ROM)
+        --on NAME:   the config file selects the menu line NAME (a C64_OSM_* constant
+                     of osm_const.asm, for example C64_OSM_SIM_REU); repeatable
+        --off NAME:  the config file does not select the menu line NAME; repeatable
+                     (--on and --off do not know the radio groups: switch a radio
+                     item off and its neighbor on)
+        --flag N:    the invisible setting N (OPTM_FLAG_* of config.vhd, byte
+                     OPTM_SIZE + N of the config file) is 1; repeatable
+        --name NAME: write sd/card_NAME.blk and sd/card_NAME.cfg.bin
 """
 import os
+import re
 import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -36,6 +48,11 @@ def d64(name):
     return bytes(data)
 
 
+def values(opt):
+    """All values of a repeatable option of the command line."""
+    return [sys.argv[i + 1] for i, a in enumerate(sys.argv[:-1]) if a == opt]
+
+
 def main():
     text = make_sd.config_vhd()
     version = make_sd.core_version(text)
@@ -45,6 +62,11 @@ def main():
     if "--no-f9" not in sys.argv:
         assert f9 + 1 in sel, "F9 default is not Freeze"
         sel = (sel - {f9 + 1}) | {f9 + 4}             # Freeze -> Next disk drive 8
+    sel = (sel - {make_sd.osm_const(n) for n in values("--off")}) | {make_sd.osm_const(n) for n in values("--on")}
+    optm_size = int(re.search(r"constant OPTM_SIZE\s*:\s*natural\s*:=\s*(\d+)", text).group(1))
+    for n in values("--flag"):
+        assert optm_size + int(n) < size, "no invisible setting %s" % n
+        sel.add(optm_size + int(n))
     cfg = bytes(1 if i in sel else 0 for i in range(size))
     img = Fat32()
     img.add_dir("/c64")
@@ -53,11 +75,15 @@ def main():
         img.add_file("/c64/%s.D64" % n, d64(n))
     if "--bad" in sys.argv:
         img.add_file("/c64/BAD.D64", bytes((i * 7 + 3) & 0xFF for i in range(1000)))
+    if "--jd" in sys.argv:
+        img.add_file("/c64/jd-c64.bin", bytes(range(64)))
     img.add_file("/c64/TEST.PRG", bytes([0x01, 0x08]) + bytes(range(1, 65)))
     img.add_file("/c64/GOOD.CRT", make_sd.good_crt())
     img.add_file("/c64/TOOBIG.CRT", size=4 * 1024 * 1024)
     out = os.path.join(HERE, "sd")
     name = "card_bad" if "--bad" in sys.argv else "card_full"
+    if values("--name"):
+        name = "card_" + values("--name")[0]
     n = img.write_blk(os.path.join(out, name + ".blk"))
     with open(os.path.join(out, name + ".cfg.bin"), "wb") as f:
         f.write(cfg)

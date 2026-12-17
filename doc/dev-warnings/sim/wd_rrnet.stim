@@ -1,0 +1,240 @@
+# Scenario wd_rrnet (issue #213), SD card sd/card_full.blk, board R6: RR-Net.
+#   A  Advanced Settings, RR-Net On: MK2: WARN_RRNET; Space back; confirmed; MK3 & Std ROM: no
+#      window; Off: no window
+#   B  SID: L: 6581 R: 6581, then DE00: WARN_SID without a note, confirmed
+#   C  RR-Net On: MK3 & Custom ROM: WARN_RRNET with the note about DE00, confirmed
+#   D  SID port D420, then DE00: WARN_SID with the note "RR-Net is on", confirmed
+# Keys: 0001 up, 0002 down, 0004 left, 0008 right, 0010 return, 0020 space,
+# 0040 run/stop, 0080 help, 0100 F1, 1000 F13, 2400 Shift+F9 = F10. Every key: hold it
+# 3 ms, then wait until neither the UART nor the video RAM was active for 20 ms.
+set sd_int 1
+reset
+wait_uart 1500 MHz
+wait_quiet 20000 300
+mark A1: Help, Right, 2 x Up: Advanced Settings; Return; Left, 4 x Down: MK2; Return: WARN_RRNET
+press 0080 3
+wait_osm 1 300
+wait_quiet 20000 500
+press 0008 3
+wait_quiet 20000 500
+press 0001 3
+wait_quiet 20000 500
+press 0001 3
+wait_quiet 20000 500
+press 0010 3
+wait_quiet 20000 500
+press 0004 3
+wait_quiet 20000 500
+press 0002 3
+wait_quiet 20000 500
+press 0002 3
+wait_quiet 20000 500
+press 0002 3
+wait_quiet 20000 500
+press 0002 3
+wait_quiet 20000 500
+dump a1_cursor
+press 0010 3
+wait_quiet 20000 500
+dump a1_window
+mark A2: Space: back
+press 0020 3
+wait_quiet 20000 500
+dump a2_back
+mark A3: Return, Left, Right, Up, Down: MK2
+press 0010 3
+wait_quiet 20000 500
+press 0004 3
+wait_quiet 20000 500
+press 0008 3
+wait_quiet 20000 500
+press 0001 3
+wait_quiet 20000 500
+press 0002 3
+wait_quiet 20000 500
+dump a3_confirmed
+mark A4: Down: MK3 & Std ROM; Return: no window
+press 0002 3
+wait_quiet 20000 500
+press 0010 3
+wait_quiet 20000 500
+dump a4_mk3
+mark A5: 2 x Up: Off; Return: no window
+press 0001 3
+wait_quiet 20000 500
+press 0001 3
+wait_quiet 20000 500
+press 0010 3
+wait_quiet 20000 500
+dump a5_off
+mark B1: Run/Stop; Left, 11 x Down: SID; Return; Left, 2 x Down: L: 6581 R: 6581; Return
+press 0040 3
+wait_quiet 20000 500
+press 0004 3
+wait_quiet 20000 500
+press 0002 3
+wait_quiet 20000 500
+press 0002 3
+wait_quiet 20000 500
+press 0002 3
+wait_quiet 20000 500
+press 0002 3
+wait_quiet 20000 500
+press 0002 3
+wait_quiet 20000 500
+press 0002 3
+wait_quiet 20000 500
+press 0002 3
+wait_quiet 20000 500
+press 0002 3
+wait_quiet 20000 500
+press 0002 3
+wait_quiet 20000 500
+press 0002 3
+wait_quiet 20000 500
+press 0002 3
+wait_quiet 20000 500
+press 0010 3
+wait_quiet 20000 500
+press 0004 3
+wait_quiet 20000 500
+press 0002 3
+wait_quiet 20000 500
+press 0002 3
+wait_quiet 20000 500
+press 0010 3
+wait_quiet 20000 500
+dump b1_stereo
+mark B2: 6 x Down: DE00; Return: WARN_SID without a note; confirmed
+press 0002 3
+wait_quiet 20000 500
+press 0002 3
+wait_quiet 20000 500
+press 0002 3
+wait_quiet 20000 500
+press 0002 3
+wait_quiet 20000 500
+press 0002 3
+wait_quiet 20000 500
+press 0002 3
+wait_quiet 20000 500
+press 0010 3
+wait_quiet 20000 500
+dump b2_window
+press 0004 3
+wait_quiet 20000 500
+press 0008 3
+wait_quiet 20000 500
+press 0001 3
+wait_quiet 20000 500
+press 0002 3
+wait_quiet 20000 500
+dump b2_confirmed
+mark C1: Run/Stop; Right, 2 x Up: Advanced Settings; Return; Left, 6 x Down: MK3 & Custom ROM; Return: WARN_RRNET with the note
+press 0040 3
+wait_quiet 20000 500
+press 0008 3
+wait_quiet 20000 500
+press 0001 3
+wait_quiet 20000 500
+press 0001 3
+wait_quiet 20000 500
+press 0010 3
+wait_quiet 20000 500
+press 0004 3
+wait_quiet 20000 500
+press 0002 3
+wait_quiet 20000 500
+press 0002 3
+wait_quiet 20000 500
+press 0002 3
+wait_quiet 20000 500
+press 0002 3
+wait_quiet 20000 500
+press 0002 3
+wait_quiet 20000 500
+press 0002 3
+wait_quiet 20000 500
+dump c1_cursor
+press 0010 3
+wait_quiet 20000 500
+dump c1_window
+press 0004 3
+wait_quiet 20000 500
+press 0008 3
+wait_quiet 20000 500
+press 0001 3
+wait_quiet 20000 500
+press 0002 3
+wait_quiet 20000 500
+dump c1_confirmed
+mark D1: Run/Stop; Left, 11 x Down: SID; Return; Left, 6 x Down: D420; Return: no window
+press 0040 3
+wait_quiet 20000 500
+press 0004 3
+wait_quiet 20000 500
+press 0002 3
+wait_quiet 20000 500
+press 0002 3
+wait_quiet 20000 500
+press 0002 3
+wait_quiet 20000 500
+press 0002 3
+wait_quiet 20000 500
+press 0002 3
+wait_quiet 20000 500
+press 0002 3
+wait_quiet 20000 500
+press 0002 3
+wait_quiet 20000 500
+press 0002 3
+wait_quiet 20000 500
+press 0002 3
+wait_quiet 20000 500
+press 0002 3
+wait_quiet 20000 500
+press 0002 3
+wait_quiet 20000 500
+press 0010 3
+wait_quiet 20000 500
+press 0004 3
+wait_quiet 20000 500
+press 0002 3
+wait_quiet 20000 500
+press 0002 3
+wait_quiet 20000 500
+press 0002 3
+wait_quiet 20000 500
+press 0002 3
+wait_quiet 20000 500
+press 0002 3
+wait_quiet 20000 500
+press 0002 3
+wait_quiet 20000 500
+press 0010 3
+wait_quiet 20000 500
+dump d1_d420
+mark D2: 2 x Down: DE00; Return: WARN_SID with the note about RR-Net; confirmed
+press 0002 3
+wait_quiet 20000 500
+press 0002 3
+wait_quiet 20000 500
+press 0010 3
+wait_quiet 20000 500
+dump d2_window
+press 0004 3
+wait_quiet 20000 500
+press 0008 3
+wait_quiet 20000 500
+press 0001 3
+wait_quiet 20000 500
+press 0002 3
+wait_quiet 20000 500
+dump d2_confirmed
+mark E: Help closes the menu
+press 0080 3
+wait_osm 0 1000
+wait_quiet 20000 1000
+wait_ms 400
+dump e_closed
+end

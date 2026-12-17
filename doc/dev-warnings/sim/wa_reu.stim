@@ -1,0 +1,184 @@
+# Scenario wa_reu (issue #213), SD card sd/card_full.blk, board R6: the window of the simulated REU
+# and its keys; the box "Do not show this warning again"; saving of the flags.
+#   A  REU line: Return opens WARN_REU; Help and F1 are ignored; Left, Right; Right again (ignored);
+#      Left (wrong key: starts again with Left); Down (wrong key, not the first: nothing marked);
+#      Space goes back
+#   B  Run/Stop and Enter go back
+#   C  F13 (hint), Enter: ticked; F13, Enter: unticked; F13, Left: Left counts; Right, Up, Down:
+#      REU on, flag 0 stays 0, reset after the menu is drawn again
+#   D  Return: REU off without a window; Return: window; tick, confirm: REU on and flag 0;
+#      Return, Return: off and on without a window
+#   E  IEC: tick and go back: flag 6 stays 0
+#   F  Help closes the menu: the config file gets REU and flag 0; open and close again: no write
+# Keys: 0001 up, 0002 down, 0004 left, 0008 right, 0010 return, 0020 space,
+# 0040 run/stop, 0080 help, 0100 F1, 1000 F13, 2400 Shift+F9 = F10. Every key: hold it
+# 3 ms, then wait until neither the UART nor the video RAM was active for 20 ms.
+set sd_int 1
+reset
+wait_uart 1500 MHz
+wait_quiet 20000 300
+mark A1: Help, Left, 6 x Down: REU line
+press 0080 3
+wait_osm 1 300
+wait_quiet 20000 500
+press 0004 3
+wait_quiet 20000 500
+press 0002 3
+wait_quiet 20000 500
+press 0002 3
+wait_quiet 20000 500
+press 0002 3
+wait_quiet 20000 500
+press 0002 3
+wait_quiet 20000 500
+press 0002 3
+wait_quiet 20000 500
+press 0002 3
+wait_quiet 20000 500
+dump a1_cursor
+mark A2: Return: window WARN_REU
+press 0010 3
+wait_quiet 20000 500
+dump a2_window
+mark A3: Help and F1 are ignored
+press 0080 3
+wait_quiet 20000 500
+press 0100 3
+wait_quiet 20000 500
+dump a3_ignored
+mark A4: Left, Right
+press 0004 3
+wait_quiet 20000 500
+press 0008 3
+wait_quiet 20000 500
+dump a4_two
+mark A5: Right again: the last key once more is ignored
+press 0008 3
+wait_quiet 20000 500
+dump a5_right_again
+mark A6: Left: a wrong key starts again, Left is the first key
+press 0004 3
+wait_quiet 20000 500
+dump a6_restart
+mark A7: Down: a wrong key that is not the first: nothing marked
+press 0002 3
+wait_quiet 20000 500
+dump a7_down
+mark A8: Space goes back
+press 0020 3
+wait_quiet 20000 500
+dump a8_space
+mark B1: Return: window; Run/Stop goes back
+press 0010 3
+wait_quiet 20000 500
+dump b1_window
+press 0040 3
+wait_quiet 20000 500
+dump b1_rs
+mark B2: Return: window; Enter goes back
+press 0010 3
+wait_quiet 20000 500
+press 0010 3
+wait_quiet 20000 500
+dump b2_ret
+mark C1: Return: window; F13: hint; Enter: ticked
+press 0010 3
+wait_quiet 20000 500
+press 1000 3
+wait_quiet 20000 500
+dump c1_f13
+press 0010 3
+wait_quiet 20000 500
+dump c1_ticked
+mark C2: F13, Enter: unticked
+press 1000 3
+wait_quiet 20000 500
+press 0010 3
+wait_quiet 20000 500
+dump c2_unticked
+mark C3: F13, Left: Left counts, the hint is back
+press 1000 3
+wait_quiet 20000 500
+press 0004 3
+wait_quiet 20000 500
+dump c3_f13_left
+mark C4: Right, Up: three keys
+press 0008 3
+wait_quiet 20000 500
+press 0001 3
+wait_quiet 20000 500
+dump c4_three
+mark C5: Down: confirmed, box not ticked
+press 0002 3
+wait_quiet 20000 500
+dump c5_confirmed
+mark D1: Return: REU off, no window
+press 0010 3
+wait_quiet 20000 500
+dump d1_off
+mark D2: Return: REU on: window
+press 0010 3
+wait_quiet 20000 500
+dump d2_window
+mark D3: F13, Enter, Left, Right, Up, Down: confirmed with the box ticked
+press 1000 3
+wait_quiet 20000 500
+press 0010 3
+wait_quiet 20000 500
+dump d3_ticked
+press 0004 3
+wait_quiet 20000 500
+press 0008 3
+wait_quiet 20000 500
+press 0001 3
+wait_quiet 20000 500
+press 0002 3
+wait_quiet 20000 500
+dump d3_confirmed
+mark D4: Return: off; Return: on without a window
+press 0010 3
+wait_quiet 20000 500
+dump d4_off
+press 0010 3
+wait_quiet 20000 500
+dump d4_on
+mark E1: Right, 5 x Up: IEC; Return: window; F13, Enter: ticked; Space: back
+press 0008 3
+wait_quiet 20000 500
+press 0001 3
+wait_quiet 20000 500
+press 0001 3
+wait_quiet 20000 500
+press 0001 3
+wait_quiet 20000 500
+press 0001 3
+wait_quiet 20000 500
+press 0001 3
+wait_quiet 20000 500
+press 0010 3
+wait_quiet 20000 500
+press 1000 3
+wait_quiet 20000 500
+press 0010 3
+wait_quiet 20000 500
+dump e1_ticked
+press 0020 3
+wait_quiet 20000 500
+dump e1_back
+mark F1: Help closes the menu and saves
+press 0080 3
+wait_osm 0 1000
+wait_quiet 20000 1000
+wait_ms 400
+dump f1_closed
+mark F2: Help opens the menu, Help closes it: nothing to save
+press 0080 3
+wait_osm 1 300
+wait_quiet 20000 500
+dump f2_menu
+press 0080 3
+wait_osm 0 1000
+wait_quiet 20000 1000
+wait_ms 400
+dump f2_closed
+end

@@ -1,0 +1,200 @@
+# Scenario wh_iec (issue #213), SD card sd/card_full.blk, board R6: IEC: Use hardware port and the
+# drives of the core.
+#   A  drive 8 on, drive 9 off (factory default): WARN_IEC "drive 8"; Space back; confirmed; off
+#      without a window
+#   B  drive 9 "Disk Image: If mounted": WARN_IEC "drives 8 and 9"; Space
+#   C  drive 8 off: WARN_IEC "drive 9"; Space
+#   D  drive 9 off: WARN_IEC "Both drives ... are off"; Space
+# Keys: 0001 up, 0002 down, 0004 left, 0008 right, 0010 return, 0020 space,
+# 0040 run/stop, 0080 help, 0100 F1, 1000 F13, 2400 Shift+F9 = F10. Every key: hold it
+# 3 ms, then wait until neither the UART nor the video RAM was active for 20 ms.
+set sd_int 1
+reset
+wait_uart 1500 MHz
+wait_quiet 20000 300
+mark A1: Help, Right, 5 x Up: IEC; Return: WARN_IEC
+press 0080 3
+wait_osm 1 300
+wait_quiet 20000 500
+press 0008 3
+wait_quiet 20000 500
+press 0001 3
+wait_quiet 20000 500
+press 0001 3
+wait_quiet 20000 500
+press 0001 3
+wait_quiet 20000 500
+press 0001 3
+wait_quiet 20000 500
+press 0001 3
+wait_quiet 20000 500
+dump a1_cursor
+press 0010 3
+wait_quiet 20000 500
+dump a1_window
+mark A2: Space: back
+press 0020 3
+wait_quiet 20000 500
+dump a2_back
+mark A3: Return, Left, Right, Up, Down: IEC on
+press 0010 3
+wait_quiet 20000 500
+press 0004 3
+wait_quiet 20000 500
+press 0008 3
+wait_quiet 20000 500
+press 0001 3
+wait_quiet 20000 500
+press 0002 3
+wait_quiet 20000 500
+dump a3_confirmed
+mark A4: Return: IEC off, no window
+press 0010 3
+wait_quiet 20000 500
+dump a4_off
+mark B1: Left, 2 x Down: Drive Settings; Return; Left, 5 x Down: drive 9 If mounted; Return; Run/Stop
+press 0004 3
+wait_quiet 20000 500
+press 0002 3
+wait_quiet 20000 500
+press 0002 3
+wait_quiet 20000 500
+press 0010 3
+wait_quiet 20000 500
+press 0004 3
+wait_quiet 20000 500
+press 0002 3
+wait_quiet 20000 500
+press 0002 3
+wait_quiet 20000 500
+press 0002 3
+wait_quiet 20000 500
+press 0002 3
+wait_quiet 20000 500
+press 0002 3
+wait_quiet 20000 500
+press 0010 3
+wait_quiet 20000 500
+dump b1_drv9
+press 0040 3
+wait_quiet 20000 500
+mark B2: Right, 5 x Up: IEC; Return: WARN_IEC drives 8 and 9; Space
+press 0008 3
+wait_quiet 20000 500
+press 0001 3
+wait_quiet 20000 500
+press 0001 3
+wait_quiet 20000 500
+press 0001 3
+wait_quiet 20000 500
+press 0001 3
+wait_quiet 20000 500
+press 0001 3
+wait_quiet 20000 500
+press 0010 3
+wait_quiet 20000 500
+dump b2_window
+press 0020 3
+wait_quiet 20000 500
+dump b2_back
+mark C1: Left, 3 x Down: Drive Settings (drive 9 has its line now); Return; Left, 3 x Down: drive 8 Off; Return; Run/Stop
+press 0004 3
+wait_quiet 20000 500
+press 0002 3
+wait_quiet 20000 500
+press 0002 3
+wait_quiet 20000 500
+press 0002 3
+wait_quiet 20000 500
+press 0010 3
+wait_quiet 20000 500
+press 0004 3
+wait_quiet 20000 500
+press 0002 3
+wait_quiet 20000 500
+press 0002 3
+wait_quiet 20000 500
+press 0002 3
+wait_quiet 20000 500
+press 0010 3
+wait_quiet 20000 500
+dump c1_drv8off
+press 0040 3
+wait_quiet 20000 500
+mark C2: Right, 5 x Up: IEC; Return: WARN_IEC drive 9; Space
+press 0008 3
+wait_quiet 20000 500
+press 0001 3
+wait_quiet 20000 500
+press 0001 3
+wait_quiet 20000 500
+press 0001 3
+wait_quiet 20000 500
+press 0001 3
+wait_quiet 20000 500
+press 0001 3
+wait_quiet 20000 500
+press 0010 3
+wait_quiet 20000 500
+dump c2_window
+press 0020 3
+wait_quiet 20000 500
+dump c2_back
+mark D1: Left, 2 x Down: Drive Settings; Return; Left, 8 x Down: drive 9 Off; Return; Run/Stop
+press 0004 3
+wait_quiet 20000 500
+press 0002 3
+wait_quiet 20000 500
+press 0002 3
+wait_quiet 20000 500
+press 0010 3
+wait_quiet 20000 500
+press 0004 3
+wait_quiet 20000 500
+press 0002 3
+wait_quiet 20000 500
+press 0002 3
+wait_quiet 20000 500
+press 0002 3
+wait_quiet 20000 500
+press 0002 3
+wait_quiet 20000 500
+press 0002 3
+wait_quiet 20000 500
+press 0002 3
+wait_quiet 20000 500
+press 0002 3
+wait_quiet 20000 500
+press 0002 3
+wait_quiet 20000 500
+press 0010 3
+wait_quiet 20000 500
+dump d1_drv9off
+press 0040 3
+wait_quiet 20000 500
+mark D2: Right, 5 x Up: IEC; Return: WARN_IEC both off; Space
+press 0008 3
+wait_quiet 20000 500
+press 0001 3
+wait_quiet 20000 500
+press 0001 3
+wait_quiet 20000 500
+press 0001 3
+wait_quiet 20000 500
+press 0001 3
+wait_quiet 20000 500
+press 0001 3
+wait_quiet 20000 500
+press 0010 3
+wait_quiet 20000 500
+dump d2_window
+press 0020 3
+wait_quiet 20000 500
+dump d2_back
+mark E: Help closes the menu
+press 0080 3
+wait_osm 0 1000
+wait_quiet 20000 1000
+wait_ms 400
+dump e_closed
+end

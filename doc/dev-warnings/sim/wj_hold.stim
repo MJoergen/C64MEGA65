@@ -1,0 +1,86 @@
+# Scenario wj_hold (issue #213), SD card sd/card_full.blk, board R6: keys that are held. The
+# cycle counter runs in real time (cycspeed 1) while a key is held, so that the key repeat of
+# the menu and the waiting time of the window run at their real speed.
+#   A  REU: Left, Right, Up; Down is held for 2 s: the window stays until Down is released, then
+#      the menu is back with the cursor on the REU line
+#   B  IEC: Return is held for 1 s: the window opens and stays open after the release; Space
+# Keys: 0001 up, 0002 down, 0004 left, 0008 right, 0010 return, 0020 space,
+# 0040 run/stop, 0080 help, 0100 F1, 1000 F13, 2400 Shift+F9 = F10. Every key: hold it
+# 3 ms, then wait until neither the UART nor the video RAM was active for 20 ms.
+set sd_int 1
+reset
+wait_uart 1500 MHz
+wait_quiet 20000 300
+mark A1: Help, Left, 6 x Down: REU; Return: window; Left, Right, Up
+press 0080 3
+wait_osm 1 300
+wait_quiet 20000 500
+press 0004 3
+wait_quiet 20000 500
+press 0002 3
+wait_quiet 20000 500
+press 0002 3
+wait_quiet 20000 500
+press 0002 3
+wait_quiet 20000 500
+press 0002 3
+wait_quiet 20000 500
+press 0002 3
+wait_quiet 20000 500
+press 0002 3
+wait_quiet 20000 500
+press 0010 3
+wait_quiet 20000 500
+press 0004 3
+wait_quiet 20000 500
+press 0008 3
+wait_quiet 20000 500
+press 0001 3
+wait_quiet 20000 500
+dump a1_three
+mark A2: cycspeed 1; hold Down for 2 s
+cycspeed 1
+keys 0002
+wait_ms 1000
+dump a2_held_1s
+wait_ms 1000
+dump a2_held_2s
+keys 0000
+wait_quiet 20000 1500
+dump a2_released
+wait_ms 500
+dump a2_later
+mark B1: Right, 5 x Up: IEC; hold Return for 1 s
+cycspeed 32
+press 0008 3
+wait_quiet 20000 500
+press 0001 3
+wait_quiet 20000 500
+press 0001 3
+wait_quiet 20000 500
+press 0001 3
+wait_quiet 20000 500
+press 0001 3
+wait_quiet 20000 500
+press 0001 3
+wait_quiet 20000 500
+dump b1_cursor
+cycspeed 1
+keys 0010
+wait_ms 1000
+dump b1_held
+keys 0000
+wait_ms 300
+dump b1_released
+cycspeed 32
+mark B2: Space: back
+press 0020 3
+wait_quiet 20000 500
+dump b2_back
+mark C: Help closes the menu
+press 0080 3
+wait_osm 0 1000
+wait_quiet 20000 1000
+wait_ms 400
+dump c_closed
+end

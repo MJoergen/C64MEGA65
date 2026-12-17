@@ -1,0 +1,116 @@
+# Scenario wm_flush (issue #213), SD card sd/card_reu.blk (config file: REU on, Use hardware
+# slot), board R6: rule 3 with a real write-back. The firmware saves the image of drive 8 inside
+# the window "Please wait" (the script sets VD_CACHE_FLUSH_ST with vdreg), which is the deepest
+# use of the stack and of the register banks by the warning windows.
+#   A  F11: mount DISK1.D64 on drive 8
+#   B  menu: Kernal Games System with drive 8 dirty: "Please wait"; the write-back starts and
+#      runs inside the window; the window closes by itself, Games System, reset
+#   C  closed menu; drive 8 dirty again; F10 (Load CRT): WARN_REU_CRT over the C64, confirmed:
+#      "Please wait"; the write-back runs inside the window of the keyboard shortcut session;
+#      then the file browser; Run/Stop
+# Keys: 0001 up, 0002 down, 0004 left, 0008 right, 0010 return, 0020 space,
+# 0040 run/stop, 0080 help, 0100 F1, 1000 F13, 2400 Shift+F9 = F10. Every key: hold it
+# 3 ms, then wait until neither the UART nor the video RAM was active for 20 ms.
+set sd_int 1
+reset
+wait_uart 1500 MHz
+wait_quiet 20000 300
+mark A1: F11: file browser; Down, Return on DISK1.D64: mounted
+press 0800 3
+wait_uart 1500 Items in current directory
+wait_quiet 20000 300
+press 0002 3
+wait_quiet 20000 500
+press 0010 3
+wait_uart 3000 Mounted disk image for drive #
+wait_osm 0 3000
+wait_ms 400
+dump a1_mounted
+mark B1: Help, Left, 13 x Down: Kernal; Return; Left, Down: Games System
+press 0080 3
+wait_osm 1 300
+wait_quiet 20000 500
+press 0004 3
+wait_quiet 20000 500
+press 0002 3
+wait_quiet 20000 500
+press 0002 3
+wait_quiet 20000 500
+press 0002 3
+wait_quiet 20000 500
+press 0002 3
+wait_quiet 20000 500
+press 0002 3
+wait_quiet 20000 500
+press 0002 3
+wait_quiet 20000 500
+press 0002 3
+wait_quiet 20000 500
+press 0002 3
+wait_quiet 20000 500
+press 0002 3
+wait_quiet 20000 500
+press 0002 3
+wait_quiet 20000 500
+press 0002 3
+wait_quiet 20000 500
+press 0002 3
+wait_quiet 20000 500
+press 0002 3
+wait_quiet 20000 500
+press 0010 3
+wait_quiet 20000 500
+press 0004 3
+wait_quiet 20000 500
+press 0002 3
+wait_quiet 20000 500
+dump b1_cursor
+mark B2: drive 8 dirty; Return: Please wait
+vddirty 0 1
+wait_ms 30
+wait_quiet 20000 500
+press 0010 3
+wait_quiet 20000 500
+dump b2_wait
+mark B3: flush start: the image is saved inside the window, then the window closes
+vdreg 0 14 1
+wait_osm 0 10000
+wait_quiet 20000 1000
+dump b3_done
+mark C1: Run/Stop; Help closes the menu
+press 0040 3
+wait_quiet 20000 500
+press 0080 3
+wait_osm 0 1000
+wait_quiet 20000 1000
+wait_ms 400
+dump c1_closed
+mark C2: model: flushing 0, flush start 0; drive 8 dirty
+vdreg 0 13 0
+vdreg 0 14 0
+vddirty 0 1
+wait_ms 50
+mark C3: F10: WARN_REU_CRT; Left, Right, Up, Down: Please wait
+press 2400 3
+wait_osm 1 500
+wait_quiet 20000 500
+dump c3_window
+press 0004 3
+wait_quiet 20000 500
+press 0008 3
+wait_quiet 20000 500
+press 0001 3
+wait_quiet 20000 500
+press 0002 3
+wait_quiet 20000 500
+dump c3_wait
+mark C4: flush start: saved inside the window, then the file browser; Run/Stop
+vdreg 0 14 1
+wait_uart 10000 Items in current directory
+wait_quiet 20000 1000
+dump c4_browser
+press 0040 3
+wait_osm 0 1000
+wait_ms 400
+dump c4_back
+end

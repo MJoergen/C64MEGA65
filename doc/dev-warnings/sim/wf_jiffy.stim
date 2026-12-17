@@ -1,0 +1,99 @@
+# Scenario wf_jiffy (issue #213), board R6: JiffyDOS. Run it with sd/card_full.blk (no
+# /c64/jd-c64.bin: the window has the note) and with sd/card_jd.blk (with the file: no note).
+#   A  Kernal JiffyDOS: WARN_JIFFYDOS; Space back; confirmed; Games System: no window; JiffyDOS:
+#      WARN_JIFFYDOS again, Run/Stop back
+# Keys: 0001 up, 0002 down, 0004 left, 0008 right, 0010 return, 0020 space,
+# 0040 run/stop, 0080 help, 0100 F1, 1000 F13, 2400 Shift+F9 = F10. Every key: hold it
+# 3 ms, then wait until neither the UART nor the video RAM was active for 20 ms.
+set sd_int 1
+reset
+wait_uart 1500 MHz
+wait_quiet 20000 300
+mark A1: Help, Left, 13 x Down: Kernal; Return; Left, 3 x Down: JiffyDOS; Return: WARN_JIFFYDOS
+press 0080 3
+wait_osm 1 300
+wait_quiet 20000 500
+press 0004 3
+wait_quiet 20000 500
+press 0002 3
+wait_quiet 20000 500
+press 0002 3
+wait_quiet 20000 500
+press 0002 3
+wait_quiet 20000 500
+press 0002 3
+wait_quiet 20000 500
+press 0002 3
+wait_quiet 20000 500
+press 0002 3
+wait_quiet 20000 500
+press 0002 3
+wait_quiet 20000 500
+press 0002 3
+wait_quiet 20000 500
+press 0002 3
+wait_quiet 20000 500
+press 0002 3
+wait_quiet 20000 500
+press 0002 3
+wait_quiet 20000 500
+press 0002 3
+wait_quiet 20000 500
+press 0002 3
+wait_quiet 20000 500
+press 0010 3
+wait_quiet 20000 500
+press 0004 3
+wait_quiet 20000 500
+press 0002 3
+wait_quiet 20000 500
+press 0002 3
+wait_quiet 20000 500
+press 0002 3
+wait_quiet 20000 500
+dump a1_cursor
+press 0010 3
+wait_quiet 20000 500
+dump a1_window
+mark A2: Space: back
+press 0020 3
+wait_quiet 20000 500
+dump a2_back
+mark A3: Return, Left, Right, Up, Down: JiffyDOS
+press 0010 3
+wait_quiet 20000 500
+press 0004 3
+wait_quiet 20000 500
+press 0008 3
+wait_quiet 20000 500
+press 0001 3
+wait_quiet 20000 500
+press 0002 3
+wait_quiet 20000 500
+dump a3_confirmed
+mark A4: 2 x Up: Games System; Return: no window
+press 0001 3
+wait_quiet 20000 500
+press 0001 3
+wait_quiet 20000 500
+press 0010 3
+wait_quiet 20000 500
+dump a4_gs
+mark A5: 2 x Down: JiffyDOS; Return: WARN_JIFFYDOS; Run/Stop: back
+press 0002 3
+wait_quiet 20000 500
+press 0002 3
+wait_quiet 20000 500
+press 0010 3
+wait_quiet 20000 500
+dump a5_window
+press 0040 3
+wait_quiet 20000 500
+dump a5_back
+mark B: Help closes the menu
+press 0080 3
+wait_osm 0 1000
+wait_quiet 20000 1000
+wait_ms 400
+dump b_closed
+end

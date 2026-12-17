@@ -1,0 +1,180 @@
+# Scenario wb_crt (issue #213), SD card sd/card_full.blk, board R6: the REU together with a
+# simulated cartridge.
+#   A  Simulate cartridge (REU off): no window; REU on: WARN_REU_CRT; Space back; confirmed
+#   B  Use hardware slot while the REU is on: WARN_REU; Run/Stop back; confirmed
+#   C  Simulate cartridge while the REU is on: WARN_REU_CRT; Space back; confirmed
+#   D  Use hardware slot: WARN_REU confirmed
+#   E  CRT line with Space (no .crt loaded, hardware slot): WARN_REU_CRT; Enter back: no file
+#      browser; Return, confirmed: file browser; Return on GOOD.CRT: loaded, Simulate cartridge
+#   F  Return on the loaded CRT line: no window (replace), Run/Stop leaves the browser; Space
+#      unloads without a window; Return: no window (confirmed since the start), Run/Stop
+# Keys: 0001 up, 0002 down, 0004 left, 0008 right, 0010 return, 0020 space,
+# 0040 run/stop, 0080 help, 0100 F1, 1000 F13, 2400 Shift+F9 = F10. Every key: hold it
+# 3 ms, then wait until neither the UART nor the video RAM was active for 20 ms.
+set sd_int 1
+reset
+wait_uart 1500 MHz
+wait_quiet 20000 300
+mark A1: Help, Left, 4 x Down: Simulate cartridge; Return: no window
+press 0080 3
+wait_osm 1 300
+wait_quiet 20000 500
+press 0004 3
+wait_quiet 20000 500
+press 0002 3
+wait_quiet 20000 500
+press 0002 3
+wait_quiet 20000 500
+press 0002 3
+wait_quiet 20000 500
+press 0002 3
+wait_quiet 20000 500
+dump a1_cursor
+press 0010 3
+wait_quiet 20000 500
+dump a1_simcrt
+mark A2: 2 x Down: REU; Return: WARN_REU_CRT
+press 0002 3
+wait_quiet 20000 500
+press 0002 3
+wait_quiet 20000 500
+press 0010 3
+wait_quiet 20000 500
+dump a2_window
+mark A3: Space: back
+press 0020 3
+wait_quiet 20000 500
+dump a3_back
+mark A4: Return, Left, Right, Up, Down: REU on
+press 0010 3
+wait_quiet 20000 500
+press 0004 3
+wait_quiet 20000 500
+press 0008 3
+wait_quiet 20000 500
+press 0001 3
+wait_quiet 20000 500
+press 0002 3
+wait_quiet 20000 500
+dump a4_confirmed
+mark B1: 3 x Up: Use hardware slot; Return: WARN_REU
+press 0001 3
+wait_quiet 20000 500
+press 0001 3
+wait_quiet 20000 500
+press 0001 3
+wait_quiet 20000 500
+press 0010 3
+wait_quiet 20000 500
+dump b1_window
+mark B2: Run/Stop: back
+press 0040 3
+wait_quiet 20000 500
+dump b2_back
+mark B3: Return, Left, Right, Up, Down: hardware slot
+press 0010 3
+wait_quiet 20000 500
+press 0004 3
+wait_quiet 20000 500
+press 0008 3
+wait_quiet 20000 500
+press 0001 3
+wait_quiet 20000 500
+press 0002 3
+wait_quiet 20000 500
+dump b3_confirmed
+mark C1: Down: Simulate cartridge; Return: WARN_REU_CRT; Space: back
+press 0002 3
+wait_quiet 20000 500
+press 0010 3
+wait_quiet 20000 500
+dump c1_window
+press 0020 3
+wait_quiet 20000 500
+dump c1_back
+mark C2: Return, Left, Right, Up, Down: Simulate cartridge
+press 0010 3
+wait_quiet 20000 500
+press 0004 3
+wait_quiet 20000 500
+press 0008 3
+wait_quiet 20000 500
+press 0001 3
+wait_quiet 20000 500
+press 0002 3
+wait_quiet 20000 500
+dump c2_confirmed
+mark D1: Up: Use hardware slot; Return, Left, Right, Up, Down
+press 0001 3
+wait_quiet 20000 500
+press 0010 3
+wait_quiet 20000 500
+dump d1_window
+press 0004 3
+wait_quiet 20000 500
+press 0008 3
+wait_quiet 20000 500
+press 0001 3
+wait_quiet 20000 500
+press 0002 3
+wait_quiet 20000 500
+dump d1_confirmed
+mark E1: 2 x Down: CRT line; Space: WARN_REU_CRT
+press 0002 3
+wait_quiet 20000 500
+press 0002 3
+wait_quiet 20000 500
+dump e1_cursor
+press 0020 3
+wait_quiet 20000 500
+dump e1_window
+mark E2: Enter: back, no file browser
+press 0010 3
+wait_quiet 20000 500
+dump e2_back
+mark E3: Return, Left, Right, Up, Down: file browser
+press 0010 3
+wait_quiet 20000 500
+press 0004 3
+wait_quiet 20000 500
+press 0008 3
+wait_quiet 20000 500
+press 0001 3
+wait_quiet 20000 500
+press 0002 3
+wait_quiet 20000 500
+dump e3_browser
+mark E4: Down, Return on GOOD.CRT: loaded
+press 0002 3
+wait_quiet 20000 500
+dump e4_cursor
+press 0010 3
+wait_uart 1500 Parsing CRT/ROM image: OK
+wait_quiet 20000 500
+dump e4_loaded
+mark F1: Return on the loaded CRT line: no window, file browser; Run/Stop
+press 0010 3
+wait_quiet 20000 500
+dump f1_browser
+press 0040 3
+wait_quiet 20000 500
+dump f1_back
+mark F2: Space: unload, no window
+press 0020 3
+wait_uart 1500 Unloaded CRT/ROM #
+wait_quiet 20000 1000
+dump f2_unloaded
+mark F3: Return: no window (confirmed since the start), file browser; Run/Stop
+press 0010 3
+wait_quiet 20000 500
+dump f3_browser
+press 0040 3
+wait_quiet 20000 500
+dump f3_back
+mark G: Help closes the menu
+press 0080 3
+wait_osm 0 1000
+wait_quiet 20000 1000
+wait_ms 400
+dump g_closed
+end
