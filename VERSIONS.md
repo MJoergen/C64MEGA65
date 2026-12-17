@@ -123,6 +123,11 @@ Version 6 - MONTH DAY, 2026
   you to confirm. You can switch off each warning for good.
   (GitHub issue https://github.com/MJoergen/C64MEGA65/issues/213)
 
+* New help pages: "About & Help" starts with a Quickstart, followed by one page
+  each about keys, disk drives, cartridges, picture, sound and speed, and about
+  what to do if something does not work.
+  (GitHub issue https://github.com/MJoergen/C64MEGA65/issues/251)
+
 * Unload a simulated cartridge (`*.crt`): press `Space` on the `CRT:` line of
   the on-screen menu. This is like pulling the cartridge out of the C64: the
   C64 restarts without it and the menu shows `CRT:<Load>` again.

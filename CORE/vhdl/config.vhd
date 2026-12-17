@@ -48,7 +48,7 @@ constant WHS_RECORDS   : natural := 2;
 
 -- define the maximum amount of pages per WHS array element: between 1 and 256
 -- (this is necessary because Vivado does not support unconstrained arrays in a record)
-constant WHS_MAX_PAGES : natural := 3;
+constant WHS_MAX_PAGES : natural := 7;
 
  -- !!! DO NOT TOUCH !!!
 constant SEL_WHS           : std_logic_vector(15 downto 0) := x"1000";
@@ -63,7 +63,7 @@ type WHS_RECORD_ARRAY_TYPE is array (0 to WHS_RECORDS - 1) of WHS_RECORD_TYPE;
 -- START YOUR CONFIGURATION BELOW THIS LINE
 
 -- The core's version string. Single source of truth: this constant is used
--- by SCR_WELCOME, HELP_1, HELP_2 and HELP_3 (the welcome and help screens
+-- by SCR_WELCOME and HELP_1 (the welcome screen and the first help page
 -- just below), by CORENAME (the serial-terminal banner further down) and
 -- by CFG_FILE (the on-SD-card config filename further down). Update this
 -- one line when releasing a new version; make_release.py parses it and
@@ -85,10 +85,14 @@ constant CORE_VERSION : string := "WIP-V6-A32";
 --
 -- Within a selector's address range, address 0 is the beginning of the string itself, while address 0xFFF of the 4k
 -- window contains the amount of pages, so each zero-terminated string can be up to 4095 bytes = 4094 characters long.
+--
+-- The text does not touch the frame: A line has at most 42 characters including the space at its beginning, and the
+-- text uses the lines 2 to 30. The help pages mention menu items, default keys and file names, so after you changed
+-- a page or the menu, run M2M/rom/tests/help_test.py.
 
 constant SCR_WELCOME : string :=
 
-   "\n Commodore 64 for MEGA65 Version " & CORE_VERSION & "\n\n" &
+   "\n Commodore 64 for MEGA65 " & CORE_VERSION & "\n\n" &
 
    " MiSTer port 2026 by MJoergen & sy2002\n" &
    " Powered by MiSTer2MEGA65\n\n\n" &
@@ -108,103 +112,228 @@ constant SCR_WELCOME : string :=
 
 constant HELP_1 : string :=
 
-   "\n Commodore 64 for MEGA65 Version " & CORE_VERSION & "\n\n" &
-
+   "\n Commodore 64 for MEGA65 " & CORE_VERSION & "\n" &
    " MiSTer port 2026 by MJoergen & sy2002\n" &
    " Powered by MiSTer2MEGA65\n\n" &
 
-   " Quickstart:\n\n" &
+   " Quickstart ========================== 1/7\n\n" &
 
-   " * Create a /c64 folder on your SD card &\n" &
-   "   place your D64/D81, CRT and PRG files\n" &
-   "   there\n" &
-   " * You can work with long file names and\n" &
-   "   with arbitrary sub-folders\n" &
-   " * Both SD card slots are supported. Back\n" &
-   "   slot takes precedence over bottom slot\n" &
-   " * Copy the C64MEGA65 config file to your\n" &
-   "   /c64 folder so that your menu settings\n" &
-   "   are being saved\n" &
-   " * If you use any analog display device\n" &
-   "   via the VGA port, set HDMI Frame Sync\n" &
-   "   to Off or Raw to avoid glitches\n" &
-   " * If you use HDMI, then absolutely make\n" &
-   "   sure HDMI Frame Sync is Flicker-free\n" &
-   "   (or Raw, if your display can show it)\n" &
-   " * To use hardware cartridges, you need to\n" &
-   "   have a MEGA65 core #0 from at least mid\n" &
-   "   2023; so you might need to upgrade\n\n" &
+   " 1. Create the folder /c64 on your SD card\n" &
+   "    and copy your D64, D81, PRG and CRT\n" &
+   "    files there. Subfolders are fine. With\n" &
+   "    two cards, the core uses the back one.\n\n" &
 
-   " Cursor right to learn more.       (1 of 3)\n" &
-   " Press Space to close the help screen.";
+   " 2. Copy the config file from the download\n" &
+   "    to /c64, too:\n" &
+   "    c64mega65-" & CORE_VERSION & ".cfg\n" &
+   "    The core saves the settings in it when\n" &
+   "    you close the menu.\n\n" &
+
+   " 3. Press Help, select 8:<Mount Drive> and\n" &
+   "    pick a disk. Close the menu and type\n" &
+   "    LOAD""*"",8,1 and then RUN.\n\n" &
+
+   " PRG:<Load> and CRT:<Load> start programs\n" &
+   " and cartridges right away.\n\n" &
+
+   " For VGA, set HDMI Frame Sync to Off.\n\n" &
+
+   " User's guide: https://c64.mega65.org\n" &
+
+   "\n Cursor right: Next page      Space: Close";
 
 constant HELP_2 : string :=
 
-   "\n Commodore 64 for MEGA65 Version " & CORE_VERSION & "\n\n" &
+   "\n Keys ================================ 2/7\n\n" &
 
-   " When browsing the menu:\n\n" &
+   " In the menu -----------------------------\n" &
+   " Help               Open or close the menu\n" &
+   " Cursor left/right  First or last line\n" &
+   " Space              Eject disk or CRT\n" &
+   " Run/Stop           Back or close the menu\n\n" &
 
-   " Help:               Open/close menu\n" &
-   " Run/Stop:           Leave sub-menu\n" &
-   " Cursor left/right:  First/last item\n" &
-   " Settings are saved when closing the menu\n\n" &
+   " In the file browser ---------------------\n" &
+   " Cursor left/right  Page up or down\n" &
+   " Enter              Open, mount or load\n" &
+   " Run/Stop           Cancel\n" &
+   " F1 / F3            Bottom / back SD card\n\n" &
 
-   " When browsing for D64/D81, CRT and PRG:\n\n" &
+   " While the C64 is running ----------------\n" &
+   " F9                 Freeze (for CRT files)\n" &
+   " F10 (Shift+F9)     Load CRT\n" &
+   " F11                Mount drive 8\n" &
+   " F12 (Shift+F11)    Load PRG\n" &
+   " F13 / F14          Volume down / up\n" &
+   " Caps Lock          Smart 4x turbo on/off\n" &
+   " Reset button       Reset the C64\n" &
+   "   held for 1.5 s   Restart the core\n\n" &
 
-   " Cursor up/down:     File up/down\n" &
-   " Cursor left/right:  Page up/down\n" &
-   " Run/Stop:           Cancel browsing\n" &
-   " F1:                 Bottom SD card\n" &
-   " F3:                 Back SD card\n" &
-   " Enter:              Mount drive\n" &
-   "                     Load CRT or PRG\n" &
-   " Space:              Unmount drive\n" &
-   "                     Unload CRT\n\n" &
+   " F9 to F14 can do other things: Advanced\n" &
+   " Settings > Keyboard Shortcuts. Try ""Next\n" &
+   " disk drive 8"" for games on several disks.\n" &
 
-   " System reset:\n\n" &
-
-   " Press the reset button shortly to just\n" &
-   " reset the C64 core and press the button\n" &
-   " longer than 1.5s to reset the MEGA65.\n" &
-   " A short reset also restarts cartridges.\n\n" &
-
-   " Crsr left: Prev  Crsr right: Next (2 of 3)\n" &
-   " Press Space to close the help screen.";
+   "\n Cursor left/right: Page      Space: Close";
 
 constant HELP_3 : string :=
 
-   "\n Commodore 64 for MEGA65 Version " & CORE_VERSION & "\n\n" &
+   "\n Disk drives ========================= 3/7\n\n" &
 
-   " SID:\n\n" &
+   " Drive Settings --------------------------\n" &
+   " Drive 8 and drive 9 can each be:\n" &
+   " Disk Image     D64 (1541) or D81 (1581)\n" &
+   "   If mounted   On while a disk is mounted\n" &
+   "   Always       Always on. Some programs\n" &
+   "                need this.\n" &
+   " Internal 1581  The MEGA65's floppy drive,\n" &
+   "                for real 1581 disks (DD)\n" &
+   " Off            Leaves the number free for\n" &
+   "                a real drive\n\n" &
 
-   " * For older productions choose 6581 and\n" &
-   "   for newer productions choose 8580.\n" &
-   " * Stick to Mono SID unless you know what\n" &
-   "   you are doing.\n" &
-   " * ""Pseudo-stereo"": choose ""Same as left\n" &
-   "   SID port"" as the right SID port and\n" &
-   "   different SID models left and right.\n" &
-   " * Stereo SID on headphones: try Volume >\n" &
-   "   Stereo: Wide or Narrow Stereo.\n\n" &
+   " Drive 9 is off until you select a mode. A\n" &
+   " reset ejects the disks. To keep them,\n" &
+   " switch off ""Unmount on reset"".\n\n" &
 
-   " IEC:\n\n" &
+   " Drive LED -------------------------------\n" &
+   " Green          Reading or writing\n" &
+   " Blinking       Disk error\n" &
+   " Yellow         Saving to the SD card. Do\n" &
+   "                not switch off, reset or\n" &
+   "                remove the card.\n\n" &
 
-   " Never run an external device that has the\n" &
-   " drive id #8. Always use #9 or higher.\n\n" &
+   " Real drives and printers ----------------\n" &
+   " Select ""IEC: Use hardware port"". If your\n" &
+   " drive is number 8, set drive 8 to Off.\n" &
 
-   " Writing to disk images:\n\n" &
+   "\n Cursor left/right: Page      Space: Close";
 
-   " Wait until the drive led is done turning\n" &
-   " from green to yellow back and forth and\n" &
-   " is off again before unmount, reset or OFF.\n\n" &
+constant HELP_4 : string :=
 
-   " Caps Lock toggles Smart 4x turbo mode.\n\n" &
+   "\n Cartridges and REU ================== 4/7\n\n" &
 
-   " Cursor left to go back.           (3 of 3)\n" &
-   " Press Space to close the help screen.";
+   " Real cartridges -------------------------\n" &
+   " Select ""Use hardware slot"". Insert and\n" &
+   " remove them only while the MEGA65 is off.\n" &
+   " MEGA65s built before 2024 might need a\n" &
+   " newer MEGA65 core in slot 0.\n\n" &
+
+   " Cartridge files (CRT) -------------------\n" &
+   " CRT:<Load> starts a cartridge. Space on\n" &
+   " this line ejects it. Games cannot save\n" &
+   " into a CRT file.\n\n" &
+
+   " With the CRT file of an Action Replay, a\n" &
+   " Final Cartridge III or a Super Snapshot,\n" &
+   " F9 is the freeze button.\n\n" &
+
+   " Simulate 1750 REU 512KB -----------------\n" &
+   " A RAM expansion for GEOS and some games.\n" &
+   " Many other programs crash with it, so\n" &
+   " switch it off again after use.\n\n" &
+
+   " Advanced Settings > RR-Net --------------\n" &
+   " Connects the C64 to your network. Switch\n" &
+   " it on for network software only.\n" &
+
+   "\n\n\n Cursor left/right: Page      Space: Close";
+
+constant HELP_5 : string :=
+
+   "\n Picture ============================= 5/7\n\n" &
+
+   " HDMI Display Mode -----------------------\n" &
+   " 16:9 is right for most displays. 4:3 and\n" &
+   " 5:4 are for displays of that shape.\n\n" &
+
+   " HDMI Frame Sync -------------------------\n" &
+   " A PAL C64 makes 50.12 pictures a second,\n" &
+   " HDMI only 50. One of them has to adapt:\n" &
+   " Flicker-free  The C64 adapts. Smooth.\n" &
+   " Raw           HDMI adapts. Smooth, but\n" &
+   "               some displays stay black.\n" &
+   " Off           Neither adapts. Good for\n" &
+   "               VGA, but HDMI shows a tear\n" &
+   "               line every 8 seconds.\n\n" &
+
+   " VGA -------------------------------------\n" &
+   " Set HDMI Frame Sync to Off (or Raw).\n" &
+   " Otherwise the picture can flicker.\n" &
+   " The 15 kHz modes are for old TVs and RGB\n" &
+   " monitors. Select the mode first and only\n" &
+   " then connect: ""Standard"" can damage them.\n\n" &
+
+   " Model > PAL or NTSC ---------------------\n" &
+   " European games and demos need PAL, some\n" &
+   " American games NTSC. The C64 resets when\n" &
+   " you change it.\n" &
+
+   "\n Cursor left/right: Page      Space: Close";
+
+constant HELP_6 : string :=
+
+   "\n Sound and speed ===================== 6/7\n\n" &
+
+   " SID -------------------------------------\n" &
+   " 6581 is right for classic games, 8580 for\n" &
+   " most music and demos made after 2000.\n" &
+   " Stereo needs music made for two SIDs.\n\n" &
+
+   " For a stereo effect with all other music:\n" &
+   " L: 6581 R: 8580, ""Same as left SID port"".\n" &
+   " Headphones: Volume > Stereo > Wide Stereo\n\n" &
+
+   " Model > Turbo mode ----------------------\n" &
+   " C128       Speeds up programs that know\n" &
+   "            the fast mode of a C128. Most\n" &
+   "            others run as usual.\n" &
+   " Smart      Speeds up everything except\n" &
+   "            loading. Good for GEOS, BASIC\n" &
+   "            and 3D games. Many others run\n" &
+   "            too fast or crash.\n" &
+   " Caps Lock  Smart 4x on / off\n\n" &
+
+   " Kernal > JiffyDOS -----------------------\n" &
+   " Loads much faster. Buy it and put these\n" &
+   " files into /c64 (see the user's guide):\n" &
+   " jd-c64.bin    Always needed\n" &
+   " jd-c1541.bin  For D64 files\n" &
+   " jd-c1581.bin  For D81 and Internal 1581\n" &
+
+   "\n Cursor left/right: Page      Space: Close";
+
+constant HELP_7 : string :=
+
+   "\n If something does not work ========== 7/7\n\n" &
+
+   " A program crashes or runs too fast ------\n" &
+   " Caps Lock is the turbo key: Is it off?\n" &
+   " Switch off Turbo, REU, RR-Net, JiffyDOS\n" &
+   " and the GEOS clock. Remove the cartridge.\n\n" &
+
+   " A game or demo does not run -------------\n" &
+   " Try ""CIA: Use 8521 (C64C)"", NTSC and the\n" &
+   " drive mode ""Disk Image: Always"".\n\n" &
+
+   " A program survives the reset ------------\n" &
+   " Hold the reset button for 1.5 seconds:\n" &
+   " The power LED turns blue. With a real\n" &
+   " cartridge, switch off and on instead.\n\n" &
+
+   " The joystick does not work --------------\n" &
+   " Most games use port 2. ""Flip joystick\n" &
+   " ports"" swaps the two ports.\n\n" &
+
+   " The mouse or a paddle does not work -----\n" &
+   " An Amiga mouse and Atari CX30 paddles\n" &
+   " must be selected in Advanced Settings.\n\n" &
+
+   " The core forgets your settings ----------\n" &
+   " The config file must be in /c64 (page 1).\n" &
+   " Close the menu before you switch off.\n" &
+
+   "\n Cursor left: Previous page   Space: Close";
 
 -- Concatenate all your Welcome and Help screens into one large string, so that during synthesis one large string ROM can be build.
-constant WHS_DATA : string := SCR_WELCOME & HELP_1 & HELP_2 & HELP_3;
+constant WHS_DATA : string := SCR_WELCOME & HELP_1 & HELP_2 & HELP_3 & HELP_4 & HELP_5 & HELP_6 & HELP_7;
 
 -- The WHS array needs the start address of each page. As a best practice: Just define some constants, that you can name for example
 -- just like you named the string constants and then add _START. Use the 'length attribute of VHDL to add up all previous strings
@@ -214,19 +343,25 @@ constant SCR_WELCOME_START : natural := 0;
 constant HELP_1_START      : natural := SCR_WELCOME'length;
 constant HELP_2_START      : natural := HELP_1_START + HELP_1'length;
 constant HELP_3_START      : natural := HELP_2_START + HELP_2'length;
+constant HELP_4_START      : natural := HELP_3_START + HELP_3'length;
+constant HELP_5_START      : natural := HELP_4_START + HELP_4'length;
+constant HELP_6_START      : natural := HELP_5_START + HELP_5'length;
+constant HELP_7_START      : natural := HELP_6_START + HELP_6'length;
 
 -- Fill the WHS array with page start addresses and the length of each page.
 -- Make sure that array element 0 is always your Welcome page. If you don't use a welcome page, fill everything with zeros.
 constant WHS : WHS_RECORD_ARRAY_TYPE := (
    --- Welcome Screen
    (page_count    => 1,
-    page_start    => (SCR_WELCOME_START,  0, 0),
-    page_length   => (SCR_WELCOME'length, 0, 0)),
+    page_start    => (SCR_WELCOME_START,  0, 0, 0, 0, 0, 0),
+    page_length   => (SCR_WELCOME'length, 0, 0, 0, 0, 0, 0)),
 
    --- Help pages
-   (page_count    => 3,
-    page_start    => (HELP_1_START,  HELP_2_START,  HELP_3_START),
-    page_length   => (HELP_1'length, HELP_2'length, HELP_3'length))
+   (page_count    => 7,
+    page_start    => (HELP_1_START, HELP_2_START, HELP_3_START, HELP_4_START,
+                      HELP_5_START, HELP_6_START, HELP_7_START),
+    page_length   => (HELP_1'length, HELP_2'length, HELP_3'length, HELP_4'length,
+                      HELP_5'length, HELP_6'length, HELP_7'length))
 );
 
 --------------------------------------------------------------------------------------------------------------------
