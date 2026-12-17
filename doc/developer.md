@@ -160,8 +160,9 @@ settings:
 ./make_config.sh c64mega65-WIP-V6-A19.cfg auto
 ```
 
-The size of the configuration file needs to be equal to the constant
-`OPTM_SIZE` in `CORE/vhdl/config.vhd`. The `auto` parameter extracts this
+The size of the configuration file needs to be equal to the sum of the
+constants `OPTM_SIZE` (menu items) and `OPTM_FLAGS` (invisible settings) in
+`CORE/vhdl/config.vhd`. The `auto` parameter extracts this
 information automatically. The script is located in `M2M/tools`.
 
 The reason the file name carries the version is so that several core
@@ -424,6 +425,12 @@ user selects an item, respectively *before* and *after* the framework has
 applied the selection's built-in semantics. The split lets the core either
 pre-empt or follow up on the framework's action:
 
+* `OSM_SEL_PRE` first calls `WARN_PRE` (`CORE/m2m-rom/warnings_c64.asm`), which
+  shows a *warning window* if the selection switches on something with side
+  effects (issue #213). If the user leaves the window, the callback returns
+  `OSM_SEL_CANCEL` in `R8`: the framework then restores the state from before
+  the selection, redraws the menu and skips everything else, including
+  `OSM_SEL_POST`. The behavior is specified in `doc/dev-warnings/SPEC.md`.
 * `OSM_SEL_PRE` reacts to *CRT: Load* (`C64_OPTM_G_MOUNT_CRT`): if the core is
   not already in "Simulate cartridge" mode, it switches to that mode with
   `M2M$FORCE_MENU` and soft-resets, so the running C64 does not hang while the
@@ -433,8 +440,10 @@ pre-empt or follow up on the framework's action:
   stays as it is.
 * `OSM_SEL_POST` performs the *auto soft-reset on settings that need a clean
   restart* — changing the Kernal (`C64_OPTM_G_KERNAL_MODES`), the
-  expansion-port mode (`C64_OPTM_G_EXP_PORT`) or the simulated REU
-  (`C64_OPTM_G_REU`) calls `RESET_CORE`. For a change of HDMI filter
+  expansion-port mode (`C64_OPTM_G_EXP_PORT`), the simulated REU
+  (`C64_OPTM_G_REU`) or the simulated RR-Net (`C64_OPTM_G_SIM_RRNET`) calls
+  `RESET_CORE`. (`WARN_PRE` makes sure that no virtual drive holds unsaved data
+  at this time, because `main.vhd` would ignore the reset.) For a change of HDMI filter
   (`C64_OPTM_G_HDMI_FILTER`) it instead *hot-reloads* the coefficients with
   `LOAD_HDMI_FILTER` and does **not** reset — the C64 keeps running and the new
   filter appears on the next frame.

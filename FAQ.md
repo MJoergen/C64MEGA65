@@ -440,3 +440,7 @@ If your display shows nothing after you selected `Raw`: the menu is still open a
 Right after you selected `Raw`, after a reset of the C64 and after a change between PAL and NTSC, a tear line can wander through the picture for a moment while the HDMI output finds its position again; this takes at most 7 seconds. Switching `Zoom-in` on or off does not cause this. When you switch between `Raw` and the other two choices, most displays go black for 1 to 3 seconds, because the frame rate changes.
 
 Which displays accept `Raw` is not known yet. If you try it, please tell us in [issue #184](https://github.com/MJoergen/C64MEGA65/issues/184) which display you use and what you see.
+
+## 26) How do I get a warning back that I switched off?
+
+Before you switch on certain settings, for example the simulated REU, the core shows a warning. If you ticked `Do not show this warning again`, this warning does not appear any more. There is no menu item to get it back: copy a fresh C64MEGA65 config file to the `/c64` folder of your SD card (see [question 16](#16-the-core-is-not-remembering-my-settings)) and all warnings are back. Keep in mind that a fresh config file also sets the whole menu back to its defaults.

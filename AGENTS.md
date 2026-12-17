@@ -164,7 +164,7 @@ guide are the authority; upstream wiki text is background at best.
 │   │                        CORE/m2m-rom/m2m-rom.asm:
 │   │                      main.asm, shell.asm, menu.asm, options.asm,
 │   │                      selectfile.asm, dirbrowse.asm, vdrives.asm,
-│   │                      keyboard.asm, screen.asm, whs.asm,
+│   │                      keyboard.asm, screen.asm, whs.asm, warnings.asm,
 │   │                      filters.asm, gencfg.asm, llist.asm, tools.asm,
 │   │                      coreinfo.asm, crts-and-roms.asm, sysdef.asm, strings.asm,
 │   │                      strrom.asm (string ROM, see section 7)
@@ -318,7 +318,8 @@ the SD card.
   `r4`, lowest stack pointer in `spy.log`; the method is in
   `doc/dev-input/STATUS.md`, section 4). Every further menu line costs two
   words in the first chain and one in the second; `doc/dev-a22x3/STATUS.md`,
-  section 5.4, has the call chains.
+  section 5.4, has the call chains. Going on in a warning window (section 3.7)
+  needs the same 717 words, because the menu is redrawn there in the same way.
 - A held cursor up or cursor down key repeats in the menus and in the file
   browser. The repeat is measured in real time with `IO$CYC_MID` (1.31 ms per
   count), so its speed does not depend on the loop that calls the scanner
@@ -459,11 +460,32 @@ on `main_clk`). M2M splits it:
   `CORE/m2m-rom/m2m-rom.asm`).
 - The current state of the menu is exposed as `qnice_osm_control_i(511 downto
   0)` (and the CDC'd `main_osm_control_i`) — one bit per item, so a menu can
-  have up to 512 items (the Shell rejects an `OPTM_SIZE` outside 1..512 at
+  have up to 512 items minus the invisible settings described below (the
+  Shell rejects an `OPTM_SIZE` outside 1..512 - `OPTM_FLAGS` at
   startup). QNICE writes it in 32 banks of 16 bits (`M2M$CFM_ADDR` 0..31,
   `M2M$CFM_DATA`); `M2M/rom/tests/cfm_test.py` checks the register, the bank
   math of `M2M$GET_SETTING`/`M2M$SET_SETTING` and the change detection of the
   settings saving end to end in a ghdl simulation of the real QNICE.
+- **Invisible settings ("flags", `OPTM_FLAG_*` in `config.vhd`)** are saved in
+  the config file but have no menu line. Flag `n` follows the menu items: bit
+  `OPTM_SIZE + n` of the menu state, byte `OPTM_SIZE + n` of the config file,
+  which therefore has `OPTM_SIZE + OPTM_FLAGS` bytes. The firmware accesses
+  them like a menu item (`M2M$GET_SETTING`, `M2M$SET_SETTING` with the index
+  `@OPTM_ICOUNT + n`); they cost neither menu heap nor stack. Today all of them
+  are the "Do not show this warning again" of the warning windows.
+- **Warning windows (issue #213):** before a setting with side effects is
+  applied (simulated REU, REU together with a simulated cartridge, RR-Net,
+  JiffyDOS, second SID at DE00 or DF00, HDMI Raw, IEC hardware port), a
+  full-screen window explains them, and the user needs to press Cursor left,
+  right, up and down to go on. `WARN_PRE` (`CORE/m2m-rom/warnings_c64.asm`,
+  called at the start of `OSM_SEL_PRE`) decides by comparing the state of the
+  settings before and after the selection; the window itself is
+  `M2M/rom/warnings.asm`. If the user leaves it, `OSM_SEL_PRE` returns
+  `OSM_SEL_CANCEL` and `OPTM_CB_SEL` undoes the selection. The same code makes
+  sure that a setting that resets the C64 really gets its reset: while a
+  virtual drive holds unsaved data, `main.vhd` ignores resets, so a window
+  waits until the data is saved. `doc/dev-warnings/SPEC.md` is the
+  specification.
 - Screens (Welcome, Help) are also in `config.vhd`, in the `WHS` array
   (record of pages of strings).
 - The framework's address-decoding process at the bottom of `config.vhd`
@@ -1298,7 +1320,8 @@ The framework cannot grow files on FAT32. Generate a correctly-sized
 `/c64/c64mega65-<version>.cfg` file with
 `M2M/tools/make_config.sh c64mega65-<version>.cfg auto`, where `<version>`
 matches the `CORE_VERSION` constant in `CORE/vhdl/config.vhd` (size must
-match `OPTM_SIZE` from `config.vhd`). The version suffix on the filename
+match `OPTM_SIZE` + `OPTM_FLAGS` from `config.vhd`). The version suffix on the
+filename
 was introduced in V6 (issue #182), and a `.cfg` extension was added in V6
 (issue #239), so multiple core versions can keep their settings side by side
 on the same SD card; `CFG_FILE` in `config.vhd`
@@ -1516,10 +1539,10 @@ the numbers are in the README or the header of each runner):
 
 | Changed | Suites |
 |---|---|
-| any Shell or Monitor code (`M2M/rom/`, `CORE/m2m-rom/`, the QNICE monitor) | `make_rom.sh`, `bankdepth_test.py`, `strrom_test.py`, plus the tests of the area: menu (`menu.asm`, `menu_struct.asm`, menu parts of `options.asm`) → `menu_test.py run`; settings saving → `rosm_save_test.py`, `cfm_test.py`; summaries → `summary_test.py`; shortcuts, mounting, `<Saving>`, hidden redraw → `shortcuts_test.py`, `next_disk_test.py`, `mount_reject_test.py`, `saving_text_test.py`, `hidden_redraw_test.py`; key repeat of cursor up/down (`keyboard.asm`, a new caller of `KEYB$SCAN`) → `keyrepeat_test.py`; what the file browser draws and how it scrolls (`selectfile.asm`, `screen.asm`, `llist.asm`, the read path of the video RAM in `qnice_wrapper.vhd`) → `browser_scroll_test.py`; ROM and CRT loading → `jiffy_test.py`, `crt_unload_test.py`. The whole firmware group is cheap enough to run in one go before a commit |
+| any Shell or Monitor code (`M2M/rom/`, `CORE/m2m-rom/`, the QNICE monitor) | `make_rom.sh`, `bankdepth_test.py`, `strrom_test.py`, plus the tests of the area: menu (`menu.asm`, `menu_struct.asm`, menu parts of `options.asm`) → `menu_test.py run`; settings saving and loading, invisible settings → `rosm_save_test.py`, `cfm_test.py`, `config_file_test.py`; summaries → `summary_test.py`; shortcuts, mounting, `<Saving>`, hidden redraw → `shortcuts_test.py`, `next_disk_test.py`, `mount_reject_test.py`, `saving_text_test.py`, `hidden_redraw_test.py`; key repeat of cursor up/down (`keyboard.asm`, a new caller of `KEYB$SCAN`) → `keyrepeat_test.py`; what the file browser draws and how it scrolls (`selectfile.asm`, `screen.asm`, `llist.asm`, the read path of the video RAM in `qnice_wrapper.vhd`) → `browser_scroll_test.py`; ROM and CRT loading → `jiffy_test.py`, `crt_unload_test.py`; warning windows and everything in `OSM_SEL_PRE`, `OSM_SEL_POST` and `OPTM_CB_SEL` → `warnings_test.py`. The whole firmware group is cheap enough to run in one go before a commit |
 | `strrom.asm`, `asm_strrom.sh`, the string ROM in `qnice_wrapper.vhd`, `IO$PUTS`, `LOG_STR`, `SCR$PRINTSTR` | `strrom_tool_test.py`, `strrom_sim_test.py` |
 | the FAT32 or SD card library of the QNICE Monitor (`M2M/QNICE/monitor/fat32_library.asm`, `sd_library.asm`), the SD card of the emulator (`M2M/QNICE/emulator/sd.c`) | `M2M/QNICE/test_programs/fat32_chain.py` (about 15 s), `fat32_lba.py`, `fat32_multiwrite.py`, plus the firmware group (the Shell contains the Monitor) |
-| menu definition (`config.vhd` `OPTM_*`, `C_MENU_*` in `mega65.vhd`) | `menu_test.py verify` and `run`, `tb_hdmi_raw_menu` |
+| menu definition (`config.vhd` `OPTM_*`, `C_MENU_*` in `mega65.vhd`) | `menu_test.py verify` and `run`, `tb_hdmi_raw_menu`; a setting that a warning window depends on (see `_WRN_STATE`) → `warnings_test.py` |
 | simulated cartridges (`crt_*.vhd`, `sw_cartridge_*.vhd`, `cartridge.vhd`) | `tb_crt_cacher`, `tb_crt_eject`; for the Action Replay (case 1 of `cartridge.vhd`) and for `cpu_data_in_proc`, `crt_we_o`, `crt_ioe_we_o`, `crt_iof_we_o` and `crt_ar_ram` in `main.vhd`: `tb_actionreplay` (`quick` while iterating, `all` and `negative` once), and the replay of `doc/dev-actionreplay/tools/` when a load from a drive matters. `cpu_data_in_proc` is also spliced by the benches of the hardware cartridge port (next rows): a new signal in it needs a tie-off in their generators |
 | clocks, NTSC, mode-change reset (`clk.vhd`, `video_modes_pkg.vhd`, `hr_core_speed`, `mode_change_reset_proc`) | `tb_ntsc`, which has four runners: `run.sh` (raster of the real VIC-II, dividers), `run_w1.sh` (clocks, `hr_core_speed`), `run_w2.sh` (video: `modes` and `py` for the mode records and the clock tables of the modes; its other parts are in the HDMI row below), `run_w3.sh` (mode-change reset) |
 | VIC-II (`video_vicII_656x.vhd`) | `tb_vic_timing`, `tb_ntsc` |
@@ -1596,6 +1619,7 @@ Notes:
 | A save lands in the wrong file, or a menu line shows a file that is not mounted or loaded | `HANDLE_MOUNTING` and `LOAD_IMAGE` (`M2M/rom/shell.asm`): the file handle of a drive (`HNDL_VD_FILES`, used by `FLUSH_CACHE` for the write-back) and the menu line may only change after `PREP_LOAD_IMAGE` accepted the file; test `M2M/rom/tests/mount_reject_test.py` |
 | The menu line of a drive shows a wrong text after `<Saving>` | `OPTM_CB_SHOW` (`M2M/rom/options.asm`, cases #2a and #2b): every drive has a parking slot at `@OPTM_HEAP_LAST` + drive number x `@SCR$OSM_O_DX`, and the last word of the slot keeps the "%s is replaced" flag of the parked text; budget check in `HELP_MENU`; memory map at `OPTM_HEAP` in `M2M/rom/shell_vars.asm`; test `M2M/rom/tests/saving_text_test.py` |
 | The key that ended the file browser reaches the C64 after a keyboard shortcut, or a shortcut reacts a third of a second late | `HM_KEYREAD` (`M2M/rom/shell_vars.asm`): `HANDLE_MOUNTING` sets it before it reads a key, `SC$SESSION` clears it, and `_HLP_DIRECT` (`M2M/rom/options.asm`) waits 333 ms before it reconnects the keyboard only if it is set; tests `M2M/rom/tests/shortcuts_test.py` and `mount_reject_test.py` |
+| A warning window appears although nothing was switched on, does not appear, comes back although its box was ticked, or a setting changes although the user left the window | `WARN_PRE` and `_WRN_STATE` (`CORE/m2m-rom/warnings_c64.asm`: the state of each warning before and after the selection), `OPTM_CB_SEL` from `_OPTMC_CANCEL` on (`M2M/rom/options.asm`), the invisible settings `OPTM_FLAG_*` (`config.vhd`; the size of the config file), `doc/dev-warnings/SPEC.md`; tests `M2M/rom/tests/warnings_test.py`, scenarios in `doc/dev-warnings/sim/` |
 | The menu shows an old state after a PRG or CRT was loaded by a keyboard shortcut | `_OPTM_GK_MNT` (`M2M/rom/options.asm`) updates the menu items and `M2M$CFM_DATA`, but its tail `_OPTM_GK_MNT_S` does not redraw the menu while `OPTM_DIRECT` is set; the next opening of the menu draws everything anew; tests `M2M/rom/tests/hidden_redraw_test.py` and `mount_reject_test.py` |
 | `.crt` won't load / parse | `crt_parser.vhd` (state machine + error codes), `sw_cartridge_wrapper.vhd` (QNICE side) |
 | `.crt` cart-id unsupported| `cartridge.vhd` `case to_integer(unsigned(cart_id_i))` at line 109 |
