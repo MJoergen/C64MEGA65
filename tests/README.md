@@ -5,6 +5,21 @@ Before releasing a new version we strive to run all regression tests described
 here. Since running through all the [demos](demos.md) takes some serious
 effort, it might be that we are not always doing it.
 
+Version WIP-V6-A32 - TBD
+------------------------
+
+@TODO: Test the warnings of issue #213. Before a setting with side effects is switched on, a window explains them, and you press Cursor left, right, up and down to go on; Space, Run/Stop or Enter goes back, and nothing changes. Everything else is WIP-V6-A31, so its test plan below still applies. The change is simulated and not yet tested on any hardware. Specification and record: `doc/dev-warnings/`.
+
+On one machine, about 10 minutes, with a `*.crt` and a `*.d64` at hand:
+
+* @TODO `Simulate 1750 REU 512KB`: the window appears. Space: the REU stays off and the running program continues. Again, then the four cursor keys (each name is highlighted): the REU is on and the C64 restarts. Switch it off: no window.
+* @TODO REU on and `Use hardware slot`, then load the `*.crt`: the window "REU and simulated cartridge" comes first. On R3/R3A it mentions the shared HyperRAM, on R6 it does not. After the four keys the file browser opens and the cartridge starts. Load another `*.crt`: no window.
+* @TODO The same with the keyboard shortcut `Load CRT` (F10) while a program runs: Space brings you back to the program, and it did not get the key.
+* @TODO The box, with the config file of this version on the SD card (a renamed older one does not work, the file is seven bytes longer now): F13 and then Enter ticks it. Go on with the four keys, close the menu, switch the MEGA65 off and on: this warning does not come back, the others still do.
+* @TODO `HDMI Frame Sync` > `Raw`: after the window, Cursor up and then Enter brings `Flicker-free` back without looking at the screen.
+* @TODO Start to save a program to the `*.d64` in BASIC, open the menu, and select another Kernal while the drive LED is yellow: the window "Please wait" appears and closes by itself, then the C64 restarts. The program is complete on the disk image.
+* @TODO RR-Net, JiffyDOS, a stereo SID with the right port DE00, `IEC: Use hardware port`: one look at each window. Is the text right and easy to understand?
+
 Version WIP-V6-A31 - TBD
 ------------------------
 

@@ -118,6 +118,11 @@ Version 6 - MONTH DAY, 2026
   (GitHub issues https://github.com/MJoergen/C64MEGA65/issues/225 and
    https://github.com/MJoergen/C64MEGA65/issues/226)
 
+* Warnings: Before you switch on the simulated REU, RR-Net, JiffyDOS or another
+  setting that can break software, the core explains the side effects and asks
+  you to confirm. You can switch off each warning for good.
+  (GitHub issue https://github.com/MJoergen/C64MEGA65/issues/213)
+
 * Unload a simulated cartridge (`*.crt`): press `Space` on the `CRT:` line of
   the on-screen menu. This is like pulling the cartridge out of the C64: the
   C64 restarts without it and the menu shows `CRT:<Load>` again.
