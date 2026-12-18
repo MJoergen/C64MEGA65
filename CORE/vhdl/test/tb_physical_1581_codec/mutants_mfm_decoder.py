@@ -1,20 +1,21 @@
 #!/usr/bin/env python3
-"""Mutants of the decoder's tolerance for a weak first sync byte (issue #257
-part E) that the benches have to reject.
+"""Mutants of the tolerance of the MFM decoder for a weak first sync byte
+(GitHub issue #257): each one has to be rejected by the benches.
 
-Each mutant is a textual patch of physical_1581_mfm_decoder.vhd; every
-pattern must occur as often as the entry says (once unless stated). A mutant
-runs against tb_physical_1581_mfm_decoder, or, where it changes only the
-historical columns of the generics, against tb_physical_1581_quantise_ab
-(bench 'ab'). The script first runs the bench on the unmodified decoder (it
-must pass), then every mutant, with nvc. A mutant has to be killed, except:
-  equivalent  a mutant whose equivalence is proved in its entry: it must
-              survive (if a bench kills it, the proof is wrong)
-  control     a patch that changes a comment only: it must survive
-It prints one line per run and "MUTANTS RESULT: PASS" when every mutant had
-its expected outcome.
+A mutant is a textual patch of physical_1581_mfm_decoder.vhd; every pattern
+has to occur as often as its entry says (once by default). It runs against
+tb_physical_1581_mfm_decoder, or against tb_physical_1581_quantise_ab (bench
+'ab') if it changes only the rejected variants of the A/B bench. First the
+unmodified decoder has to pass, then every mutant runs, with nvc. A mutant
+has to be killed, except:
+  equivalent  equivalence is proved in its entry: it has to survive
+  control     the patch changes a comment only: it has to survive
+Prints one line per run and "MUTANTS RESULT: PASS" if every mutant had its
+expected outcome.
 
 Usage: mutants_mfm_decoder.py <repo checkout> <absolute scratch dir> [name ...]
+
+done by sy2002 in 2026 and licensed under GPL v3
 """
 import os, re, shutil, subprocess, sys, time
 
@@ -102,8 +103,7 @@ MUTANTS = [
     ('pair_reanchors', 'a pair followed by FE re-anchors an open field',
      [("if G_RECORD_SEQUENCE_GATE and sync_cnt = 3 and byte_d = MARK_FE and state /= S_IDLE then",
        "if G_RECORD_SEQUENCE_GATE and (sync_cnt = 3 or (tol_off_i = '0' and sync_cnt = 2)) and byte_d = MARK_FE and state /= S_IDLE then")]),
-    # ---- the mutants of the independent review (tb_rc_extra of SP/rc_work), all
-    # ---- killed by tb_physical_1581_mfm_decoder unless marked otherwise
+    # ---- more mutants, killed by tb_physical_1581_mfm_decoder unless marked otherwise
     ('tol_id_kept_on_fe', 'an ordinary FE does not clear the mark of a pair ID',
      [("""                    state <= S_ID_C;
                     data_armed <= '0';
@@ -164,17 +164,12 @@ MUTANTS = [
                 data_preamble_ok <= '0';
               end if;
             elsif sync_gap_age = C_QUANT_A1_SPACING then""")]),
-    # Equivalent: rst_i leaves crc_mark_pend, so a reset in the two clocks
-    # after a mark on a pair lets the pending mark byte reach the CRC engine
-    # after the reset. The engine is not reset by rst_i, and its value before
-    # the next train is not defined by the decoder's contract: every field
-    # starts with crc_reset at the first candidate of its train, which clears
-    # the value and the buffered byte, and that candidate comes at least four
-    # gaps (more than 500 clocks) after the reset, long after the 1 + 8
-    # clocks of the stray feed. id_crc_ok_o and data_crc_ok_o are therefore
-    # those of the unmodified decoder in every field; only crc_value_o, a
-    # diagnostic tap that is defined at id_valid_o and data_end_o, differs
-    # between the reset and the next first candidate.
+    # Equivalent: rst_i does not clear crc_mark_pend, so after a reset in the two
+    # clocks after a mark on a pair the pending mark byte still reaches the CRC
+    # engine. That changes no verdict: every field starts with crc_reset at the
+    # first candidate of its train, at least four gaps (500 clocks) after the
+    # reset and long after the 1 + 8 clocks of the stray feed. Only the
+    # diagnostic tap crc_value_o differs until then.
     ('pend_kept_by_reset', 'decoder reset does not clear the pending mark feed',
      [("        crc_mark_pend <= 0;\n        tol_id <= '0';\n      else",
        "        tol_id <= '0';\n      else")],

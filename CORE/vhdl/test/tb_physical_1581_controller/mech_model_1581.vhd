@@ -1,71 +1,29 @@
 -------------------------------------------------------------------------------
--- mech_model_1581.vhd   (simulation only -- NOT synthesizable, NOT for the core)
+-- mech_model_1581.vhd: model of a 3.5" DD mechanism with a formatted disk
 --
--- Behavioural model of the "other side" of the MEGA65's internal 34-pin floppy
--- connector: a PC-style 3.5" DD mechanism plus a formatted DD-MFM disk. It is
--- driven by the physical_1581 controller's Shugart-style control pins and it
--- talks back with the sensor lines and a continuous stream of active-low RDATA
--- flux. Its only purpose is to exercise the controller and the read decoder in
--- GHDL without hardware.
+-- The other side of the floppy connector, for simulation only. It follows the
+-- control pins (active low; step direction '1' = toward track 0; f_side1 '0' =
+-- side 0) and answers with the sensor lines and active-low RDATA flux. DD only,
+-- f_density_i is ignored. The disk contents come from golden_1581_pkg.
 --
--- It NEVER touches the connector outside the documented polarity (recon_map.md
--- sec 6 / DESIGN.md sec 9):
---   * f_motora_i / f_selecta_i / f_step_i : active-low  ('0' = on / selected / step)
---   * f_stepdir_i : '1' = toward track 0 (decrement cyl); '0' = toward higher cyl
---   * f_side1_i   : '0' = side 0 ; '1' = side 1  (empirical, from real media:
---     the pin-LOW surface carries the H=0 IDs = the D81 first half; the 1581
---     wires PA0 straight to this line and PA0=0 selects logical side 0)
---   * f_index_o / f_track0_o / f_writeprotect_o / f_diskchanged_o : active-low
---   * f_rdata_o   : active-low flux (one low pulse per MFM channel-bit "1")
+-- G_WRITABLE = false (default): RDATA is generated anew every revolution, ten
+--   records per track, the index runs on its own. A write is a fatal error.
+--   cfg_badcrc_sec_i and cfg_deleted_sec_i spoil the data CRC of a sector or
+--   give it the mark F8, sampled as the sector goes out (one pass only).
+-- G_WRITABLE = true: a rotating flux store on its own 50 MHz timebase (aligned
+--   with a bench clock that starts at '0' with a 10 ns half period). Each track
+--   holds one edge per slot of 50 cycles with a generation (0 = seed, n = the
+--   n-th WGATE window) and is seeded with seed_payload when it first passes
+--   the head. While WGATE is low the erase sweeps, every WDATA fall is stored
+--   and RDATA echoes WDATA (the head reads its own write current, the worst
+--   case for the decoder). The ports below give WGATE windows, WDATA pulse
+--   widths, edge counts and a dump of a track for wr_twin.py.
+-- G_IDX_HIDE (both modes): the index line is masked from a step pulse until
+--   cfg_idx_hide_i after its end, so a train of steps hides it (the disk keeps
+--   turning). Details: doc/developers/the-1581-book.md,
+--   section "Trap: index pulses that pause while the head steps"
 --
--- Disk contents come from golden_1581_pkg so the read path can be checked
--- byte-for-byte. DD only (250 kbit/s, MFM 2 us half-cell) -- f_density_i is
--- observed but has no effect.
---
--- Two modes (generic G_WRITABLE):
---   false (default): the procedural read-only generator -- RDATA is
---     regenerated every 193.28 ms from golden_1581_pkg, the index free-runs
---     independently. Unchanged; f_wgate_i must stay '1' (fatal otherwise).
---     Two test options, both off by default: cfg_badcrc_sec_i /= 0 writes the
---     data field of that sector with a wrong CRC (sampled when the CRC bytes
---     of the sector go out, so a testbench can spoil a single pass), and
---     cfg_deleted_sec_i /= 0 gives that sector the deleted data mark F8
---     (sampled at its data mark; the CRC covers the mark as written).
---   true: a LIVE ROTATING FLUX STORE (the AExp tb_fdd_write p_disk model,
---     ported). An internal 50 MHz timebase (20 ns, phase-aligned with a
---     testbench clock started at '0' with a 10 ns half period) turns the
---     spindle: pos = cycles since the index, period G_INDEX_PERIOD; the index
---     is low for G_INDEX_LOW at pos 0 while spinning. Per (cylinder, side) a
---     track holds one slot per 50 cycles, each with at most one flux edge
---     (its exact cycle position) and a generation stamp (0 = seed, n = the
---     n-th WGATE window). A track is seeded lazily, the first time it is under
---     the spinning head, from seed_payload(0, ...) = golden_payload in the
---     C_SEED_* layout of golden_1581_pkg (seed_req_i re-seeds with any key).
---     Playback: one active-low RDATA pulse of 400 ns (the generator's width)
---     per stored edge passing the head while WGATE is high. Writing: while
---     WGATE is low the erase sweeps at cycle granularity (an edge exactly
---     under the head is wiped) and every WDATA falling edge is stored with the
---     window's generation; meanwhile RDATA echoes WDATA (a head reading its
---     own write current, the worst case for the controller's decoder hold).
---     Instruments: WGATE windows (open position, length
---     in cycles, generation), a WDATA pulse-width census inside WGATE, a fatal
---     assert on WDATA low while WGATE is high, span queries (seed / new edge
---     counts) and a text dump of a track's edge list for wr_twin.py.
---
--- Option for both modes (generic G_IDX_HIDE, off by default): a mechanism
--- that withholds its index pulses while the head steps. The index output is
--- held inactive from the leading edge of a step pulse until cfg_idx_hide_i
--- after its trailing edge; the next step pulse within that time extends it.
--- A train whose pulses follow each other closer than cfg_idx_hide_i
--- therefore hides the index from its first pulse until cfg_idx_hide_i after
--- its last one: with cfg_idx_hide_i = step pace + hold time this is the
--- window of doc/dev-fdd/tools/part_e/mfcwt_74/h257.py (the Type-I command
--- plus the hold time). Only the output line is masked: the spindle, the
--- flux and the position keep turning, and an index pulse that is low when
--- the mask ends shows from then on. cfg_idx_hide_i is read at every step
--- pulse, so a bench can change it between trains.
---
--- C64MEGA65 project, GPLv3.
+-- done by sy2002 in 2026 and licensed under GPL v3
 -------------------------------------------------------------------------------
 library ieee;
 use ieee.std_logic_1164.all;
@@ -87,7 +45,7 @@ entity mech_model_1581 is
     -- driven BY the controller (we only observe these) ----------------------
     f_motora_i        : in  std_logic;    -- active-low: '0' = motor on
     f_selecta_i       : in  std_logic;    -- active-low: '0' = drive selected
-    f_side1_i         : in  std_logic;    -- '1' = side 0, '0' = side 1
+    f_side1_i         : in  std_logic;    -- '0' = side 0, '1' = side 1
     f_stepdir_i       : in  std_logic;    -- '1' = toward trk0, '0' = toward higher cyl
     f_step_i          : in  std_logic;    -- active-low step pulse (move on the pulse)
     f_density_i       : in  std_logic;    -- observed only (DD fixed)
@@ -150,7 +108,7 @@ architecture sim of mech_model_1581 is
   signal idx_raw  : std_logic := '1';
   signal idx_hide : boolean   := false;
 
-  -- True while the disk is actually spinning under the (selected) head.
+  -- True while the disk spins under the selected head
   function spinning(mot, sel, pres : std_logic) return boolean is
   begin
     return mot = '0' and sel = '0' and pres = '1';
@@ -227,13 +185,12 @@ begin
   end process config_proc;
 
   ---------------------------------------------------------------------------
-  -- G_WRITABLE = false: the procedural read-only generator (unchanged).
+  -- G_WRITABLE = false: the read-only generator
   ---------------------------------------------------------------------------
   g_ro : if not G_WRITABLE generate
   ---------------------------------------------------------------------------
-  -- Index. Constant G_INDEX_PERIOD period; a G_INDEX_LOW active-low pulse is
-  -- emitted only while the disk is spinning (checked at the pulse instant).
-  -- Free-runs independently of the flux -- exact alignment is not required.
+  -- Index: a G_INDEX_LOW pulse every G_INDEX_PERIOD while the disk spins. It
+  -- is not aligned with the flux, the controller does not need that.
   ---------------------------------------------------------------------------
   index_proc : process
   begin
@@ -249,10 +206,8 @@ begin
   end process index_proc;
 
   ---------------------------------------------------------------------------
-  -- Read flux. While spinning, continuously emit the current track: ten
-  -- standard DD-MFM records (ID + 512-byte data), geometry re-sampled at the
-  -- top of every revolution so a step between revolutions takes effect. When
-  -- not spinning, RDATA idles high.
+  -- Read flux: while the disk spins, ten records (ID + 512 bytes of data) of
+  -- the current track. Cylinder and side are sampled once per revolution.
   ---------------------------------------------------------------------------
   flux_proc : process
     variable prev : std_logic := '0';     -- MFM previous-data-bit state
@@ -399,8 +354,8 @@ begin
       variable cnt_s, cnt_n : integer;
       variable p, s    : integer;
 
-      -- MFM channel word of a byte after carried bit prev (independent of the
-      -- DUT encoder: the seed is built here from first principles)
+      -- MFM channel bits of a byte after the data bit prev (written here from
+      -- scratch, independent of the encoder under test)
       procedure lay_byte(variable fl, gn : inout t_slots_ptr; variable k : inout integer;
                          b : in integer; variable prev : inout integer) is
         variable d, c : integer;
@@ -606,9 +561,8 @@ begin
         end if;
         wd_prev := f_wdata_i;
 
-        -- playback: one RDATA pulse per stored edge while reading. While
-        -- WGATE is low the head echoes the write current onto RDATA (the
-        -- worst case for the controller's decoder hold, WRITE-SPEC 6.4)
+        -- playback: one RDATA pulse per stored edge. While WGATE is low the
+        -- head echoes the write current onto RDATA (see header)
         if f_wgate_i = '0' then
           f_rdata_o <= f_wdata_i;
           pulse     := 0;

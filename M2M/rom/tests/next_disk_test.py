@@ -3,10 +3,10 @@
 Headless test of the selection logic of the Next disk feature (VD_NEXT_DISK).
 
 VD_NEXT_DISK (../vdrives.asm) mounts the disk image that follows the mounted
-one in its folder, in exactly the order and with exactly the filter of the
-file browser. Its building blocks are DIRBROWSE_READ, which now also stores
-the start cluster of every entry in the list, and DIRBROWSE_NEXT, which walks
-the ring of files in that list (../dirbrowse.asm).
+one in its folder, in the order and with the filter of the file browser. Its
+building blocks are in ../dirbrowse.asm: DIRBROWSE_READ, which stores the
+start cluster of every entry in the list, and DIRBROWSE_NEXT, which walks the
+ring of files in that list.
 
 This script
 
@@ -25,8 +25,10 @@ Run it from anywhere:
 
     python3 next_disk_test.py
 
-Requires the QNICE toolchain and the monitor to be built for the host
-platform, see AGENTS.md section 7.
+Requires the QNICE toolchain and the monitor built for the host platform,
+see README.md in this folder.
+
+done by sy2002 in 2026 and licensed under GPL v3
 """
 
 import functools
@@ -68,7 +70,7 @@ def D(name, children):
     return {"name": name, "dir": True, "attr": ATTR_DIR, "children": children}
 
 
-# The directory entries are deliberately not in sorted order.
+# The directory entries are not sorted: the browser has to sort them.
 TREE = [
     F("ROOT1.D64"),
     F("root2.d64"),                     # 8.3 with the lower case flags

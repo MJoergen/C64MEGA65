@@ -5,7 +5,7 @@
 -- processes audio_stereo_mix_proc and audio_volume_proc verbatim out of the current
 -- CORE/vhdl/main.vhd into the two marker lines below and fails if it cannot find them. The bench
 -- reads the vectors that golden.py writes (an independent transcription of aud_mix_top from
--- MiSTer's sys/audio_out.sv plus the master volume) and compares both channels bit by bit.
+-- MiSTer's sys/audio_out.v plus the master volume) and compares both channels bit by bit.
 --
 -- Phase 1 applies every vector for two clock cycles and checks it at the end of the second one
 -- (the arithmetic). Phase 2 pins the latency: it streams one new sample per clock cycle, in blocks

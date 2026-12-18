@@ -4,27 +4,20 @@
 #
 #   CORE/vhdl/test/tb_paddles/run.sh [identity|atari|mixed|modes|powerup|synth|mutants|all] [--keep]
 #
-#   identity  both mode inputs '0' at every latch tick: every output of the DUT equal to that of the
-#             file of the base commit (the reference, its comparator inputs through two flip-flops)
-#             at all times, 2000 measuring cycles with random and non-monotonic comparator signals,
-#             random joystick inputs and mode pulses, then 100 cycles with random Amiga inputs
-#   (the reference is the file of the base commit in all parts; the synchronizer of the DUT
-#   corresponds to the two flip-flops in front of it)
-#   atari     both sockets in Atari mode: non-monotonic signals against the observer, charge times
-#             from 0 to 600 us against the formula, the observer and half the C64 result of the
-#             reference; every result from 0 to 255
-#   mixed     socket a C64 and b Atari, and the other way round: the C64 socket equal to the
-#             reference cycle by cycle (charge times, a 1351 for every p, random signals)
-#   modes     2000 cycles with random changes of the modes at random clock cycles
+#   identity  both sockets in C64 mode: every output equal to that of the reference at all times
+#   atari     both sockets in Atari mode: against the observer, the formula and the reference
+#   mixed     one socket in each mode: the C64 socket equal to the reference cycle by cycle
+#   modes     random changes of the modes at random clock cycles
 #   powerup   the first cycles after power-up with the modes 00, 11, 01, 10 and random changes
-#   synth     ghdl --synth of mouse_input: no error, no latch, async_reg on both synchronizer
-#             stages in the netlist, flip-flop count; mutants with a latch and without async_reg
-#             must fail
-#   mutants   mutants of mouse_input.vhdl that the bench must reject
+#   synth     ghdl synth of mouse_input: no latch, async_reg on both synchronizer stages,
+#             flip-flop count; two mutants (a latch, no async_reg) must fail
+#   mutants   mutants of mouse_input.vhdl that the bench must reject (list: mutant_def below)
 #   all       everything (default)
+#   --keep    keep the build directory
 #
-# At most two simulations run at the same time. Ends with "RESULT: PASS" (exit status 0) or
-# "RESULT: FAIL ..." (exit status 1). Requirements: GHDL 5.1.1 (/usr/local/bin/ghdl or $GHDL),
+# The reference is mouse_input.vhdl of the base commit with its comparator inputs through two
+# flip-flops. At most two simulations run at the same time. Ends with "RESULT: PASS" (exit status 0)
+# or "RESULT: FAIL ..." (exit status 1). Requirements: GHDL 5.1.1 (/usr/local/bin/ghdl or $GHDL),
 # python3, git. Runtime of "all" about 9 minutes.
 #
 # done by sy2002 in 2026 and licensed under GPL v3
@@ -35,7 +28,7 @@ HERE=$(cd "$(dirname "$0")" && pwd)
 REPO=$(cd "$HERE/../../../.." && pwd)
 GHDL=${GHDL:-/usr/local/bin/ghdl}
 GF="--std=08 -frelaxed"
-BASE=6845596        # WIP-V6-A25: mouse_input.vhdl without the Atari mode
+BASE=6845596        # mouse_input.vhdl before the Atari mode
 SRC="$REPO/M2M/vhdl/controllers/M65/mouse_input.vhdl"
 BENCH="$HERE/tb_paddles_pkg.vhd $HERE/tb_paddles_board.vhd $HERE/tb_paddles.vhd"
 

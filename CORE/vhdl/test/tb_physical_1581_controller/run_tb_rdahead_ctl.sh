@@ -1,47 +1,29 @@
 #!/usr/bin/env bash
 # --------------------------------------------------------------------------------------------------
-# run_tb_rdahead_ctl.sh -- read-ahead integration of the physical 1581 controller (issue #257)
+# run_tb_rdahead_ctl.sh: the read-ahead inside the internal 1581 controller (GitHub issue #257)
 #
 #   CORE/vhdl/test/tb_physical_1581_controller/run_tb_rdahead_ctl.sh [--keep]
+# Runs tb_physical_1581_rdahead_ctl.vhd on physical_1581_controller.vhd, then on 18 mutants of the
+# controller that the bench has to reject:
 #
-# Runs tb_physical_1581_rdahead_ctl.vhd (the controller, the read-ahead engine and the read FIFO
-# on a synthetic record stream, decoder_stub_1581.vhd in place of the MFM decoder) against
-# physical_1581_controller.vhd, then against 18 mutants of the controller, each of which the bench
-# has to reject:
+#   kill     survives a step, Force Interrupt, a write, Read Address, a side or a disk change
+#   adopt    another cylinder taken; the capture under way copied; buffer busy only in RD_COPY
+#   copy     a served sector is not released; no done gap; Force Interrupt does not end the copy;
+#            one push per clock; a dropped push does not fail the copy
+#   other    no arm after a clean Read Sector; the copy does not report the held deleted flag; a
+#            live read takes that flag at the data mark; a sector held far longer than 24 ms
 #
-#   kill     the engine survives a step; a Force Interrupt; a write operation that resets nothing
-#            (the read FSM term alone); a Read Address or Verify (the read FSM term and the decoder
-#            reset); a side change (the side terms and the decoder reset); a disk change
-#   adopt    a held sector of another cylinder is taken; RD_ADOPT copies the buffer while the
-#            capture is still under way; the buffer belongs to the copy only from RD_COPY on (a
-#            data mark in the commit clock starts a capture into it)
-#   copy     a served sector is not released; no done gap after a copy; a Force Interrupt does not
-#            end the copy; one push per clock (the registered buffer read lags the address); a
-#            dropped push does not fail the copy
-#   arm      no arm after a clean Read Sector
-#   deleted  the copy does not report the flag of the held sector; a live read reports the flag
-#            that the decoder shows at the data mark (the one of the field before)
-#   age      the engine holds a sector far longer than 24 ms
+# No bench can tell these changes from the controller: kill without the side terms (the decoder
+# reset follows one clock later), the decoder reset (each cause has its own term), the motor or the
+# READY term (READY falls long after the age limit); arm after a Read Address; commit without the
+# kill check; RD_ADOPT without its 40 ms bound (the 24 ms DAM timeout comes first); no clocks
+# between copy and done (the 512 pushes keep the done behind the bytes).
 #
-# Not run, because no bench can tell them from the controller (each line: the change, the reason):
-#   kill without the side terms        a side change also resets the decoder, one clock later
-#   kill without the decoder reset     every decoder reset comes with a live search, a write
-#                                      session or a side change, each of which has its own term
-#   kill without the motor term        a motor stop drops READY in the next clock
-#   kill without the READY term        READY falls with a motor stop, or 500 ms after the index
-#                                      pulses stopped, long after the engine released its sector
-#                                      by age (and a removed disk sets the disk-change line)
-#   arm after a Read Address as well   safe (the medium has not changed) and without effect: the
-#                                      Read Address returns the ID that has just passed
-#   commit without the kill check      the only window is the one clock between acceptance and
-#                                      commit, and the sector was captured before it
-#   RD_ADOPT without its 40 ms bound   the engine ends every capture first (DAM timeout, 24 ms)
-#   no clocks between copy and done    the 512 pushes before the done already keep it behind the
-#                                      bytes; the gap is margin
-#
+# Needs GHDL 5.1.1 ($GHDL, default /usr/local/bin/ghdl), python3. About 12 min. --keep keeps the
+# build directory.
 # Ends with "RESULT: PASS" (exit status 0) or "RESULT: FAIL ..." (exit status 1).
-# Requirements: GHDL 5.1.1 (/usr/local/bin/ghdl or $GHDL), python3. Runtime about 12 minutes
-# (19 simulations of up to 80 seconds each, one after the other).
+#
+# done by sy2002 in 2026 and licensed under GPL v3
 # --------------------------------------------------------------------------------------------------
 
 set -u

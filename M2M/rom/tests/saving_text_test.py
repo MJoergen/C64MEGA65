@@ -1,73 +1,40 @@
 #!/usr/bin/env python3
 """
-Headless test: the text that <Saving> replaces in the menu line of a virtual
+Emulator test: the text that <Saving> replaces in the menu line of a virtual
 drive comes back to its own line (OPTM_CB_SHOW in M2M/rom/options.asm).
 
 While the write cache of a mounted drive is dirty, its menu line shows
-OPTM_S_SAVING ("<Saving>"). OPTM_CB_SHOW parks the text of the line in a
-parking slot behind the "%s" slots of OPTM_HEAP and sets the "%s is replaced"
-flag of the line to 2; when the cache is clean again, it copies the parked
-text back. Every virtual drive has a parking slot of its own (the slot of
-drive n is @OPTM_HEAP_LAST + n x @SCR$OSM_O_DX), so drives 8 and 9 can save at
-the same time, and HELP_MENU reserves VDRIVES_NUM parking slots in its check
-of the heap budget. The last word of a parking slot keeps the flag of the
-parked text: a keyboard shortcut can mount a disk image while the menu is
-invisible, so the line can still hold the bare file name that
-HANDLE_MOUNTING stored (flag 0) when it is parked, and such a name must come
-back as the complete line with its label.
+OPTM_S_SAVING ("<Saving>"). OPTM_CB_SHOW parks the text of the line in the
+parking slot of the drive (@OPTM_HEAP_LAST + n x @SCR$OSM_O_DX, behind the
+"%s" slots of OPTM_HEAP), sets the "%s is replaced" flag of the line to 2 and
+copies the text back when the cache is clean. One slot per drive lets drives
+8 and 9 save at the same time; HELP_MENU reserves them in its heap budget.
+The last word of a parking slot keeps the flag of the parked text: after a
+keyboard shortcut mounted an image with the menu invisible, the line holds
+the bare file name (flag 0), which must come back as the complete line.
 
-The script cuts the real code out of the sources on every run:
+The script cuts the real OPTM_CB_SHOW with _OPTM_CBS_REPL, the budget check
+of HELP_MENU, M2M$RPL_S, the block of HANDLE_MOUNTING that stores the file
+name, OPTM_NL and FN_ELLIPSIS out of the sources on every run and links them
+against stubs for the drives, the CRT/ROM items, the summaries, LOG_HEAP2
+and FATAL (SAVE_DEVSEL and RESTORE_DEVSEL are the real ones).
 
-  * OPTM_CB_SHOW with its helper _OPTM_CBS_REPL      (M2M/rom/options.asm)
-  * the budget check of HELP_MENU, from the "%s" demand to the heap check
-                                                      (M2M/rom/options.asm)
-  * M2M$RPL_S                                        (M2M/rom/tools.asm)
-  * the block of HANDLE_MOUNTING that stores the file name in the menu line
-    slot                                             (M2M/rom/shell.asm)
-  * OPTM_NL (menu.asm) and FN_ELLIPSIS (strings.asm)
+The emulator has no config.vhd device, so M2M$RAMROM_DEV and M2M$RAMROM_4KWIN
+become RAM variables, every stub leaves the selection as its real routine
+does, and the reads of OPTM_S_MOUNT, OPTM_S_SAVING and OPTM_S_CRTROM ask a
+stub that returns the string only for the right selection. Probes report a
+wrong selection in front of the reads of the menu groups. Not covered: the
+reads of the real VD_DRVNO and CRTROM_M_NO, which are stubs.
 
-It links them against stubs for everything else: the virtual drives
-(VD_DRVNO, VD_MOUNTED, VD_DRV_READ; the last two also overwrite R9 to R12),
-the CRT/ROM items, SUBMENU_SUMMARY and OPTM_SUMM_SCAN, LOG_HEAP2 (prints the
-demand in R10) and FATAL; SAVE_DEVSEL and RESTORE_DEVSEL are the real ones
-from M2M/rom/tools.asm.
-
-The device selection: the emulator has no config.vhd device, so the selector
-registers M2M$RAMROM_DEV and M2M$RAMROM_4KWIN become RAM variables in the
-extracted code. Every stub leaves the selection exactly as its real routine
-does: VD_DRVNO and CRTROM_M_NO select config.vhd with the window of the
-mount items or of the CRT/ROM items, VD_MOUNTED the device of the virtual
-drives with VD_WIN_CAD, VD_DRV_READ that device with the window of the drive,
-the others do not change it. Each redraw starts with a selection that is
-wrong for every read, and each further line starts with what the line before
-it left. The three reads of a string window (OPTM_S_MOUNT, OPTM_S_SAVING,
-OPTM_S_CRTROM, taken from config.vhd) become a call of a stub that prints
-the selection and returns what the selected device and window hold: one of
-the three strings, or a marker for every other selection. The menu groups
-sit in the M2M$RAMROM_DATA window whatever is selected, because the emulator
-cannot switch it; instead, a probe in front of the two reads of the groups
-in OPTM_CB_SHOW, and the stubs of SUBMENU_SUMMARY and OPTM_SUMM_SCAN (whose
-real routines read the groups through the window), report every selection
-other than config.vhd with M2M$CFG_OPTM_GROUPS. What stays uncovered: the
-reads of the mount items and the CRT/ROM items by the real VD_DRVNO and
-CRTROM_M_NO, which are stubbed.
-
-Two configurations run in the QNICE emulator: the real numbers of this core
-(two drives, menu width 27) and three drives with a width of 20. Each first
-runs the budget block for several counts of drives, submenus, CRT/ROMs and
-widths (heap large enough, exactly large enough, one word too small; LOG_HEAP2,
-OPTM_HEAP_LAST, FATAL with the overrun, registers), and then scripted
-sessions of mounts, dirty and clean write caches and redraws of the menu
-(every "%s" line through OPTM_CB_SHOW): two drives that save at the same
-time and finish in every order, one drive alone, redraws while dirty, names
-that fit, get an ellipsis or have the longest form that HANDLE_MOUNTING
-stores, unmounted drives, loaded and empty CRT/ROM lines and submenu lines,
-and bare file names that are parked (also on two drives at once and next to
-a parked complete line).
-After every step the testbed dumps all slots, the parking slots and a guard
-area before and behind them word by word. An independent model of the
-intended behavior computes the expected trace. Then the script applies
-mutants to the extracted code; each must make the comparison fail.
+Two configurations run: this core (two drives, menu width 27) and three
+drives with width 20. Each runs the budget check for several counts and
+widths (large enough, exactly large enough, one word too small), then
+sessions of mounts, dirty and clean caches and redraws: two drives that save
+at the same time and finish in every order, names that fit or get an
+ellipsis, unmounted drives, CRT/ROM and submenu lines, and parked bare file
+names. After every step the testbed dumps all slots, the parking slots and a
+guard area around them; an independent model computes the expected trace.
+Then MUTANTS of the extracted code must each make the comparison fail.
 
 Usage:  python3 saving_text_test.py        (ends with "RESULT: PASS")
         python3 saving_text_test.py --keep (keeps the work folder with the
@@ -1241,8 +1208,8 @@ BUDGET = ("MOVE    SCR$OSM_O_DX, R8        ; demand: R9 is still the" + I +
           "ADD     @R11, R9                ; virtual drive and multiply" + I +
           "SYSCALL(mulu, 1)                ; with @SCR$OSM_O_DX")
 
-# Equivalent mutants: the firmware behaves exactly the same with them, so no
-# test can catch them; they were tried and are no gaps of this test:
+# Equivalent mutants: the firmware behaves the same with them, so no test can
+# catch them:
 #   * the parked flag written before the strcpy of case #2a: the flag word of
 #     the parking slot is free or receives the zero terminator of the longest
 #     bare file name, which equals the flag 0

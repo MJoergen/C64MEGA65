@@ -2,28 +2,29 @@
 """
 Headless regression test for the write-cache check of ROSM_SAVE (options.asm).
 
-Background: VD_DRV_READ takes the virtual drive number in R8 and returns its
-result in that very register. The loop in ROSM_SAVE that walks all virtual
-drives before saving the on-screen-menu settings therefore must not use R8 as
-its loop counter, otherwise it never terminates as soon as there are two or
-more virtual drives whose write cache is clean, and QNICE freezes the moment
-the user closes the menu (upstream M2M issue #58).
+VD_DRV_READ takes the virtual drive number in R8 and returns its result in the
+same register. The loop in ROSM_SAVE that checks all drives before it saves
+the settings must therefore not count in R8. Otherwise it never ends as soon
+as two or more drives have a clean write cache, and QNICE freezes when the
+user closes the menu (upstream M2M issue #58).
 
-This script assembles two variants of the same testbed against a stub of
-VD_DRV_READ that reproduces the destructive R8 behavior, runs both in the
-QNICE emulator and checks that
+The script builds rosm_save_test.asm twice against a stub of VD_DRV_READ that
+overwrites R8, runs both in the QNICE emulator and checks that
 
-    * the current loop terminates for every drive count from 1 to 15 and
-      still detects a dirty write cache, and
-    * the old loop hangs for two clean drives while it terminates for one,
-      which is why the bug stayed unnoticed in cores with a single vdrive.
+    * the loop of options.asm terminates for 1 to 15 clean drives and still
+      detects a dirty write cache, and
+    * the old loop hangs for two clean drives but not for one (this is why
+      the bug went unnoticed in cores with a single drive). If it does not
+      hang, the testbed does not reproduce the bug.
 
 Run it from anywhere:
 
     python3 rosm_save_test.py
 
-Requires the QNICE toolchain to be built for the host platform, see
-AGENTS.md section 7.
+Requires the QNICE toolchain built for the host platform, see README.md in
+this folder.
+
+done by sy2002 in 2026 and licensed under GPL v3
 """
 
 import os
@@ -75,7 +76,7 @@ def main():
         if not os.path.exists(tool):
             sys.exit("FAIL: missing %s -- build the QNICE toolchain first" % tool)
 
-    # ---- the loop as it is today: must terminate in every case ------------
+    # ---- the loop of options.asm: must terminate in every case ------------
     out = assemble("rosm_save_fixed_test")
     stdout, timed_out = run(out, HANG_TIMEOUT)
     if timed_out:
@@ -93,7 +94,7 @@ def main():
     print("PASS: current loop terminates for 1..15 clean drives "
           "and still detects a dirty write cache")
 
-    # ---- the loop before the fix: must hang for two clean drives ----------
+    # ---- the old loop of issue #58: must hang for two clean drives --------
     out = assemble("rosm_save_old_test")
     stdout, timed_out = run(out, HANG_TIMEOUT)
     if not timed_out:

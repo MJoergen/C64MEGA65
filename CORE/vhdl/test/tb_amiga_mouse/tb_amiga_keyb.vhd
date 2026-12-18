@@ -1,36 +1,26 @@
 ----------------------------------------------------------------------------------------------------
--- Amiga mouse bench (GitHub issue #190), part 3: the MEGA key for the right click (SPEC.md
--- section 5.1)
+-- Amiga mouse bench (GitHub issue #190), part 3: the MEGA key for the right click
 --
 -- DUT: the keyboard chain m2m_keyb -> mega65kbd_to_matrix -> matrix_to_keynum (with kb_matrix_ram)
--- at the PAL core clock. Around it the behavioral MEGA65 keyboard of ../tb_capslock: after each
--- sync pulse (kio8 held high) it puts one bit per kio8 clock on kio10, bit n = key n, low active;
--- bit 72 is the Caps Lock state. G_OFFSET aligns the model with the sampling of mega65kbd_to_matrix.
+-- at the PAL core clock, fed by the behavioral MEGA65 keyboard of ../tb_capslock (a copy, so that the
+-- two benches stay independent): after each sync pulse one bit per kio8 clock on kio10, bit n = key n,
+-- low active, bit 72 Caps Lock. G_OFFSET aligns the model with the sampling of mega65kbd_to_matrix.
 --
--- G_PART = "keyb": beside the DUT runs m2m_keyb_prev, the entity of commit 756677a (before the
--- MEGA key output), renamed by run.sh, with the same inputs; its kio8 is left to the model of the DUT.
--- Checks:
--- * at every event of an output and at every falling clock edge: kio8_o, kio9_o, key_num_o,
---   key_pressed_n_o, capslock_n_o and qnice_keys_n_o of the DUT are those of m2m_keyb_prev
--- * at every rising clock edge: mega_key_n_o is '0' or '1'; it changes only at an edge that ends a
---   clock cycle in which key_num_o is 61; at such an edge with enable_core_i at '1' it takes the
---   value of key_pressed_n_o of that cycle; before the first such edge it is '1'; while
---   enable_core_i is '0', key_pressed_n_o is '1'
--- * the MEGA key in the model, pressed and released at random phases, with enable_core_i at '1'
---   and at '0': mega_key_n_o follows within C_MAX_PRESS and C_MAX_RELEASE (the delays are measured
---   and reported);
---   with enable_core_i at '0' key_pressed_n_o stays '1'
--- * each of the other 79 key bits alone and all of them together: mega_key_n_o stays '1', while
---   the scan reports the pressed key (keys 2 to 79; bits 0 and 1 are not stored, see
---   mega65kbd_to_matrix.vhdl); with all of them held, the MEGA key still works
--- * Caps Lock and the LED inputs change now and then, so that all outputs move
+-- G_PART = "keyb": beside the DUT runs m2m_keyb_prev (commit 756677a, before the MEGA key output,
+-- renamed by run.sh) with the same inputs. Checks:
+-- * all old outputs of the DUT equal those of m2m_keyb_prev
+-- * mega_key_n_o changes only at the edge that ends a cycle with key_num_o = 61, then takes
+--   key_pressed_n_o if enable_core_i is '1'; it is '1' before the first such edge; while
+--   enable_core_i is '0', key_pressed_n_o stays '1'
+-- * the MEGA key pressed and released at random phases: mega_key_n_o follows within C_MAX_PRESS and
+--   C_MAX_RELEASE (the delays are reported)
+-- * every other key alone and all together: mega_key_n_o stays '1', the scan reports the keys 2 to
+--   79 (bits 0 and 1 are not stored by mega65kbd_to_matrix), the MEGA key still works
 -- G_START = true: the MEGA key is held from power-up.
 --
--- G_PART = "e2e": the DUT and the real debouncer connected as in framework.vhd (mega_key_n_o to
--- mega_key_n_i, the same clock), socket 0 in Amiga mode with the switch on, the paddle inputs of an
--- Amiga mouse without pull-ups: the MEGA key is pressed in the keyboard model, then the fire pin of
--- socket 0 is pulled low: the up line of C64 port 1 goes low and its fire line never leaves '1',
--- also when the key is released during the press; a press without the key is a left click.
+-- G_PART = "e2e": the DUT and the real debouncer connected as in framework.vhd, socket 0 in Amiga
+-- mode with the switch on: MEGA key, then fire: the up line of C64 port 1 goes low and its fire line
+-- stays '1', also when the key is released during the press; without the key it is a left click.
 --
 -- done by sy2002 in 2026 and licensed under GPL v3
 ----------------------------------------------------------------------------------------------------

@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# done by sy2002 in 2026 and licensed under GPL v3
 """
 Static verification of the string ROM build of the QNICE firmware.
 
@@ -75,23 +76,18 @@ MARKER = re.compile(r"^[ \t]*;[ \t]*STRROM_(BEGIN|END|TABLE)[ \t]*$")
 # Handle lint
 #
 # A label between the markers is a handle, not a pointer to characters. Only
-# routines that call STRROM$OPEN and STRROM$CLOSE accept a handle as a string
-# (HANDLE_AWARE; check_aware_routines verifies that they still do).
+# the routines in HANDLE_AWARE accept a handle as a string, because they call
+# STRROM$OPEN and STRROM$CLOSE (check_aware_routines verifies that).
 #
-# A use of a handle is accepted automatically if the label is loaded into R8,
-# the following instructions do not touch R8 and do not change the control
-# flow, and the next call or jump is an unconditional call of a handle-aware
-# routine. After such a call R8 still holds the handle: the instructions that
-# follow until R8 is overwritten or the control flow changes must not read R8
-# and must not pass it to a routine that needs a pointer (POINTER_ONLY).
+# A use is accepted automatically if the label is loaded into R8, the next
+# instructions neither touch R8 nor change the control flow, and the next call
+# is an unconditional call of a handle-aware routine. Behind that call R8 still
+# holds the handle: until R8 is overwritten, nothing may read it or pass it to
+# a routine in POINTER_ONLY. Every other use needs an entry in ALLOWLIST, also
+# arithmetic on a handle and a handle in a .DW table.
 #
-# Every other use needs an entry in ALLOWLIST. The lint flags arithmetic on a
-# handle and a handle in a .DW table with a message of its own; they need an
-# ALLOWLIST entry as well (with a proof that the consumer is handle-aware).
-#
-# The lint works on the source as the assembler sees it, i.e. after the C
-# preprocessor: SYSCALL(x, 1) is "ASUB x, 1", RET is "MOVE @R13++, R15" and
-# SP is R13. Lines are compared without comments and with normalized blanks.
+# The lint reads the source after the C preprocessor: SYSCALL(x, 1) is
+# "ASUB x, 1", RET is "MOVE @R13++, R15" and SP is R13.
 # ---------------------------------------------------------------------------
 
 HANDLE_AWARE = {
@@ -326,7 +322,7 @@ ALLOWLIST = [
          context=["_HLP_CA_CCF MOVE LOG_STR_CFG_E4, R8",
                   "RBRA _HLP_CA_NCF, 1"]),
 
-    # config.vhd sanity checks: the chain of conditional branches only selects
+    # The checks of config.vhd: the chain of conditional branches only selects
     # the message, every path ends in FATAL_IDX (the last message of the
     # chain, ERR_F_DEPSPECIAL, falls through to FATAL_IDX and is simple)
     dict(file="M2M/rom/options.asm", label="ERR_F_DEPMOTHER",

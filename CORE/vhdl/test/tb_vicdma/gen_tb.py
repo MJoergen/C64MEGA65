@@ -1,56 +1,43 @@
 #!/usr/bin/env python3
-"""Generate the tb_vicdma benches (issue #259) from the real RTL text.
+"""Generates the tb_vicdma benches (GitHub issue #259) from the real RTL text.
 
 usage: gen_tb.py <main.vhd> <fpga64_sid_iec.vhd> <outdir>
 
-What is generated (into <outdir>):
+Generated into <outdir>:
 
-  fpga64_sid_iec_tb.vhd  The WHOLE fpga64_sid_iec.vhd (entity and architecture as written),
-                         with exactly four instances replaced by stubs: cpu (cpu_6510), sid
-                         (sid_top), cia1 and cia2 (mos6526). The CPU stub replays a fixed bus
-                         program (register writes to the VIC-II and the color RAM, then an idle
-                         read loop) with the T65's timing: outputs change on enableCpu, a read is
-                         held while RDY (= baLoc) is low, a write completes. Everything else (the
-                         sysCycle state machine and all clock enables, the cpuHasBus/phi0 grant,
-                         dma_active sampling, the cpuAddr/cpuDo/cpuWe muxes, vicBus, vicDiAec and
-                         colorDataAec, ramCE/ramWE/cpu_cyc, the VIC-II, the PLA/bus logic, the
-                         color RAM) is the real code. The fpga64_rgbcolor LUT is stubbed too (the
-                         bench compares the VIC's colorIndex). Additions: power-up '0' for registers
-                         that have no initial value (FPGA GSR), read-only probe assignments to package
-                         signals, the VIC's unconnected debugX/debugY outputs wired to probes, and two
-                         GHDL-only workarounds that keep the behavior identical: "when others => null"
-                         in the turbo_speed case, and a guard around sysCycleDef'succ(preCycle) (GHDL
-                         bound-checks it at CYCLE_CPUF although the next statement overrides it).
-                         GHDL 5.1 crashes on VHDL-2008 external names, hence the package probes; the
-                         VIC-II itself is observed through its ports only (ba, addrValid, vicAddr).
-  tb_vicdma_pkg.vhd      CPU program and probe signals.
-  tb_vicdma_g<N>.vhd     Top bench for C_CART_DMA_GRACE_RD_CYCLES = N. Contains, spliced verbatim
-                         from main.vhd: the fpga64_sid_iec_inst instance with its port map,
-                         cpu_data_in_proc, c64_ram_we_o, exp_port_we, core_turbo_mode, cart_out_a, cart_out_sel,
+  fpga64_sid_iec_tb.vhd  the whole fpga64_sid_iec.vhd as written, with stubs for cpu, sid, cia1, cia2
+                         and the RGB table (the bench compares colorIndex). The CPU stub plays a fixed
+                         bus program (writes to the VIC-II and the color RAM, then an idle read loop)
+                         with the timing of the T65: outputs change on enableCpu, a read waits while
+                         RDY (baLoc) is low, a write completes. Everything else is the real code.
+                         Additions: power-up '0' for registers without an initial value (as the FPGA
+                         after configuration), probes into a package (GHDL 5.1 crashes on external
+                         names, so the VIC-II is observed through its ports), and two changes for GHDL
+                         that do not change the behavior: "when others => null" in the turbo_speed
+                         case, and a guard around sysCycleDef'succ(preCycle).
+  tb_vicdma_pkg.vhd      CPU program and probe signals
+  tb_vicdma_g<N>.vhd     the top with C_CART_DMA_GRACE_RD_CYCLES = N. Cut out of main.vhd:
+                         fpga64_sid_iec_inst with its port map, cpu_data_in_proc, c64_ram_we_o,
+                         exp_port_we, core_turbo_mode, cart_out_a, cart_out_sel,
                          cart_output_pipeline_proc, cart_quiet_proc, cart_input_pipeline_proc,
-                         cart_dotclk_shape_proc, cart_dma_ba_proc, handle_hardware_expansion_proc
-                         and handle_cores_expansion_port_signals_proc. The signal, constant and
-                         port declarations these need are extracted from main.vhd itself, so a
-                         new register in main.vhd is picked up without editing this script.
-                         Inputs of main.vhd that are driven by code that is not spliced are tied
-                         off (list printed below); the inputs that select a mode are tied to
-                         generics of the bench: NTSC (c64_ntsc_i), TURBO_MODE and TURBO_SPEED
-                         (c64_turbo_mode_i, c64_turbo_speed_i of the turbo mode, issue #87), all 0
-                         by default (PAL, turbo off). N = 3 is the file as written; N = 1 (A24) and
-                         N = 4 (negative control: one grace cycle too many) are text
-                         substitutions of the spliced constant.
-  tb_vicdma_x1.vhd       The file as written, except that a swap's read in the first BA-low cycle
-                         is served for that one cycle only (WIP-V6-A24X1): a text substitution of
-                         one condition of cart_dma_ba_proc.
-  tb_vicdma_x2.vhd       The file as written, except that the second BA-low cycle after a swap's
-                         write is served as a read like the first and the third, and that the
-                         BA/R/W//IO1//IO2 transceiver is released in the first tick of a DMA
-                         (WIP-V6-A24X2): two text substitutions in cart_dma_ba_proc.
-  ram_ramp.hex, ram_ff.hex  Power-on image of the 64 KB C64 RAM (loaded by the real
-                         dualport_2clk_ram/tdp_ram through ROM_PRELOAD, as mega65.vhd does).
-  roms/*.hex             Contents for the dprom instances of fpga64_buslogic (never selected).
+                         cart_dotclk_shape_proc, cart_dma_ba_proc, handle_hardware_expansion_proc,
+                         handle_cores_expansion_port_signals_proc. Their declarations are taken from
+                         main.vhd as well, so a new register is picked up without a change here. Inputs
+                         driven by code that is not cut out are tied off (the list is printed); NTSC,
+                         TURBO_MODE and TURBO_SPEED are generics (default PAL, turbo off). N = 3 is
+                         main.vhd as written, N = 1 and N = 4 (negative control: one grace cycle too
+                         many) are text substitutions of the constant.
+  tb_vicdma_x1.vhd       as written, but the read of a swap in the first BA-low cycle is served for
+                         that cycle only (one condition of cart_dma_ba_proc replaced)
+  tb_vicdma_x2.vhd       as written, but the second BA-low cycle after the write of a swap is served as
+                         a read like the first and the third, and the BA/R/W//IO1//IO2 transceiver is
+                         released in the first tick of a DMA (two substitutions in cart_dma_ba_proc)
+  ram_ramp.hex, ram_ff.hex  power-on image of the C64 RAM (loaded through ROM_PRELOAD as in mega65.vhd)
+  roms/*.hex             contents of the dprom instances of fpga64_buslogic (never selected)
 
-If an anchor disappears from the RTL, this script fails loudly."""
+If an anchor disappears from the RTL, the script stops with an error.
+
+done by sy2002 in 2026 and licensed under GPL v3"""
 import re, sys, os
 
 main_p, sid_p, out = sys.argv[1], sys.argv[2], sys.argv[3]
@@ -318,17 +305,16 @@ for b in BENCH:
         die(f"{b} is driven by spliced code and by the bench")
 
 # tie-offs for everything that is read but driven by non-spliced code of main.vhd
-# c64_ntsc_i and clk_main_speed_i: PAL unless the generic NTSC of the bench is 1 (VIC-II 6567R8; issue #260
-# moved its sprite fetches and their BA windows by one cycle)
+# c64_ntsc_i and clk_main_speed_i: PAL unless the generic NTSC of the bench is 1 (VIC-II 6567R8, whose
+# sprite fetches and BA windows sit one cycle later, issue #260)
 TIE = {'pause_i': "'0'", 'c64_ntsc_i': "to_unsigned(NTSC, 1)(0)", 'clk_main_speed_i': "31527778 + NTSC * 1199495", 'c64_rom_i': '"01"',
        'c64_exp_port_mode_i': '"0000"', 'cia1_pa_in': 'x"FF"', 'cia1_pb_in': 'x"FF"', 'hard_reset_n': "'1'",
        'cold_start_done': "'1'", 'reset_core_int_n': "'1'", 'restore_key_n': "'1'", 'rrnet_mk3_enabled': "'0'",
        'c64_cia_ver_i': "'0'", 'c64rom_we_i': "'0'", 'c64_clk_sd_i': "'0'", 'cartridge_loading_i': "'0'",
        'crt_bank_wait_i': "'0'", 'reu_dma_req': "'0'", 'reu_irq': "'0'", 'reu_dma_we': "'0'", 'reu_oe': "'0'",
        'crt_roml_we': "'0'", 'crt_ar_ram': "'0'", 'crt_ioe_wr_ena': "'0'", 'crt_iof_wr_ena': "'0'", 'crt_nmi': "'0'",
-       # turbo mode (issue #87): the inputs of main.vhd from the menu come from the generics TURBO_MODE and
-       # TURBO_SPEED of the bench (default 0, 0: turbo off); the Smart disk-activity detector and the EF3
-       # heuristics are not spliced and never pause the turbo here
+       # turbo (issue #87): the menu inputs come from the generics TURBO_MODE and TURBO_SPEED (default off);
+       # the Smart detector and the EF3 heuristics are not cut out and never pause the turbo here
        'c64_turbo_mode_i': 'std_logic_vector(to_unsigned(TURBO_MODE, 2))',
        'c64_turbo_speed_i': 'std_logic_vector(to_unsigned(TURBO_SPEED, 2))',
        'turbo_ef3_pause': "'0'", 'turbo_disk_access': "'0'"}
@@ -1440,15 +1426,15 @@ N_SHORT = 1000
 SHORT = ",\n".join(f"    (3, 16#{0x7000 + 6 * i:04X}#, {2 + (i * 7 + i // 5) % 4}, 3, {40 if i == 0 else 0})" for i in range(N_SHORT))
 TB = TB.replace("@SHORT@", SHORT)
 
-# WIP-V6-A24X1 served a swap's read in the first BA-low cycle only: the grace length depended on the direction of
-# the last served access. One condition of cart_dma_ba_proc restores that behavior.
+# Variant x1: the read of a swap is served in the first BA-low cycle only, because the length of the grace
+# depends on the direction of the last served access. One condition of cart_dma_ba_proc.
 SWAP_COND = "if core_dma_grace_rd = '1' and core_dma_sense_wr = '0' and core_dma_grace_cnt < C_CART_DMA_GRACE_RD_CYCLES - 1 then"
 SWAP_X1 = "if core_dma_grace_rd = '1' and core_dma_sense_wr = '0' and core_dma_last_we = '0' and core_dma_grace_cnt < C_CART_DMA_GRACE_RD_CYCLES - 1 then -- [tb_vicdma] variant"
-# WIP-V6-A24X2 served the second BA-low cycle after a swap's write as a read, too: without the cycle in which R/W
-# is sensed, the last write of a swap whose last read fell into the first BA-low cycle is lost.
+# Variant x2: the second BA-low cycle after the write of a swap is served as a read, too. Without the cycle in
+# which R/W is sensed, the last write of a swap whose last read fell into the first BA-low cycle is lost.
 SENSE_COND = "if core_dma_grace_sw = '1' and core_dma_grace_cnt = 0 then"
 SENSE_X2 = "if false then -- [tb_vicdma] variant: " + SENSE_COND
-# ... and it released the BA/R/W//IO1//IO2 transceiver in the first tick of a DMA.
+# ... and the BA/R/W//IO1//IO2 transceiver is released in the first tick of a DMA.
 PRIME = "        cart_ba_recharge     <= '1';\n        cart_ba_drive_high   <= core_ba;\n        cart_ba_recharge_cnt <= 0;\n      end if;\n    end if;\n  end process cart_dma_ba_proc;"
 PRIME_X2 = "        cart_ba_recharge     <= '0'; -- [tb_vicdma] variant\n        cart_ba_drive_high   <= '0'; -- [tb_vicdma] variant\n        cart_ba_recharge_cnt <= 0;\n      end if;\n    end if;\n  end process cart_dma_ba_proc;"
 for cond in (SWAP_COND, SENSE_COND, PRIME):

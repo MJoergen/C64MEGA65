@@ -26,7 +26,7 @@ HERE=$(cd "$(dirname "$0")" && pwd)
 REPO=$(cd "$HERE/../../../.." && pwd)
 GHDL=${GHDL:-/usr/local/bin/ghdl}
 GF="--std=08 -frelaxed"
-BASE=f9f3ca1        # WIP-V6-A22X3: the last commit before the error blink
+BASE=f9f3ca1        # the last commit before the error blink
 
 WHAT=all
 KEEP=0

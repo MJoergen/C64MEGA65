@@ -1,6 +1,6 @@
 -------------------------------------------------------------------------------
 -- tb_hdmi_raw_clock: the DRP loader of M2M/vhdl/controllers/HDMI/video_out_clock.vhd
--- (issue #184, doc/dev-hdmi-raw/SPEC.md section 4.2)
+-- (GitHub issue #184)
 --
 -- video_out_clock runs against the models of models.vhd, which print every DRP
 -- access, every change of the MMCM reset and of LOCKED. The bench steps the
@@ -12,18 +12,16 @@
 --                                                 the measured period of clko in ps
 --                                                 (-1: clko does not run)
 --
--- G_SEL_WIDTH = 3 runs a version of the file with the 3-bit selector:
---   power-on with 010, then 000, 001, ..., 111
--- G_SEL_WIDTH = 4 runs the version with the 4-bit selector:
---   power-on with 0010, then 0000, 0001, ..., 0111 (the same steps as above),
---   then 1000, 1001, 1010 (the tables of the raw modes), 1011 ... 1111 (codes
---   without a table of their own) and 0001 (from a code without a table back
---   to a valid one); then steps in which the selector changes a second time
---   while the first table is being loaded (or the MMCM is waiting for the lock):
---   old to old, old to new, new to a code without a table, a code without a
---   table back to an old one, and in the lock wait old to new
+-- G_SEL_WIDTH = 3 runs the old file with the 3-bit selector: power-on with 010,
+-- then 000 to 111.
+-- G_SEL_WIDTH = 4 runs the file with the 4-bit selector: the same steps, then
+-- 1000 to 1010 (the raw modes), 1011 to 1111 (codes without a table) and back to
+-- 0001. Then steps in which the selector changes again while a table is loaded
+-- or while the MMCM waits for the lock.
 --
--- check_drp.py compares the logs (see there). Prints "SIMULATION DONE" at the end.
+-- check_drp.py compares the logs. Prints "SIMULATION DONE" at the end.
+--
+-- done by sy2002 in 2026 and licensed under GPL v3
 -------------------------------------------------------------------------------
 
 library ieee;

@@ -1,10 +1,17 @@
--- End-to-end chain testbench that nothing in the project currently exercises:
+----------------------------------------------------------------------------------
+-- Commodore 64 for MEGA65
+--
+-- RR-Net from end to end:
 --   C64 bus  <->  rrnet.vhd  <->  axis_fifo_async (x2, CDC)  <->  eth_rmii.vhd  <->  wire
 -- The wire is looped back (txd -> rxd, txen -> crsdv), so a frame written by the
 -- "C64" must come back through the full MAC (preamble, FCS, FCS strip) and be
--- readable again through the CS8900A register interface.
+-- readable again through the CS8900A register interface. G_LENGTH is the length
+-- of the frame (the Makefile runs 60, 100, 1500 and 1514 bytes).
 --
 -- Clocks are the real ones: core = 31.527778 MHz, eth = 50 MHz.
+--
+-- done by MJoergen in 2026 and licensed under GPL v3
+----------------------------------------------------------------------------------
 
 library ieee;
   use ieee.std_logic_1164.all;

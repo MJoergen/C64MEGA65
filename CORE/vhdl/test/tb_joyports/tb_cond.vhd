@@ -1,49 +1,28 @@
 ----------------------------------------------------------------------------------
 -- Bi-directional joystick ports (GitHub issue #98): the conditioning alone (M2M/vhdl/debouncer.vhd)
 --
--- DUT: debouncer, without a mapping of G_GUARD (the default of its entity, as in framework.vhd) while
--- G_DEFAULT is true, with G_GUARD of the bench otherwise. Beside it:
---   ref    debouncer_ref, the entity of commit 8398d05 (renamed by run.sh), with the same inputs
---   model  sections 4.1 and 4.2 of doc/dev-joyports/SPEC.md, written from the text: the expected
---          pull of every line (m_pull), the synchronizer (m_live), the mask as "pull is '0' in this
---          cycle or was '0' in one of the G_GUARD cycles before" (m_last0, no counter), held
---          (m_held) and the line of the device (m_dev)
+-- DUT: debouncer, without a mapping of G_GUARD (the default of the entity, as in framework.vhd)
+-- while G_DEFAULT is true, with G_GUARD of the bench otherwise. Beside it:
+--   ref    debouncer_ref, the entity of the base commit 8398d05 (renamed by run.sh), same inputs
+--   model  written from the rules, not from the code: the pull of every line (m_pull), the
+--          synchronizer (m_live), the mask as "pull is '0' now or was '0' in one of the G_GUARD
+--          cycles before" (m_last0, no counter), held (m_held) and the line seen by the C64 (m_dev)
 --
--- Checked in the middle of every clock cycle (at the falling edge), in every part:
---   * sock_pull_1_n_o and sock_pull_2_n_o equal m_pull (SPEC.md section 7 item 2)
---   * each C64 port: '1' while it is off; the lines of ref while its socket is in Amiga mode
---     (item 1); m_dev of its socket otherwise (item 3)
---   * the four paddle outputs equal those of ref (item 1)
---   * a socket that is in Amiga mode and was in Amiga mode one clock cycle before has its five pin
---     outputs at '1' (item 1)
+-- Checked in the middle of every clock cycle, in every part:
+--   * sock_pull_1_n_o and sock_pull_2_n_o equal m_pull
+--   * each C64 port: '1' while it is off; the lines of ref while its socket is in Amiga mode;
+--     m_dev of its socket otherwise
+--   * the four paddle outputs equal those of ref
+--   * a socket that is and was in Amiga mode has its five pin outputs at '1'
 --
--- Parts (G_PART), each with its own stimulus and coverage requirements:
---   identity  random settings with the Amiga mode in most of the cycles, random pins with presses
---             shorter and longer than the 1 ms filter, random paddle values that press and release
---             the right and the middle button of the mice, the MEGA key, the right click switch;
---             coverage: every line of a socket in Amiga mode seen at '0' and '1', the paddle outputs
---             of a mouse changing
---   outputs   the settings (flip, Amiga, on/off, reset_n) and the ten bits of the core change at
---             random clock cycles; coverage: all 64 combinations of the six settings with a pulled
---             bit, every output seen at '0'
---   inputs    C64 mode most of the time, pulls of random length with gaps shorter and longer than
---             G_GUARD, pins that change at random times (not aligned to the clock); coverage per
---             line: cycles in which the mask decides (masked and live /= held), re-triggers of the
---             mask, both settings of the port switcher
---   edges     directed: a pull of a random length; the pin changes so that the synchronized line
---             changes in the cycle before the mask, in the first masked cycle, in the cycle after,
---             in the last masked cycle, in the one before and in the first unmasked cycle; the
---             expected line is computed by the directed process itself (held from the first to the
---             last masked cycle, live outside); every line, both port switcher settings
---   echo      tb_pin models: a line is low while the board pulls it and rises within
---             0 .. G_GUARD - 3 clock cycles after the release; no device: the C64 never sees a line
---             low (item 4); a device that starts to hold a line during a pull or its mask: '1' up to
---             the last masked cycle, '0' from the first cycle that is not masked; a device that
---             holds the line before the pull: '0' throughout; control: with a rise time beyond the
---             mask the bench has to see the echo
---   powerup   all ten pin outputs and all ten lines are '1' from time 0 (before the first clock
---             edge) with the pins high, with and without a reset at the start, also while the core
---             asks to pull (item 5)
+-- Parts (G_PART), each with coverage checks:
+--   identity  mostly Amiga mode, presses shorter and longer than the 1 ms filter, mouse buttons
+--   outputs   flip, Amiga, on/off, reset_n and the bits of the core change at random cycles
+--   inputs    pulls of random length, gaps around G_GUARD, pins that change at random times
+--   edges     the line changes right before, at and right after the first and the last masked cycle
+--   echo      pin models that rise within G_GUARD - 3 cycles: the C64 never sees its own pull-down;
+--             control run: a rise time beyond the mask must show the echo
+--   powerup   all pin outputs and lines are '1' from time 0, also with a reset and pulls
 --
 -- Ends with "TB: RESULT PASS" or "TB: RESULT FAIL"; G_STOP stops at the first error.
 --
@@ -247,7 +226,7 @@ begin
       );
 
    ------------------------------------------------------------------------------
-   -- Model of SPEC.md sections 4.1 and 4.2
+   -- Model of the pin outputs and of the lines of a socket in C64 mode
    ------------------------------------------------------------------------------
 
    model_proc : process (clk)
@@ -256,8 +235,8 @@ begin
       variable c  : line5;
    begin
       if rising_edge(clk) then
-         -- 4.1: pull(s)(k) becomes bit k of the C64 port p of the socket if reset_n is '1', the
-         -- socket is not in Amiga mode and port p is on; otherwise '1'
+         -- pull(s)(k) becomes bit k of the C64 port p of the socket if reset_n is '1', the socket
+         -- is not in Amiga mode and port p is on; otherwise '1'
          for s in 0 to 1 loop
             if (s = 0) = (flip = '0') then
                p := 1;
@@ -277,8 +256,8 @@ begin
                m_pull(5 * s + 4 downto 5 * s) <= "11111";
             end if;
          end loop;
-         -- 4.2: two synchronizer flip-flops; the last cycle with pull '0'; held takes live at every
-         -- edge at which the line is not masked
+         -- two synchronizer flip-flops; the last cycle with pull '0'; held takes live at every edge
+         -- at which the line is not masked
          m_d    <= pins;
          m_live <= m_d;
          for i in 0 to 9 loop
@@ -318,12 +297,12 @@ begin
       end procedure;
    begin
       if falling_edge(clk) then
-         -- item 2: the pin outputs
+         -- the pin outputs
          if sp1 /= m_pull(4 downto 0) or sp2 /= m_pull(9 downto 5) then
             fail("pin outputs " & str(sp2) & " " & str(sp1) & ", expected " & str(m_pull(9 downto 5)) & " " &
                  str(m_pull(4 downto 0)) & " (socket 2, socket 1; fire .. up)");
          end if;
-         -- items 1 and 3: the lines of the C64 ports
+         -- the lines of the C64 ports
          for p in 1 to 2 loop
             s := s_of(p, flip);
             if p = 1 then
@@ -350,7 +329,7 @@ begin
                     ", expected " & str(exp) & " (fire .. up)");
             end if;
          end loop;
-         -- item 1: the paddles; a socket in Amiga mode is not pulled low
+         -- the paddles; a socket in Amiga mode is not pulled low
          if dpots /= rpots then
             fail("paddle outputs differ from those of 8398d05");
          end if;

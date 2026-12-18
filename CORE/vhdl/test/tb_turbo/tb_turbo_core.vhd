@@ -1,45 +1,33 @@
 ----------------------------------------------------------------------------------------------------
--- Turbo-mode core bench (issue #87, doc/dev-turbo/TURBO-SPEC.md section 6)
+-- Turbo mode core bench (GitHub issue #87), see README.md
 --
--- DUT: rtl/fpga64_sid_iec.vhd of CORE/C64_MiSTerMEGA65 (real T65, VIC-II, PLA/buslogic; CIA and
--- SID are the VHDL stubs of tb_turbo_stubs.vhd). Around it:
---   * a 64 KB RAM with the read-first, one-clock latency of the C64 RAM in mega65.vhd (RAM writes
---     with the combinational ramCE/ramWE/ramDout of the core, as c64_ram_we_o in main.vhd)
---   * a copy of the main.vhd cartridge glue: cpu_data_in_proc (RAM / hardware cart / SIMCRT
---     mux), cart_output_pipeline_proc (one register stage on address, /ROML, /ROMH, /IO1, /IO2,
---     R/W, write data), cart_input_pipeline_proc (one register stage on the data pins, the CPU
---     sampling flip-flop is the second stage) and the read-envelope of
---     handle_hardware_expansion_proc
---   * a cartridge model: 8 KB ROML + 8 KB ROMH (Ultimax boot, image from gen_cart.py),
---     a 256-byte RAM in the Ultimax unmapped area at $1000-$10FF, a pattern in the rest of the
---     unmapped area, an IO1 register and a 256-byte IO2 RAM. Hardware mode: the cart drives
---     valid read data only once the address and strobes at the pins have been stable for the
---     access time T_ACC, before that the inverted byte ("poison"). SIMCRT mode: ROM data from a
---     16-bit BRAM with one clock of latency and live byte select, as the bank cache of
---     sw_cartridge_wrapper.vhd. IO1 register bit 7 switches the cartridge off (normal C64 map).
---   * monitors (VHDL-2008 external names, so: nvc) for every CPU bus access: every read is
---     compared with the reference of its source (stale data from a slow source fails), every
---     RAM write must reach the RAM, plus the timing checks of S1-S8 and F2
+-- DUT: rtl/fpga64_sid_iec.vhd of CORE/C64_MiSTerMEGA65 (real T65, VIC-II, PLA and bus logic; CIA and
+-- SID are the stubs of tb_turbo_stubs.vhd). Around it:
+--   * a 64 kB RAM with the read-first, one-clock latency of the C64 RAM in mega65.vhd
+--   * a copy of the cartridge glue of main.vhd (see "main.vhd glue" below)
+--   * a cartridge model: 8 kB ROML, 8 kB ROMH (Ultimax boot, image from gen_cart.py), a 256 byte RAM at
+--     $1000-$10FF, a pattern in the rest of the Ultimax unmapped area, an IO1 register (bit 7 of $DE00
+--     switches the cartridge off) and a 256 byte IO2 RAM. Hardware mode: valid read data only after the
+--     address and the selects at the pins have been stable for T_ACC, the inverted byte before that.
+--     SIMCRT mode: a 16 bit BRAM with one clock of latency, as the bank cache of sw_cartridge_wrapper.vhd
+--   * monitors (VHDL-2008 external names, so nvc): every CPU read is compared with its source, every
+--     RAM write must reach the RAM, plus the timing checks S1 to S8 and F2
 --
 -- The scenario comes from ./scenario.txt, one line:
 --   mode speed simcrt tacc_ps trace maxcycles bios ram_lat crt_lat board rst ntsc
---   mode 0 = Off, 1 = C128, 2 = Smart; speed 0 = 2x, 1 = 3x, 2 = 4x; simcrt 0 = hardware
---   cartridge, 1 = SIMCRT; tacc_ps = cartridge access time (hardware mode); trace 1 = write
---   ./trace.txt (one line per clock); maxcycles = watchdog in 1 MHz cycles; bios 0 = custom
---   Kernal (loaded through the QNICE port), 1 = standard ROM; ram_lat / crt_lat = register stages
---   from the address to the data of the RAM / SIMCRT cache (real port: 1; larger = mutant);
---   board = 3..6 (G_BOARD MEGA65_R3..R6; the EF3 turbo pause of main.vhd exists on R3/R4);
---   rst = number of resets in the middle of the program (0 = none), with the turbo on each one while an
---   access waits for its clean cycle (see mid_reset_proc); the program is run again from the boot after
---   each;
---   ntsc = 1: NTSC clock (32.727273 MHz) and VIC-II (6567R8), else PAL.
+--   mode 0 = Off, 1 = C128, 2 = Smart; speed 0 = 2x, 1 = 3x, 2 = 4x; simcrt 0 = hardware cartridge,
+--   1 = SIMCRT; tacc_ps = access time of the cartridge; trace 1 = write ./trace.txt (one line per clock);
+--   maxcycles = watchdog in 1 MHz cycles; bios 0 = custom Kernal (loaded through the QNICE port),
+--   1 = standard ROM; ram_lat, crt_lat = register stages from the address to the data of the RAM and
+--   the SIMCRT cache (real: 1, more = mutant); board = 3..6; rst = number of resets in the middle of
+--   the program (see mid_reset_proc); ntsc = 1: NTSC clock and VIC-II 6567R8, else PAL.
 -- Also needed in the working directory: cart.hex (gen_cart.py) and roms/*.mif.hex.
--- The turbo inputs stay "00" until the program reports "booted" (phase 1), so that the boot
--- code in cartridge ROM runs at 1 MHz. In C128 mode the bench finally resets the C64 and checks
--- that the $D030 bit is cleared.
+-- The turbo inputs stay "00" until the program reports phase 1, so that the boot code runs at 1 MHz.
+-- In C128 mode the bench resets the C64 at the end and checks that the $D030 bit is cleared.
 --
--- Output: "TB: key=value" lines that run.sh evaluates, and "TB_ERROR:" lines for bench-level
--- inconsistencies. The verdict per source set (baseline / new) is made by run.sh.
+-- Output: "TB: key=value" lines for evaluate.py, "TB_ERROR:" lines for errors of the bench itself.
+--
+-- done by sy2002 in 2026 and licensed under GPL v3
 ----------------------------------------------------------------------------------------------------
 
 library ieee;
@@ -305,15 +293,12 @@ begin
    clk <= not clk after TCLK / 2 when not stop_clk;
    reset_n <= reset_stim and reset_mid;
 
-   -- resets in the middle of the program (scenario field rst). With the turbo off: the n-th reset begins
-   -- (7 * n) mod 48 ticks after an Ultimax unmapped CPU write of phase 7 appears on the bus. With the turbo
-   -- on: it begins a few ticks after an access starts to wait for its clean cycle (core_cpu_deferred), in
-   -- the phase and of the kind of the table below (n mod 8), so that every kind of waiting access meets a
-   -- reset; for n < 8 the reset input falls 0 or 1 tick after that, so that the core usually takes the
-   -- reset at the end of the cycle in which the access waits and the access never runs (logged "A"), for
-   -- n >= 8 16 to 28 ticks after it, in the clean cycle, which then runs the access before the reset
-   -- (logged "E"); evaluate.py requires both for writes and for reads.
-   -- Each reset lasts 200 + (13 * n) mod 32 ticks; the program then runs again from the boot.
+   -- Resets in the middle of the program (scenario field rst). Turbo off: the n-th reset begins (7 * n)
+   -- mod 48 ticks after an Ultimax unmapped CPU write of phase 7. Turbo on: a few ticks after an access
+   -- starts to wait for its clean cycle (core_cpu_deferred), for every kind of access in the table below
+   -- (n mod 8). For n < 8 the reset comes 0 or 1 tick later, so the access never runs (logged "A"); for
+   -- n >= 8 16 to 28 ticks later, in the clean cycle, after the access ran (logged "E"). evaluate.py wants
+   -- both for writes and reads. Each reset lasts 200 + (13 * n) mod 32 ticks, then the program restarts.
    mid_reset_proc : process
       alias core_reset_x  is <<signal .tb_turbo_core.dut.reset      : std_logic>>;
       alias enable_cpu_x  is <<signal .tb_turbo_core.dut.enableCpu  : std_logic>>;
@@ -503,9 +488,9 @@ begin
 
    ---------------------------------------------------------------------------------------------
    -- main.vhd glue. Every block between "-- [main.vhd copy begin]" and "-- [main.vhd copy end]" is a
-   -- verbatim copy of CORE/vhdl/main.vhd (comments aside); run.sh fails if a block no longer appears
-   -- in main.vhd as a contiguous sequence of lines. The aliases above give the bench signals their
-   -- main.vhd names. Sources without cpu_deferred / busy_o (baseline) keep core_cpu_deferred and
+   -- copy of CORE/vhdl/main.vhd (comments aside); run.sh fails if a block does not appear in main.vhd as
+   -- a contiguous sequence of lines, so change both together. The aliases above give the bench signals
+   -- their main.vhd names. Sources without cpu_deferred and busy_o (baseline) keep core_cpu_deferred and
    -- cart_heur_busy at '0', which turns this glue into the one of the baseline main.vhd
    -- (exp_port_we = c64_ram_we, no EF3 pause).
    ---------------------------------------------------------------------------------------------
@@ -1645,32 +1630,22 @@ begin
 
 
       -------------------------------------------------------------------------------------------
-      -- Pin monitor: the select rule of issue #259 and the quiet port of issue #233 at the pins,
-      -- with the turbo on or off (hardware-slot mode only). The checks S1 to S4 follow the process
-      -- selchk of CORE/vhdl/test/tb_cartquiet/gen_tb.py (described in CORE/vhdl/test/tb_cartsel/run.sh);
-      -- the values are sampled once per tick, in its middle, so a tick index t means "after the edge
-      -- into tick t" (PHI2 rises at the edge into tick 17 and falls at the edge into tick 31).
-      --   S1  a select never falls at an edge at which an address pin or R/W changes (exception,
-      --       counted: /ROMH of a VIC-II fetch at tick 2 that replaces a stale VIC address that decoded
-      --       to ROMH too)
-      --   S2  every select pin is the registered decode ORed with its value one tick older: it falls one
-      --       tick after it, rises with it, and a one-tick pulse of the decode never reaches the pin
-      --   S3  an address or R/W change under a low select only where the registered decode is low on both
-      --       sides of the edge
-      --   S4  the data bus is released from the tick before a read select falls until it rises; the write
-      --       byte is driven from the tick before a write select falls until it rises (except tick 0 when
-      --       the live decode of a VIC-II fetch from the cartridge turns the bus, counted)
-      --   tick a select of a CPU access falls only at tick 18; /ROMH of a VIC-II fetch at 2, 3 or 19
-      --   Falls within 64 ticks after the cartridge model switched the memory map (/GAME, /EXROM) are
-      --   counted apart and not judged by S1, S4 (at the fall) and the tick, as in tb_cartsel: the model
-      --   switches at once when /RESET falls, in the middle of a cycle, and a VIC-II fetch decoded to /ROMH
-      --   late in the PHI2-low half then continues into a CPU access of ROMH.
-      --   quiet in every tick after a tick in which the core's reset was active: address $0000, no
-      --       select, R/W high, data bus released
-      --   bus FPGA and cartridge never drive the data bus in the same tick while the pins show a CPU
-      --       access (the cartridge model drives while a select is low or, in Ultimax mode, for an
-      --       unmapped address while PHI2 is high, if R/W is high)
-      -- Lengths of the selects that fell at tick 18 and the tick tables are reported.
+      -- Pin monitor (hardware-slot mode, turbo on or off): the select rule of issue #259 and the quiet port
+      -- of issue #233. Sampled in the middle of every tick, so tick t means "after the edge into tick t".
+      --   S1     a select never falls at an edge at which an address pin or R/W changes (counted exception:
+      --          /ROMH of a VIC-II fetch at tick 2, if the old VIC-II address decoded to ROMH as well)
+      --   S2     every select pin is the registered decode ORed with its value one tick older
+      --   S3     an address or R/W change under a low select only where the decode is low on both sides
+      --   S4     the data bus is released from the tick before a read select falls until it rises, a write
+      --          byte is driven for the same time (counted exception: tick 0, when a VIC-II fetch from the
+      --          cartridge turns the bus)
+      --   tick   a select of a CPU access falls only at 18, /ROMH of a VIC-II fetch at 2, 3 or 19. Falls within
+      --          64 ticks after the model switched /GAME or /EXROM (it does so when /RESET falls, in the middle
+      --          of a cycle) are counted apart and not judged by S1, S4 and tick, as in tb_cartsel
+      --   quiet  in every tick after a tick with the reset of the core: address $0000, no select, R/W high,
+      --          data bus released
+      --   bus    FPGA and cartridge never drive the data bus in the same tick of a CPU access
+      -- The lengths of the selects that fell at tick 18 and the tick tables are reported.
       -------------------------------------------------------------------------------------------
       pinchk : process (clk)
          type b4_t is array (0 to 3) of unsigned(7 downto 0);

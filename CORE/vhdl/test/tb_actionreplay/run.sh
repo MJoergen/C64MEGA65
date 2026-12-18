@@ -1,27 +1,30 @@
 #!/usr/bin/env bash
-# Runner for the Action Replay bench (issue #69): the Action Replay V6.0 (.crt type 1) with its ROM on
-# the real RTL (CPU, PLA and ROMs, VIC-II, the reset logic, the read multiplexer and the cartridge logic
-# of main.vhd, cartridge.vhd, sw_cartridge_wrapper.vhd), with models of the CIAs, the keyboard matrix,
-# the C64 RAM and the HyperRAM around it. See README.md.
+# Action Replay bench (GitHub issue #69), see README.md: the Action Replay V6.0 (.crt type 1) with its
+# ROM on the real RTL (CPU, PLA and ROMs, VIC-II, the reset logic, the read multiplexer and the cartridge
+# logic of main.vhd, cartridge.vhd, sw_cartridge_wrapper.vhd), with models of the CIAs, the keyboard
+# matrix, the C64 RAM and the HyperRAM around it.
 #
 #   CORE/vhdl/test/tb_actionreplay/run.sh [quick|all|negative|<scenario> ...]
 #
 #   quick     scenario load: checks A, B, C, E (1 simulation)
 #   all       scenarios boot, load, freeze, monitor, reset, restore: every check (6 simulations)
-#   negative  negative controls (2 simulations): scenario load with the main.vhd of before the fix of
-#             issue #69 (C has to fail with the freezer menu on the screen), and scenario restore with
-#             the cartridge.vhd of before the fix (F1 or F2 has to fail). PASS when both fail like that.
+#   negative  negative controls (2 simulations): scenario load with a main.vhd without the cartridge RAM
+#             at $DF00 (C has to fail with the freezer menu on the screen), and scenario restore with a
+#             cartridge.vhd in which Restore locks the cartridge (F1 or F2 has to fail). PASS when both
+#             fail like that.
 #   boot|load|freeze|monitor|reset|restore   single scenarios
 #
 # Environment:
 #   AR_CRT        the .crt file of the Action Replay V6.0 (required, see README.md)
 #   MAIN_VHD, CART_VHD, WRAPPER_VHD   the files under test (default: those of this tree)
 #   NEG_MAIN_VHD, NEG_CART_VHD        the files of mode negative (default: git show NEG_BASE:<file>,
-#                 NEG_BASE = 308b945a, the commit before the fix)
-#   VICE_DE00     the $DE00 writes that VICE 3.10 recorded, for check E (default: vice_de00_nodrive.txt of this folder)
+#                 NEG_BASE = 308b945a, the tree before issue #69 was fixed)
+#   VICE_DE00     the $DE00 writes that VICE 3.10 recorded, for check E (default: vice_de00_nodrive.txt)
 #   SIM           nvc (default if found) or ghdl; NVC, GHDL: the binaries
 #   JOBS          parallel simulations (default 2); KEEP=1 keeps the build directory; BUILD builds there
-# The last line is "RESULT: PASS" or "RESULT: FAIL ..."; the exit status is 0 only on PASS.
+# Ends with "RESULT: PASS" (exit status 0) or "RESULT: FAIL ...".
+#
+# done by sy2002 in 2026 and licensed under GPL v3
 set -u
 MODE="${1:-quick}"
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"

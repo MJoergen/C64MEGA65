@@ -1,12 +1,13 @@
 #!/usr/bin/env python3
-"""Generate the tb_cartport benches (issue #259) from the real RTL text.
+"""Generates the tb_cartport benches (GitHub issue #259) from the real RTL text.
 
 usage: gen_tb.py <main.vhd> <fpga64_sid_iec.vhd> <outdir>
 
-The benches contain the verbatim process code of the unit under test, spliced
-in at generation time, so that an edit of main.vhd or fpga64_sid_iec.vhd is
-tested as written. Anchors are the process labels and comment lines of those
-files; if an anchor disappears, this script fails loudly."""
+The benches contain the process code of main.vhd and fpga64_sid_iec.vhd as it is
+written there, cut out at generation time. The anchors are process labels and
+lines of these files; if one disappears, the script stops with an error.
+
+done by sy2002 in 2026 and licensed under GPL v3"""
 import re, sys
 main_p, sid_p, out = sys.argv[1], sys.argv[2], sys.argv[3]
 main = open(main_p).read(); sid = open(sid_p).read()
@@ -559,7 +560,8 @@ begin
     cart_in_dma_n_q <= '1'; tick(3);
     -- ===== S20: BA falls late in the VIC half. With the VIC-II of issue #260 a write to $D015 (or to the Y register of sprite 0) in the
     -- cycle before a DMA check makes BA fall at tick 5 of the check cycle instead of tick 1 (PAL cycles 55 and 56, NTSC 56 and 57;
-    -- doc/dev-vic/STATUS.md section 7, which also names tick 9). A REC whose fetch writes these registers can cause it. Ticks 5 and 9,
+    -- doc/developers/vic-ii.md, section "Sprites"). The logic of the VIC-II allows a fall as late as tick 9, although no simulation
+    -- has shown one. A REC whose fetch writes these registers can cause it. Ticks 5 and 9,
     -- tick 1 as the control: the cycle is served from the tick after the fall as after a fall at tick 1, the rest is unchanged =====
     for k in 0 to 2 loop
       case k is when 0 => lt := 1; when 1 => lt := 5; when others => lt := 9; end case;

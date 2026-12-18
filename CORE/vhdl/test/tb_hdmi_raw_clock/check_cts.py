@@ -1,38 +1,32 @@
 #!/usr/bin/env python3
-"""Checker of tb_hdmi_raw_cts (issue #184, doc/dev-hdmi-raw/SPEC.md section 6).
+"""Checker of tb_hdmi_raw_cts (GitHub issue #184).
 
     check_cts.py VCD REPO
     check_cts.py --packet VCD REPO
 
-The CTS of a packet is the value of audio_pcm_cts at the rising edge of the packet
-strobe audio_pcm_acr. Expected values come from the mode records of
-video_modes_pkg.vhd and VIDEO_MODE_VECTOR of framework.vhd (parsed with
-doc/dev-ntsc/tools/w2_checks.py); the copy of the vector in tb_hdmi_raw_cts.vhd must
-be the same.
+The CTS of a packet is audio_pcm_cts at the rising edge of the strobe audio_pcm_acr.
+The expected values come from the records of video_modes_pkg.vhd and VIDEO_MODE_VECTOR
+of framework.vhd (parsed with common/w2_checks.py); the copy of the vector in
+tb_hdmi_raw_cts.vhd has to be the same.
 
-Checks:
-  * a mode whose CTS_FRAC_N is 0 (every mode that is not a raw mode, and raw 480p):
-    every packet carries CLK_KHZ, also the first one after a change from a raw mode
-  * a raw mode with CTS_FRAC_N / CTS_FRAC_D: after the first two packets of the step
-    (the accumulator may still hold the value of the previous mode) every window of
-    CTS_FRAC_D consecutive packets has exactly CTS_FRAC_N packets with CLK_KHZ + 1
-    and the others with CLK_KHZ, so the average over a whole number of windows is
-    exactly CLK_KHZ + CTS_FRAC_N / CTS_FRAC_D kHz; that is the pixel clock of the
-    table that the record selects (exact fraction printed)
-  * CTS never changes less than 0.4 ms before or after a strobe
+  * CTS_FRAC_N = 0 (all standard modes and raw 480p): every packet carries CLK_KHZ,
+    also the first one after a raw mode.
+  * Raw mode with CTS_FRAC_N / CTS_FRAC_D: after the first two packets of a step every
+    window of CTS_FRAC_D packets has CTS_FRAC_N packets with CLK_KHZ + 1 and the others
+    with CLK_KHZ. The average is the pixel clock of the table that the record selects.
+  * CTS never changes less than 0.4 ms before or after a strobe.
 
---packet (tb_hdmi_raw_cts with G_PACKET, the HDMI clock running): the CTS of an
-ACR packet is the value of pcm_cts_s of vga_to_hdmi when the packet is sent
-(rising edge of data_ack(1): its bytes are copied from pb(1), which holds
-pcm_cts_s of the clock cycle before); a packet counts for the mode of its request,
-and one that is requested before a change of the mode and sent after it is
-reported and not counted. Checks: every ACR request (vga_acr) is
-sent as one packet within 100 us; pcm_cts_s does not change in the 0.4 ms before
-a packet; in raw 576p (17 / 21) at least 42 packets after the first two, every
-window of 21 of them has exactly 17 packets with 27024 and 4 with 27023 (average
-567500/21 kHz); in 576p every packet carries 27000.
+--packet (the G_PACKET run): the CTS of an ACR packet is pcm_cts_s of vga_to_hdmi
+when the packet is sent (rising edge of data_ack(1)). A packet counts for the mode of
+its request; one that is requested before a mode change and sent after it is
+reported and not counted. Every request (vga_acr) is sent within 100 us, pcm_cts_s
+is stable 0.4 ms before a packet, raw 576p has at least 42 packets after the first
+two and every window of 21 has 17 times 27024 and 4 times 27023 (567500/21 kHz),
+576p has 27000 in every packet.
 
 Prints "RESULT: PASS" or "RESULT: FAIL ...".
+
+done by sy2002 in 2026 and licensed under GPL v3
 """
 
 import importlib.util
@@ -52,7 +46,7 @@ def check(cond, what):
 
 def load_w2(repo):
     sys.dont_write_bytecode = True
-    spec = importlib.util.spec_from_file_location("w2_checks", os.path.join(repo, "doc", "dev-ntsc", "tools", "w2_checks.py"))
+    spec = importlib.util.spec_from_file_location("w2_checks", os.path.join(repo, "CORE", "vhdl", "test", "common", "w2_checks.py"))
     w2 = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(w2)
     return w2
@@ -135,7 +129,7 @@ def main():
         return 2
     vcd, repo = sys.argv[1:3]
     sys.dont_write_bytecode = True
-    spec = importlib.util.spec_from_file_location("w2_checks", os.path.join(repo, "doc", "dev-ntsc", "tools", "w2_checks.py"))
+    spec = importlib.util.spec_from_file_location("w2_checks", os.path.join(repo, "CORE", "vhdl", "test", "common", "w2_checks.py"))
     w2 = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(w2)
 

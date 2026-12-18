@@ -9,6 +9,8 @@ the VIC hsync rise" (the unit of video_sync). The visible window of the core
 is taken from CORE/vhdl/test/tb_ntsc (tb_video_sync_geometry): PAL dots 107
 to 488 of raster lines 17 to 286, NTSC dots 112 to 515 of raster lines 26 to
 262 and 0 to 12. Exit status 1 if anything differs.
+
+done by sy2002 in 2026 and licensed under GPL v3
 """
 import sys
 

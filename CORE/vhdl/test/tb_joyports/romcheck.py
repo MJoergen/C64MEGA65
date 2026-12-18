@@ -4,37 +4,24 @@
 # tb_chain.vhd against the ROM of the core, used by run.sh
 #
 #   romcheck.py static   <mif> <tb_chain.vhd>            the static checks below
-#   romcheck.py selftest <mif> <tb_chain.vhd>            changed copies of tb_chain.vhd that the
-#                                                         static checks have to reject
-#   romcheck.py trace    <mif> <trace> ...               the executed instructions of runs of the part
-#                                                         kernal (G_TRACE) against the ROM
+#   romcheck.py selftest <mif> <tb_chain.vhd>            copies of tb_chain.vhd with errors: reject
+#   romcheck.py trace    <mif> <trace> ...               the trace of runs of the part kernal
 #
 # The procedures scnkey and irq of tb_chain.vhd translate the interrupt of the KERNAL instruction by
-# instruction. Every instruction is one statement ins(16#<address>#, <cycles>), ins_sta(16#<address>#,
-# <register>, <value>) or ins_ldc(16#<address>#, <register>, <variable>, <name>) with a comment
-# "--ROM $<address> <bytes> <mnemonic> [(taken) | (not taken)]".
-#
-# Static checks (the ROM: CORE/C64_MiSTerMEGA65/rtl/roms/std_C64.mif, the KERNAL at offset $2000):
-#   * every statement in the two procedures that takes cycles or accesses the CIA is marked, except the
-#     one line of the interrupt sequence of the 6502 ("--6502 interrupt sequence")
-#   * the bytes of a marked line are those of the ROM at its address, as many as the instruction has;
-#     the address argument of the statement is the address of the marker
-#   * the cycles of the statement are those of the 6502: a branch 2 when not taken, 3 when taken, 4 when
-#     taken to another page; LDA (zp),Y by ind_cycles of the bench; an access to the CIA (ins_sta,
-#     ins_ldc) on an instruction with absolute addressing, of 4 cycles, to the register of its operand
-#     ($DC00: C_PRA, $DC01: C_PRB)
-#   * flow: within a straight piece of code (marked lines with only assignments between them) every
-#     marked line is the successor of the one before it (the next address, the target of a taken
-#     branch or a jump, the routine behind a vector of the KERNAL); every marked line is the successor
-#     of some marked line (the entry $FF48 excepted), and the successor of every marked line is marked
-#   * operands: the value of a comparison with an immediate operand (CMP, CPX, CPY) is the value of the
-#     next condition of the bench; a value that the bench stores to the CIA, and a constant that it
-#     assigns after a load of an immediate value or after a store, is the value of the register as the
-#     ROM loads it in the same straight piece of code
-#   * every constant C_ROM_<address> holds the bytes of the ROM at that address
-# Trace check: every interrupt starts at $FF48 and ends with RTI; every executed instruction is the
-# successor of the one before it on the 6502 (a branch taken exactly when it took more than 2 cycles),
-# with the cycles of the marker.
+# instruction: ins(16#<address>#, <cycles>), ins_sta(...) or ins_ldc(...), each with a comment
+# "--ROM $<address> <bytes> <mnemonic> [(taken) | (not taken)]". The ROM is
+# CORE/C64_MiSTerMEGA65/rtl/roms/std_C64.mif, the KERNAL at offset $2000. Static checks:
+#   * every statement that takes cycles or accesses the CIA is marked ("--6502 interrupt sequence"
+#     is the one exception); the bytes are those of the ROM, the address argument is that of the marker
+#   * the cycles are those of the 6502 (branch 2 / 3 / 4 for not taken / taken / other page); an
+#     access to the CIA is an absolute instruction of 4 cycles on the register of its operand
+#   * flow: in straight code every marked line follows the one before it (next address, branch
+#     target, jump, KERNAL vector); every marked line has a marked successor and, except the
+#     entry $FF48, a marked predecessor
+#   * operands: compared values, values stored to the CIA and constants after a load or store are
+#     those of the ROM; every constant C_ROM_<address> holds the bytes of the ROM at that address
+# Trace check: every interrupt runs from $FF48 to RTI, and every executed instruction is the successor
+# of the one before on the 6502, a branch taken exactly when it took more than 2 cycles.
 #
 # done by sy2002 in 2026 and licensed under GPL v3
 # --------------------------------------------------------------------------------------------------

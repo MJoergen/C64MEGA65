@@ -1,3 +1,8 @@
+# Makefile of tb_rrnet_v2: rrnet.vhd alone, one run per case (see the header of tb_rrnet_v2.vhd)
+# Simply type 'make' to run the test. A failed check stops the run with an assertion.
+#
+# done by MJoergen in 2026 and licensed under GPL v3
+
 W=../../../..
 
 TB=tb_rrnet_v2

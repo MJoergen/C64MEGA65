@@ -30,6 +30,8 @@
 ; 
 ; Author: Adam Dunkels <adam@sics.se>, Oliver Schmidt <ol.sc@web.de>
 ;
+; Adapted for the RR-Net bench of C64MEGA65 by MJoergen in 2026
+;
 ;---------------------------------------------------------------------
 
 ;---------------- Added by MFJ ---------------------------------------

@@ -1,50 +1,28 @@
 -------------------------------------------------------------------------------
--- tb_physical_1581_mfm_encoder.vhd
+-- tb_physical_1581_mfm_encoder.vhd: bench of physical_1581_mfm_encoder
 --
--- Self-checking GHDL testbench for physical_1581_mfm_encoder.
+-- The DUT (real RTL, with physical_1581_crc) is compared with two references
+-- that do not share its expression: ref_word (the MFM rule in time order,
+-- written here) and mfm_flux_gen_pkg, whose flux is sampled back into channel
+-- bits on the 2 us grid. CRCs against crc16_update and a table CRC here.
 --
--- Two references for the channel words, neither of them the DUT expression:
---   * ref_word: a time-ordered restatement of the MFM rule written here (a
---     clock cell is '1' iff the data cells on both sides of it are '0').
---   * the flux generator of the read-side benches (mfm_flux_gen_pkg): its
---     mfm_byte / mfm_a1 procedures are run in the time domain and every
---     falling RDATA edge is timestamped against the 2 us half-cell grid, so
---     the channel bits are recovered exactly as the decoder benches lay them
---     onto the wire.
--- CRC references: crc16_update from mfm_flux_gen_pkg (the mechanism model's
--- method for its ID and data CRCs) and a table-driven CRC-16/CCITT-FALSE
--- computed here.
+--   (a) every byte 0..255 after both carried bits, and the carry it leaves
+--   (b) A1 -> 0x4489, C2 -> 0x5224 for both carried bits, and their carry
+--   (c) crc_reset + A1 A1 A1 -> 0xCDB4
+--   (d) a full sector, decoded back as one bit stream: clock rule everywhere
+--       except the missing clocks of the syncs, the bytes, CRC residue 0
+--   (e) Write Track: only the first F5 of a run presets the CRC (presetting
+--       on every F5 gives the CRC of one A1, asserted different)
+--   (f) word_valid_o one cycle after valid_i, ready_o low 10 cycles after a
+--       CRC strobe, no CRC byte lost at the ready_o pace
+--   (g) a reset while a CRC byte shifts, then start + A1 A1 A1 -> 0xCDB4
 --
---   (a) every byte 0..255 after both carried bits: DUT = ref_word = flux pkg,
---       and the carried bit the package leaves equals the DUT's next carry
---   (b) A1 -> 0x4489, C2 -> 0x5224 (A1 also against mfm_a1 of the package),
---       for both incoming carried bits, and the carry after them (A1 -> 1,
---       C2 -> 0) seen in the clock cell of the following byte
---   (c) crc_reset + A1, A1, A1 -> crc_o = C_CRC_AFTER_3XA1 (0xCDB4)
---   (d) full sector: 12 x 00, A1 A1 A1 FB, 512 bytes of golden_payload, CRC
---       hi/lo, FF -> crc_o equals both references; the whole word stream is
---       then decoded as one continuous channel-bit sequence: every clock
---       cell obeys the rule across every byte boundary except the two
---       missing clocks of each sync, the data cells give back the bytes, and
---       the CRC over the decoded field plus the stored CRC leaves residue 0
---   (e) the Write Track F5 preset rule: preset on the first F5 of a run only
---       gives 0xCDB4 after three F5; presetting on every F5 gives the CRC of
---       a single A1 instead (asserted different); the ID field CRC that
---       follows matches the references
---   (f) timing contract: word_valid_o exactly one cycle after each valid_i
---       and never otherwise; ready_o low for exactly 10 cycles after a CRC
---       strobe; strobes at the ready_o pace never lose a CRC byte
---   (g) reset while a CRC byte is shifting, then start + 3 x A1 -> 0xCDB4
---
--- Run (B = absolute scratch workdir; run from the scratch directory):
---   ghdl -a --std=08 --workdir=B \
---     CORE/vhdl/physical_1581/physical_1581_pkg.vhd \
---     CORE/vhdl/physical_1581/physical_1581_crc.vhd \
---     CORE/vhdl/physical_1581/physical_1581_mfm_encoder.vhd \
---     CORE/vhdl/test/tb_physical_1581_codec/mfm_flux_gen_pkg.vhd \
---     CORE/vhdl/test/tb_physical_1581_controller/golden_1581_pkg.vhd \
---     CORE/vhdl/test/tb_physical_1581_codec/tb_physical_1581_mfm_encoder.vhd
+-- Run (B = absolute scratch workdir): ghdl -a --std=08 --workdir=B
+--   <pkg> <crc> <mfm_encoder> mfm_flux_gen_pkg.vhd
+--   ../tb_physical_1581_controller/golden_1581_pkg.vhd <this>, then
 --   ghdl --elab-run --std=08 --workdir=B tb_physical_1581_mfm_encoder --assert-level=error
+-- Result: "ALL TESTS PASSED" (also run by ../regression_1581/units.sh)
+-- done by sy2002 in 2026 and licensed under GPL v3
 -------------------------------------------------------------------------------
 library ieee;
 use ieee.std_logic_1164.all;
@@ -572,7 +550,7 @@ begin
       report "(e1) ID CRC 0x" & hx(crc) & " /= references" severity error;
     report "(e1) ID field FE 27 01 05 02 CRC 0x" & hx(crc) & " = both references -- OK";
 
-    -- (e2) the defect: preset on every F5
+    -- (e2) the wrong rule: preset on every F5
     do_start;
     for k in 1 to 12 loop
       enc(x"00", ENC_MARK_NONE, '1', '0', w);

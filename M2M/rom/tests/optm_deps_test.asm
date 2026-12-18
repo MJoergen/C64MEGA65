@@ -26,9 +26,9 @@
                 SYSCALL(crlf, 1)
 
                 ; ------------------------------------------------------------
-                ; #5 regression pin: OPTM_DEPS_VAL must leave R8 unchanged on
-                ; the success path (its documented contract). Run it on the
-                ; valid fixture 0 with R8 = a sentinel and check R8 survived.
+                ; OPTM_DEPS_VAL must leave R8 unchanged on the success path
+                ; (its contract). Run it on the valid fixture 0 with R8 = a
+                ; sentinel and check that R8 survived.
                 ; ------------------------------------------------------------
                 MOVE    DV_TAB, R1
                 MOVE    @R1, R1

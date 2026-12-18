@@ -43,6 +43,8 @@
 ; Furthermore, reading from $DE00 mirrors cartridge ROML.
 
 ; The test program starts at the label _reset0.
+;
+; done by MJoergen in 2026 and licensed under GPL v3
 
 .segment "CRT_HEADER"
 

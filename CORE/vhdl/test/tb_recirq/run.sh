@@ -1,48 +1,42 @@
 #!/usr/bin/env bash
-# Runner for the REC interrupt bench (issue #259): the "Interrupt Register" step of the CMD
-# 1750/1750XL REU test on the real RTL (CPU, VIC-II, bus logic, the Expansion Port processes of
-# main.vhd) against a behavioral MOS 8726 REC with interrupt logic at the port pins, at every
-# alignment of the test to the raster.
+# REC interrupt bench (GitHub issue #259): the step "Interrupt Register" of the CMD 1750/1750XL REU test
+# on the real RTL (CPU, VIC-II, bus logic, the Expansion Port processes of main.vhd) against a
+# behavioral MOS 8726 REC with its interrupt logic at the port pins, at every alignment of the test to
+# the raster.
 #
-#   CORE/vhdl/test/tb_recirq/run.sh [default|controls|release|a24x2|variants|all|smoke]
+#   CORE/vhdl/test/tb_recirq/run.sh [default|controls|release|a24x2|variants|all|turbo|smoke]
 #
-#   default    display on, no sprites, the REC timing of tb_vicdma: one iteration of the test for
-#              each of the 461 cycle positions of a badline-to-badline block in which the CPU runs
-#              (three simulations, one third of the positions each), plus iterations in the border
-#   controls   display on with eight sprites (the same sweep) and display off
-#   release    how the core lets go of BA, R/W, /IO1 and /IO2 at the start of a DMA (228 short runs,
-#              display off: the effect does not depend on the raster). The matrix varies the tick
-#              from which /DMA is low after the command write (N = 31, 0, 1, 2, 3), how long a line
-#              that nobody drives keeps its last level before the pull-up wins (K = 0, 8, 16, 24, 40
-#              ticks, forever), when the REC clears its status after a read of register 0 (on the
-#              PHI2 edge, on the /IO2 edge, unclocked), whether it honors register accesses during
-#              its own DMA, and when it sets status and /IRQ. Measured: nothing of this. N, K and
-#              the REC's reaction to /IO2 outside a clocked read are assumptions about the 8726
-#              and the board; the matrix shows what the core does for each and what would follow.
-#              PASS: the core never releases /IO1, /IO2 or R/W at a low level and the test returns
-#              0 in every configuration. FAIL names the configurations.
-#   a24x2      negative control of the release matrix: the same 228 runs on a main.vhd from which
-#              the hand-over at the start of a DMA is taken out by a text substitution (the
-#              behavior of WIP-V6-A24X2). The matrix has to fail there, with control lines
-#              released at a low level and configurations that return 1 (about 7 minutes).
-#   variants   the other REC timing assumptions nobody has measured, one changed per run: 25 quick
-#              runs with the display off, 7 of them again with a reduced sweep and the display on
+#   default    display on, no sprites, the REC timing of tb_vicdma: one iteration of the test for each
+#              of the 461 cycle positions of a block from badline to badline in which the CPU runs
+#              (three simulations), plus iterations in the border
+#   controls   the same sweep with eight sprites, and the display off
+#   release    how the core lets go of BA, R/W, /IO1 and /IO2 at the start of a DMA: 228 short runs with
+#              the display off. They vary the tick from which /DMA is low after the command write
+#              (N = 31, 0, 1, 2, 3), how long an undriven line keeps its level before the pull-up wins
+#              (K = 0, 8, 16, 24, 40 ticks, forever), when the REC clears its status after a read of
+#              register 0 (PHI2 edge, /IO2 edge, unclocked), whether it answers register accesses
+#              during its own DMA, and when it sets status and /IRQ. Nobody has measured these on a
+#              real 8726 and board, so the matrix covers all of them. PASS: the core never releases
+#              /IO1, /IO2 or R/W while low, and the test returns 0 in every configuration
+#   a24x2      negative control of release: the same runs on a main.vhd without the hand-over at the
+#              start of a DMA (text substitution). The matrix has to fail, with lines released low and
+#              configurations that return 1 (about 7 minutes)
+#   variants   other unmeasured REC timings, one changed per run: 25 quick runs with the display off,
+#              7 of them again with a reduced sweep and the display on. Findings, listed in a table
 #   all        default + controls + release + variants
-#   turbo      the test with the turbo mode (issue #87) Smart at 2x, 3x and 4x and with it off: display off, display
-#              on, eight sprites, and the REC timings a0, a31, a10n, r10, r20 of the variants; evaluated by
-#              eval_turbo.py (the REC sees the same events as with the turbo mode off, the monitors of the bench
-#              find no access that waits during a DMA, no /IO1 or /IO2 after a turbo slot, no R/W low for an
-#              access that waits). Not part of all.
+#   turbo      Smart at 2x, 3x, 4x and the turbo off, with the display off, on, eight sprites and the
+#              REC timings a0, a31, a10n, r10, r20; eval_turbo.py checks that the REC sees the same
+#              events as with the turbo off, no access waits during a DMA, no /IO1 or /IO2 after a
+#              turbo slot, no R/W low for a waiting access. Not part of all
 #   smoke      a quick check of the bench itself (a few iterations)
 #
-# Environment: GHDL (default /usr/local/bin/ghdl), JOBS (parallel simulations, default 3),
-# MAIN_VHD (another main.vhd to splice, default the one of this tree), SID_VHD (another
-# fpga64_sid_iec.vhd, default the one of this tree; for mutants), KEEP=1 (keep the build
-# directory and print it), BUILD (use this build directory).
-# Prints "RESULT: PASS" or "RESULT: FAIL ..."; exit status 0 only on PASS. PASS means: the runs
-# with the default REC model (default, controls, smoke) show no anomaly, and the release matrix
-# meets the condition above (a24x2: fails in the expected way). The variants runs are findings,
-# listed in a table.
+# Environment: GHDL (default /usr/local/bin/ghdl), JOBS (parallel simulations, default 3), MAIN_VHD
+# (another main.vhd, default the one of this tree), SID_VHD (another fpga64_sid_iec.vhd), KEEP=1 (keep
+# the build directory and print it), BUILD (use this build directory). Ends with "RESULT: PASS" (exit
+# status 0) or "RESULT: FAIL ...".
+# Details: doc/developers/expansion-port.md, section "The start of a DMA"
+#
+# done by sy2002 in 2026 and licensed under GPL v3
 set -u
 MODE="${1:-default}"
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
@@ -79,7 +73,7 @@ EOF
   fail "negative control: the release matrix did not fail in the expected way without the hand-over (see the output above)"
 fi
 RTL="$REPO/CORE/C64_MiSTerMEGA65/rtl"
-DIS="$REPO/doc/fix-issue-259/decoded/cmd-reutest-ml-3000.dis"
+DIS="$HERE/cmd-reutest-ml-3000.dis"
 python3 -I "$HERE/gen_tb.py" "$MAIN_VHD" "${SID_VHD:-$RTL/fpga64_sid_iec.vhd}" "$DIS" "$BUILD" || fail "bench generation"
 cd "$BUILD" || exit 2
 for f in "$RTL/spram.vhd" "$RTL/dprom.vhd" "$REPO/M2M/vhdl/tdp_ram.vhd" "$REPO/M2M/vhdl/2port2clk_ram.vhd" \

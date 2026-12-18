@@ -1,7 +1,19 @@
--- Standalone probe testbench for CORE/vhdl/rrnet.vhd
--- Research only: drives the CPU-side bus directly (no 65c02 needed) and models
--- the ethernet side the way eth_wrapper.vhd actually wires it (AXI-stream with
--- back-pressure via eth_rx_ready_o, and a LEVEL tx ready coming from a FIFO).
+----------------------------------------------------------------------------------
+-- Commodore 64 for MEGA65
+--
+-- Probe bench for CORE/vhdl/rrnet.vhd: drives the CPU side of the bus directly
+-- (no 65c02 needed) and models the Ethernet side as eth_wrapper.vhd wires it
+-- (AXI stream with back-pressure via eth_rx_ready_o, and a tx ready that is a
+-- level coming from a FIFO). G_TEST selects the case, the Makefile names them.
+--
+-- The Makefile runs TB and TC with --assert-level=none, and their verdicts do not
+-- count: TB says "expect 0 frames", but rrnet.vhd takes TxCMD and TxLength through
+-- the PacketPage, too, and sends the frame (tb_rrnet_v2 checks this in P2). TC does
+-- not program the MAC address, so the receive filter drops its frame and the
+-- assertion fails; tb_rrnet_v2 runs the same case with the MAC address (R4).
+--
+-- done by MJoergen in 2026 and licensed under GPL v3
+----------------------------------------------------------------------------------
 
 library ieee;
   use ieee.std_logic_1164.all;

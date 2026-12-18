@@ -1,21 +1,20 @@
 -------------------------------------------------------------------------------
 -- Architecture "timing" of the scaler M2M/vhdl/av_pipeline/ascal.vhd for
--- tb_hdmi_raw_wiring (issue #184)
+-- tb_hdmi_raw_wiring and the packet run of tb_hdmi_raw_cts (GitHub issue #184)
 --
 -- run.sh puts this architecture behind the entity declaration of the real
--- ascal.vhd (taken by doc/dev-ntsc/tools/w2_standin.py with --retype-in-ranged,
--- so the timing inputs are of type integer). Inside is only the output timing
--- generator of ascal, cycle exact:
+-- ascal.vhd (taken by common/w2_standin.py with --retype-in-ranged, so the timing
+-- inputs are integers). Inside is only the output timing generator of ascal,
+-- cycle exact:
 --   * the timing inputs are registered in every clock cycle while the internal
---     reset o_reset_na is '1' (process Scalaire, ascal.vhd lines 1878 to 1890;
---     o_reset_na as on line 1110), 0 before the first edge;
---   * process OSWEEP (lines 2674 to 2720) with its counters and the delay lines
---     o_hsv, o_vsv, o_dev (0 to 9), gated by o_ce and run as there;
+--     reset o_reset_na is '1' (process Scalaire), 0 before the first edge
+--   * process OSWEEP with its counters and the delay lines o_hsv, o_vsv, o_dev
 --   * the ports o_hs, o_vs, o_de, o_vbl are registers fed by stage 9 (process
---     VSCAL, lines 2852 to 2855), 11 clock cycles behind the counters.
--- The picture path, the input side and the memory interface are not modeled:
--- every other output is a constant. o_vs and o_de are also copied to the signals
--- of tb_hdmi_raw_wiring_pkg for the bench.
+--     VSCAL), 11 clock cycles behind the counters
+-- Picture path, input side and memory interface are not modeled: every other
+-- output is a constant. o_vs and o_de are also copied to tb_hdmi_raw_wiring_pkg.
+--
+-- done by sy2002 in 2026 and licensed under GPL v3
 -------------------------------------------------------------------------------
 
 library work;

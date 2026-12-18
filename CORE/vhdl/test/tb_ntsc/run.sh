@@ -1,10 +1,13 @@
 #!/usr/bin/env bash
-# Runner for the NTSC benches (issue #181).
+# Runner for the NTSC benches of the picture geometry and the dividers (GitHub issue #181). The
+# other NTSC benches have their own runners: run_w1.sh (clocks), run_w2.sh (video modes, OSM),
+# run_w3.sh (mode-change reset).
 #
 #   CORE/vhdl/test/tb_ntsc/run.sh [video|dividers|all] [--wide]
 #
 #   video     tb_video_sync_geometry: real VIC-II + video_sync, PAL and NTSC
 #   dividers  tb_dividers: TOD and 1541 CE dividers at PAL and NTSC moduli
+#   --wide    also the wide picture of video_sync (wide = '1')
 #
 # Environment: GHDL (default /usr/local/bin/ghdl), JOBS (default 3, max 3),
 #              PAL_HZ (31527778), NTSC_HZ (32727273), NTSC_GLOBALS_HZ (value of
@@ -12,6 +15,8 @@
 #              FF_SLOW_HZ (31448993).
 # Prints every bench output and a final "RESULT: PASS" or "RESULT: FAIL ..."
 # line; exit status 0 only on PASS. Build products go to a temporary directory.
+#
+# done by sy2002 in 2026 and licensed under GPL v3
 set -u
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 REPO="$(cd "$HERE/../../../.." && pwd -P)"

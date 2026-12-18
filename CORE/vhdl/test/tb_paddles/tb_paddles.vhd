@@ -1,44 +1,27 @@
 ----------------------------------------------------------------------------------------------------
 -- Paddle bench (GitHub issue #193): the paddle measurement of mouse_input.vhdl with the Atari mode
 --
--- DUT: mouse_input (the file under test). REF: mouse_input_ref, the file of the base commit with
--- its entity renamed, which knows only the C64 mode and has no synchronizer: its four comparator
--- inputs pass two flip-flops in the bench. Both run on 50 MHz (one tick = 50 clock cycles = 1 us).
--- Around them the board model (tb_paddles_board.vhd): one instance reacts to the discharge of the
--- DUT, one to that of the reference, both with the same stimulus per measuring cycle; in the part
--- "identity" the reference gets the pins of the DUT.
+-- DUT: mouse_input. REF: mouse_input_ref, the file of the base commit with its entity renamed: C64 mode
+-- only, no synchronizer, so the bench puts two flip-flops in front of it. Both run at 50 MHz (one tick
+-- is 1 us). Each has its own board model (tb_paddles_board.vhd) with the same stimulus per measuring
+-- cycle; in the part "identity" the reference gets the pins of the DUT.
 --
--- The checker of an instance knows nothing about its internals; it sees the discharge, the four
--- pins and the four results, and the mode inputs of the DUT:
---   * a cycle starts with the rising edge of pot_drain; the discharge lasts exactly 256 ticks; a
---     cycle has 514 ticks if both modes of the cycle are C64 and 769 ticks otherwise; the modes of
---     a cycle are the mode inputs at the latch tick of the previous cycle (the clock cycle one tick
---     before the start of the cycle), C64 for the first cycle after power-up
---   * the results change only at the latch tick and then show the cycle that ends there
---   * the observer samples each pin two clock cycles before the edge of every tick k (where the
---     synchronizer of the DUT samples it) and counts the '0' samples in the ticks 258 .. 512
---     (C64 window) and 258 .. 767 (Atari window); the result of a socket in C64 mode must be the
---     C64 count, that of a socket in Atari mode half the Atari count, rounded down; this holds for
---     any stimulus, including chatter, signals that fall back to '0' and noise
---   * for a monotonic stimulus with the charge time t after the end of the discharge, the result
---     must also follow the formula: C64 min(255, max(0, floor((t + 40 ns) / 1 us) - 1)), Atari
---     floor(min(510, max(0, floor((t + 40 ns) / 1 us) - 1)) / 2), never charging 255
---   * DUT only: a socket in C64 mode delivers in cycle n exactly what the reference delivers in
---     its cycle n with the same stimulus; a socket in Atari mode with a monotonic stimulus
---     delivers half of the C64 result of the reference, rounded down (if that is not saturated)
--- The range of the tick counter and of the four pin counters is their declared range, which GHDL
--- checks at every assignment (a violation stops the simulation without "RESULT PASS").
--- Part "identity" additionally compares every output of DUT and reference at every change of any
--- of them, drives the joystick inputs at random, pulses the mode inputs at random so that they
--- are '0' at every latch tick, and drives the four Amiga inputs at random as well in its last
--- G_AMIGA cycles (whose results are then not checked against the observer).
--- The checkers and the stimuli are event driven (a tick is a timeout at the time of its clock
--- edge), which keeps the simulation time close to that of the two instances alone.
+-- The checker of an instance sees only its ports:
+--   * the discharge lasts 256 ticks, a cycle 514 ticks (both sockets C64) or 769 ticks. The modes
+--     of a cycle are those at the latch tick of the previous cycle, C64 after power-up
+--   * the results change only at the latch tick
+--   * an observer samples each pin where the synchronizer of the DUT samples it and counts the '0'
+--     samples of the ticks 258 to 512 (C64) and 258 to 767 (Atari). C64 mode: the result is that
+--     count; Atari mode: half of it, rounded down. This holds for every stimulus, also for noise
+--   * monotonic stimulus with the charge time t: C64 min(255, max(0, floor((t + 40 ns) / 1 us) - 1)),
+--     Atari floor(min(510, max(0, floor((t + 40 ns) / 1 us) - 1)) / 2), never charging 255
+--   * DUT only: a socket in C64 mode delivers in cycle n what the reference delivers in its cycle n
+-- GHDL checks the declared ranges of the tick counter and the pin counters at every assignment.
+-- The part "identity" also compares every output of DUT and reference at every change.
 --
--- Generics: G_PART identity | atari | mixed | modes | powerup; G_MODES "ab" = modes of socket a and
--- b as '0' (C64) or '1' (Atari) from power-up on, or "rn" for random changes at random clock
--- cycles (always in part "modes"); G_CYCLES measuring cycles of the DUT that are checked; G_SEED
--- seed of all random numbers.
+-- Generics: G_PART identity | atari | mixed | modes | powerup; G_MODES "ab" (the modes of socket a
+-- and b from power-up on, '0' C64, '1' Atari) or "rn" (random changes); G_CYCLES measuring cycles
+-- of the DUT that are checked; G_SEED seed of all random numbers.
 --
 -- done by sy2002 in 2026 and licensed under GPL v3
 ----------------------------------------------------------------------------------------------------

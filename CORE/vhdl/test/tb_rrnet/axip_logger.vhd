@@ -3,6 +3,8 @@
 -- Platform   : simulation
 -------------------------------------------------------------------------------
 -- Description: This dumps the AXI packet data, in byte order
+--
+-- done by MJoergen in 2026 and licensed under GPL v3
 -------------------------------------------------------------------------------
 
 library ieee;

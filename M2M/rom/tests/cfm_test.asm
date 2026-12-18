@@ -14,9 +14,9 @@
 ;
 ; Result protocol: the testbed writes 0x600D (pass) or 0xBAD0 plus the number
 ; of the failing step into the first word of the M2M$CFD_DATA register and
-; halts (0xBADF: FATAL was called). The
-; testbench reads it from control_d_o and additionally checks the final
-; 512-bit control_m_o vector (exactly the bits in CT_IDX are set).
+; halts (0xBADF: FATAL was called). The testbench reads it from control_d_o
+; and also checks the final 512-bit control_m_o vector (exactly the bits in
+; CT_IDX are set).
 ;
 ; done by sy2002 in 2026 and licensed under GPL v3
 ; ****************************************************************************
@@ -136,7 +136,7 @@ _CT_GET_3       CMP     R2, R9
 
                 ; step 6 to 10: ROSM_CHANGES compares all 32 banks with that
                 ; copy: no change, then a change in the last bank (item 511)
-                ; and in the first bank above the old 256-bit limit (item 256)
+                ; and in bank 16 (item 256, the first index above 8 bits)
                 MOVE    6, R12
                 RSUB    ROSM_CHANGES, 1
                 RBRA    CT_FAIL, C              ; nothing changed yet
@@ -180,8 +180,8 @@ FATAL           MOVE    0xBADF, R0
 ERR_FATAL_TG    .ASCII_W "M2M$GET_SETTING: Illegal index"
 ERR_FATAL_TS    .ASCII_W "M2M$SET_SETTING: Illegal index"
 
-; menu items that are set: the edges of the 16-bit windows around the old
-; 256-bit limit and the very last item
+; menu items that are set: the edges of the banks around item 256 (the first
+; index above 8 bits) and the very last item
 CT_IDX          .DW     0, 15, 16, 255, 256, 300, 511, 0xFFFF
 
 #include "cfm_test_extract.asm"

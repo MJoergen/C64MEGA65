@@ -1,42 +1,37 @@
 #!/usr/bin/env python3
-"""Checker of tb_hdmi_raw_wiring (issue #184, doc/dev-hdmi-raw/SPEC.md section 5.1).
+"""Checker of tb_hdmi_raw_wiring (GitHub issue #184), see README.md.
 
     check_wiring.py VCD REPO SCENARIO BUILD
 
-BUILD is "real" (the real hdmi_genlock) or "hostile" (a genlock whose line length
-is always wrong). All times are in femtoseconds; every signal is registered or
-follows registers combinationally, so a value seen in the VCD at a time is the
-value of the clock cycle that begins at that time.
+BUILD is "real" (the real hdmi_genlock) or "hostile" (a genlock whose line length is
+always wrong). Times are in femtoseconds. Every signal is a register or follows
+registers combinationally, so a value seen at a time is that of the clock cycle that
+begins there.
 
-Checks (see README.md):
-  reference  for every rising edge of the core's vsync after the crop (crop_vs):
-             video_ref falls one core clock later (if it was set) and rises one
-             core clock after the first moment with crop_hblank = crop_vblank = '0';
-             it changes at no other time. Every rising edge of video_ref gives
-             exactly one hdmi_ref pulse of exactly one HDMI clock, 1 to 3 HDMI
-             clocks later, and hdmi_ref has no other pulse. With zoom-in the
-             cropped vblank falls in every visible line, the reference does not.
-  kind 1     standard mode: the scaler's htotal (hdmi_ascal_htotal) and hdmi_htotal
-             are the record's line length in every clock cycle, hdmi_raw = '0'; in
-             the hostile build the genlock's htotal_o differs in every cycle
-  kind 2     raw mode: hdmi_raw = '1', the scaler gets the genlock's htotal_o in
-             every cycle, target 2 x CLK_KHZ; the distance d of every picture start
-             (pixel clocks from the last hdmi_ref to the first rising edge of de
-             after a falling edge of vs) agrees with the stretch the genlock takes
-             where its control law is fixed (d at most 4096 above the target);
-             locked_o rises and stays; after the lock every d lies in
-             [target - surplus - 2, target + 2] (surplus of SPEC 4.2, 0 in 576p/480p)
-  kind 3     raw mode after a change: as kind 2 up to the lock; the genlock measures
-             again (at least two valid measurements) and takes the stretch of the rule
+  reference  video_ref falls one core clock after each rising edge of crop_vs and
+             rises one core clock after the first moment with crop_hblank and
+             crop_vblank both '0', at no other time. Each rise gives one hdmi_ref
+             pulse of one HDMI clock, 1 to 3 HDMI clocks later, and no other pulse.
+  kind 1     standard mode: hdmi_ascal_htotal and hdmi_htotal are the line length of
+             the record in every cycle, hdmi_raw = '0'; in the hostile build htotal_o
+             of the genlock differs in every cycle.
+  kind 2     raw mode: hdmi_raw = '1', the scaler gets htotal_o, the target is
+             2 x CLK_KHZ. The distance d of each picture start (pixel clocks from
+             hdmi_ref to the first rising edge of de after a falling edge of vs)
+             agrees with the stretch of the genlock where its control law is fixed
+             (d at most 4096 above the target). locked_o rises and stays; after the
+             lock every d lies in [target - surplus - 2, target + 2].
+  kind 3     raw mode after a change: as kind 2 up to the lock, with at least two
+             new measurements.
   kind 4     one-cycle raw code between two standard modes: the scaler gets the
-             htotal of that code's record (the genlock comes out of its cleared state)
-  kind 5     raw mode right after a pulse of hdmi_rst_i: the genlock was locked
-             before, is not locked at the end of the pulse and not before its first
-             valid measurement after it
-  kind 6     raw mode in the hostile build: the scaler gets the genlock's htotal_o,
-             which differs from hdmi_htotal
+             htotal of the record of that code.
+  kind 5     raw mode right after a pulse of hdmi_rst_i: locked before, not locked
+             at the end of the pulse and not before the first valid measurement.
+  kind 6     raw mode in the hostile build: the scaler gets htotal_o.
 
 Prints "RESULT: PASS" or "RESULT: FAIL ...".
+
+done by sy2002 in 2026 and licensed under GPL v3
 """
 
 import bisect
@@ -70,7 +65,7 @@ EXPECT = {
     "H": [(1, 0), (1, 1), (1, 2), (1, 3), (1, 4), (1, 5), (1, 6), (1, 7), (1, 8), (1, 9), (6, 10)],
 }
 ZOOM = {"B", "E", "F"}
-# surplus of a core frame over the HDMI frame in pixel clocks (SPEC 4.2), rounded up
+# surplus of a core frame over the HDMI frame in pixel clocks, rounded up
 SURPLUS = {10: 197, 11: 0, 12: 0, 13: 463, 14: 0, 15: 0}
 
 
@@ -148,7 +143,7 @@ def main():
         return 2
     vcd, repo, scen, build = sys.argv[1:5]
     sys.dont_write_bytecode = True
-    spec = importlib.util.spec_from_file_location("w2_checks", os.path.join(repo, "doc", "dev-ntsc", "tools", "w2_checks.py"))
+    spec = importlib.util.spec_from_file_location("w2_checks", os.path.join(repo, "CORE", "vhdl", "test", "common", "w2_checks.py"))
     w2 = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(w2)
     recs = w2.parse_records(w2.read(repo, "M2M/vhdl/av_pipeline/video_modes_pkg.vhd"))
@@ -291,9 +286,9 @@ def main():
                     d = int(q)
                 meas.append((tp, valid, d))
                 last_pic = tp
-            # the genlock's stretch agrees with the measured distance; only where every version of
-            # its control law gives the same stretch (SPEC 5.3): at or below the target, and in
-            # the first 4096 pixel clocks above it (the no-stretch band is at least that wide)
+            # the stretch of the genlock agrees with the measured distance, but only where its
+            # control law is fixed: at or below the target, and in the first 4096 pixel clocks
+            # above it (the band without stretch is at least that wide)
             for tp, valid, d in meas:
                 k = num(s["stretch_o"].at(tp + p))
                 if not valid or d >= target + 4096:

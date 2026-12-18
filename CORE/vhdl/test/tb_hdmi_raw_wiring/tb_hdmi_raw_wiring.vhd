@@ -1,47 +1,27 @@
 -------------------------------------------------------------------------------
 -- tb_hdmi_raw_wiring: the genlock wiring of M2M/vhdl/av_pipeline/digital_pipeline.vhd
--- (issue #184, doc/dev-hdmi-raw/SPEC.md section 5.1)
+-- (GitHub issue #184), see README.md
 --
--- Under test: the real digital_pipeline.vhd with the real hdmi_genlock.vhd (or,
--- in the hostile build, a genlock whose line length is always wrong), fed through
--- the real crop.vhd as av_pipeline.vhd wires it. Around them:
---   * a model of the core's syncs and blanking as CORE/C64_MiSTerMEGA65/rtl/
---     video_sync.vhd produces them, one dot per four core clocks: PAL 504 x 312
---     (visible dots 107 to 488, lines 28 to 297, vsync from line 307 to 311),
---     NTSC 520 x 263 (visible dots 112 to 515, lines 13 to 262, vsync from line 0
---     to 4); the model starts at line 300 (PAL) or 0 (NTSC);
---   * the scaler: the cycle-exact output timing generator of ascal_timing.vhd;
---   * stand-ins for video_overlay, vga_to_hdmi and the serializers (not under test).
--- The clock periods are exact multiples (femtoseconds) so that a core frame is
--- exactly as long as in the hardware in pixel clocks of the raw mode: PAL core
--- clock 31.7178 ns with 13.432725 ns (720p) and 37.0041 ns (576p), NTSC core
--- clock 30.569682 ns with 13.508352 ns (720p) and 37.05416 ns (480p). That only
--- scales the time; the ratios are those of the hardware.
+-- Real: digital_pipeline.vhd with hdmi_genlock.vhd (or, in the hostile build, a genlock
+-- whose line length is always wrong), fed through crop.vhd as av_pipeline.vhd does it.
+-- Models: the syncs and blanking of video_sync.vhd, one dot per four core clocks (PAL
+-- 504 x 312, visible dots 107 to 488 and lines 28 to 297, vsync in lines 307 to 311;
+-- NTSC 520 x 263, dots 112 to 515, lines 13 to 262, vsync in lines 0 to 4), the output
+-- timing of the scaler (ascal_timing.vhd) and empty stand-ins for the rest.
+-- The clock periods are given in femtoseconds, so that a core frame has as many pixel
+-- clocks of the raw mode as on the hardware.
 --
--- G_SCENARIO selects the stimulus (each one segment after the other, marked in
--- the VCD by tb_seg, tb_kind, tb_mode, tb_period, tb_tcore):
---   A  PAL, zoom off: raw 16:9 50 until locked; to raw 4:3 50 with a change of
---      the clock (hdmi_rst_i pulsed); to standard 4:3 50 (pulse); back to raw
---      4:3 50 (pulse)
---   B  PAL, zoom on: raw 4:3 50 until locked
---   C  PAL, zoom off: raw 5:4 50 until locked
---   D  NTSC, zoom off: raw 16:9 59.94 until locked
---   E  NTSC, zoom on: standard 4:3 59.94 without the core; to raw 4:3 59.94
---      without a change of the clock (no pulse) until locked; back to standard
---      4:3 59.94 without a pulse
---   F  NTSC, zoom on: raw 5:4 59.94 until locked
---   G  PAL core: the ten standard modes one frame each (hdmi_rst_i pulsed where
---      the clock changes), with two one-cycle raw codes between standard modes
---   H  hostile build: the ten standard modes, then raw 16:9 50 for a few lines
+-- G_SCENARIO (A to H, table in README.md) selects the stimulus, a list of segments,
+-- marked in the VCD by tb_seg, tb_kind, tb_mode, tb_period and tb_tcore.
 -- tb_kind: 0 transition (not checked), 1 standard mode, 2 raw mode that must lock,
--- 3 raw mode after a change (the genlock must act), 4 one-cycle raw code,
--- 5 raw mode right after a pulse of hdmi_rst_i (not locked at first), 6 raw mode
--- in the hostile build. For a lock the bench starts the core model so that the
--- first measurement of the genlock is 600 pixel clocks below its target.
+-- 3 raw mode after a change (the genlock must act), 4 one-cycle raw code, 5 raw mode
+-- right after a pulse of hdmi_rst_i, 6 raw mode in the hostile build. For a lock the
+-- core starts so that the first measurement is 600 pixel clocks below the target.
 --
--- run.sh dumps the signals into a VCD file and check_wiring.py checks them.
--- (ghdl 5.1 resolves no VHDL-2008 external names at run time, hence the VCD.)
--- Prints "SIMULATION DONE" at the end.
+-- run.sh dumps the signals into a VCD (GHDL 5.1 resolves no external names at run
+-- time) and check_wiring.py checks them. Prints "SIMULATION DONE" at the end.
+--
+-- done by sy2002 in 2026 and licensed under GPL v3
 -------------------------------------------------------------------------------
 
 library ieee;

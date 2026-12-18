@@ -2,40 +2,26 @@
 -- Keyboard shortcuts bench (GitHub issue #142), part 3: decodes of CORE/vhdl/mega65.vhd and the
 -- freezer cartridge gate of CORE/vhdl/main.vhd
 --
--- Template: run.sh copies verbatim out of the current CORE/vhdl/mega65.vhd
---    * the constants C_MENU_VOLUME (subtype), C_MENU_VOLUME_100, C_MENU_SC_F9 .. C_MENU_SC_F14 and
---      C_SC_FREEZE,
---    * the declarations of main_volume and main_sc_freeze (including the power-up value),
---    * volume_decode_proc, the assertion on C_MENU_VOLUME_100 and the six main_sc_freeze assignments
--- and out of the current CORE/vhdl/main.vhd
---    * the crt_is_freezer assignment and the expression of the freeze_key_i association of
---      cartridge_inst
--- into the marker lines below and fails if it cannot find them. The menu vector of the bench has
--- 512 bits; the decodes only use bits below that, whatever the width in mega65.vhd is.
+-- run.sh copies into the marker lines below, and fails if it cannot find them: from mega65.vhd the
+-- constants C_MENU_VOLUME, C_MENU_VOLUME_100, C_MENU_SC_F9 .. C_MENU_SC_F14, C_SC_FREEZE, the
+-- declarations of main_volume and main_sc_freeze, volume_decode_proc with its assertion and the six
+-- main_sc_freeze assignments; from main.vhd crt_is_freezer and the freeze_key_i association of
+-- cartridge_inst. The menu vector of the bench has 512 bits.
 --
--- Checks of the volume decoder:
---    * power-up: 100% (20) while no bit of the Volume group is set
---    * every single item: step 20 (100%) .. 0 (0%)
---    * every transition between two of the 21 items, both ways the Shell and the per-bit clock
---      domain crossing can tear it: first "no bit set" (the old value must be held) and first
---      "both bits set" (the lower volume wins); a monitor checks in every clock cycle of a
---      transition that main_volume is the old or the new value and nothing else
---    * all of this with all other menu bits at '0' and at '1'
---    * timing (exactly one register on the rising edge of main_clk_o): the selection changes 1 ns
---      after a rising edge; sampled every 1 ns, main_volume keeps the old value up to 1 ns before
---      the next rising edge (so also 1 ns after the change and 1 ns after the falling edge in
---      between) and has the new value 1 ns after that rising edge. Checked for the step from the
---      power-up state to the first item ever selected (step 10 = 50%) and for all 420 transitions,
---      with all other menu bits at '0' and at '1'. The other checks change the selection on the
---      falling edge and sample on the next falling edge, so they cannot tell a latch or a register
---      on the falling edge from the register.
--- Checks of the freezer key bits: for each key picker F9 .. F14 and each of its 11 items, with the
--- other pickers at "Off", main_sc_freeze has exactly the bit of that key set if the item is Freeze;
--- all pickers at Freeze give "111111".
--- Checks of the cartridge gate: for the cartridge ids 0 .. 300 and 16#FFFF# and all four combinations
--- of Restore and the freezer key, freeze_key_i of cartridge_inst is '1' if Restore is held, or if the
--- freezer key is held and the id is 1 (Action Replay), 3 (Final Cartridge III) or 20 (Super
--- Snapshot V5); otherwise '0'.
+-- Volume decoder:
+--    * power-up 100% (20) while no bit of the group is set; every single item, 20 down to 0
+--    * every transition between two of the 21 items, torn both ways as the Shell and the bit by
+--      bit clock crossing can tear it: first no bit set (the old value is held), first both bits
+--      set (the lower volume wins); a monitor allows only the old or the new value in every cycle
+--    * timing: the selection changes 1 ns after a rising edge, main_volume has to keep the old
+--      value until 1 ns before the next rising edge and show the new one 1 ns after it. This pins
+--      the decoder to one register on the rising edge of main_clk_o; the other checks cannot tell
+--      it from a latch or a register on the falling edge.
+--    * all of it with the other menu bits at '0' and at '1'
+-- Freezer key bits: each picker F9 .. F14 with each of its 11 items sets only its own bit, and
+-- only for Freeze. Cartridge gate: for the ids 0 .. 300 and 16#FFFF#, freeze_key_i is '1' while
+-- Restore is held, or while the freezer key is held and the id is 1 (Action Replay), 3 (Final
+-- Cartridge III) or 20 (Super Snapshot V5).
 --
 -- done by sy2002 in 2026 and licensed under GPL v3
 ----------------------------------------------------------------------------------------------------

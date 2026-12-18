@@ -1,28 +1,27 @@
 #!/usr/bin/env python3
 """
-Headless test of "Space on a loaded .crt unloads it" (GitHub issue #153).
+Emulator test of "Space on a loaded .crt unloads it" (GitHub issue #153).
 
 The script cuts the real routines out of the sources, links them against
-recording stubs, runs them in the QNICE emulator and compares the trace with
-an independent model of the intended behavior:
+stubs that print every call, runs them in the QNICE emulator and compares the
+trace with an independent model:
 
   * the head of HANDLE_MOUNTING           (M2M/rom/shell.asm)
   * the head of LOAD_IMAGE up to the copy (M2M/rom/shell.asm)
   * CRTROM_M_UNLD, CRTROM_G_ID            (M2M/rom/crts-and-roms.asm)
   * UNLOAD_CRTROM and OSM_SEL_PRE         (CORE/m2m-rom/m2m-rom.asm)
 
-OSM_SEL_PRE calls WARN_PRE (the warning windows of issue #213) before
-anything else; here WARN_PRE is a stub that prints its inputs and either lets
-the selection go on (Carry = 0) or cancels it (Carry = 1). The warning
-windows themselves are tested by warnings_test.py.
-
 The stubs stand in for the hardware (CSR registers of the CRT/ROM devices,
-M2M$CSR, virtual drives, settings) and for the rest of HANDLE_MOUNTING (file
-browser path, virtual drive path, menu redraw path). Every stub call is
-printed, so the trace shows what the real code does to the hardware and in
-which order (for example: the C64 reset is held while the CSR status is
-written). Then the script applies mutants to the extracted code; each one
-must make the comparison fail.
+M2M$CSR, virtual drives, settings) and for the rest of HANDLE_MOUNTING. So
+the trace shows what the code does to the hardware and in which order: hold
+the C64 in reset, check the drives for unsaved data, set the CSR status to
+idle, wait for the parser (with a time limit), release the reset. It also
+covers which key on which line unloads, "Use hardware slot", register
+preservation, and that LOAD_IMAGE sets a device to "loading" only after the
+core accepted the file. WARN_PRE (the warning windows, tested by
+warnings_test.py) is a stub that prints its inputs and lets the selection go
+on or cancels it. Then mutants of the extracted code must each make the
+comparison fail.
 
 Usage:  python3 crt_unload_test.py          (ends with "RESULT: PASS")
 Needs:  the QNICE assembler, emulator and monitor.out, see README.md.

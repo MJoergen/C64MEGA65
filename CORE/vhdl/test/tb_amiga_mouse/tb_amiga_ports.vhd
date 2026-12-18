@@ -1,68 +1,28 @@
 ----------------------------------------------------------------------------------------------------
 -- Amiga mouse bench (GitHub issue #190), part 2: M2M/vhdl/debouncer.vhd, the conditioning of the
--- two joystick ports, with the right click with the MEGA key (SPEC.md section 5.1)
+-- two joystick ports, with the right click with the MEGA key
 --
--- DUT: debouncer (with the two Amiga mice and the right click). Beside it:
--- * debouncer_prev: the entity of commit 756677a (before the right click with the MEGA key),
---   renamed by run.sh; it gets the same inputs as the DUT except amiga_rclick_i, mega_key_n_i and
---   the lines that the core pulls low
--- * sockets: debouncer_ref, the entity of commit 6845596 (before the Amiga mice), renamed by
---   run.sh, with the port switcher at '0' and both ports on, so that its outputs are the
---   debounced lines of each socket (f of section 5.1 is its fire line)
--- * two instances of amiga_mouse with the same generics as inside the DUT, fed with the raw
---   lines and the true measured values of each socket
--- * the model of the lines of a socket in C64 mode and of the pin outputs, written from
---   doc/dev-joyports/SPEC.md sections 4.1 and 4.2 (issue #98): per socket the register of the
---   pin outputs, which takes the lines that the core pulls low on the C64 port of the socket if
---   reset_n is '1', the socket is not in Amiga mode and that port is on, and '1' otherwise; per
---   line a synchronizer of two flip-flops, the mask (the clock cycles in which the pin output is
---   '0' and the 96 that follow such a cycle) and the value held during the mask
+-- DUT: debouncer. References, renamed by run.sh: debouncer_prev (756677a, before the right click),
+-- same inputs except amiga_rclick_i, mega_key_n_i and the pulls of the core; debouncer_ref (6845596,
+-- before the Amiga mice) with port switcher '0' and both ports on: its outputs are the debounced
+-- lines of each socket, f is the fire line; two amiga_mouse instances fed like the mice of the DUT.
+-- Models, written from the rules and not from the RTL:
+-- * socket in C64 mode (issue #98): pin register, two synchronizer flip-flops, the mask (pin output
+--   '0' and 96 cycles after) and the held value
+-- * right click: mq per socket takes "Amiga and switch and key held" at every edge at which f is '1';
+--   r = mq and Amiga and switch. Port of a socket in Amiga mode: fire = f or r, up = right button and
+--   (f or not r), down = middle button, left and right '1', paddles = the inverted position
 --
--- Checks, 1 ps after every event of an input, of an output of the DUT or of a reference, and 1 ps
--- after every clock edge:
--- * while amiga_i is "00": the ten joystick outputs are those of the model of the sockets in C64
---   mode, and the four paddle outputs are the paddle inputs, whatever amiga_rclick_i and
---   mega_key_n_i do
--- * while amiga_rclick_i is "00": the four paddle outputs, and the five lines of every C64 port
---   that is off or connected to a socket in Amiga mode, are those of debouncer_prev; the lines of
---   a C64 port connected to a socket in C64 mode are those of the model (debouncer_prev filters
---   them for 1 ms)
--- * G_MODEL: every output against a model written from SPEC.md sections 5 and 5.1: a flip-flop
---   mq per socket that takes "Amiga and switch on and key held" at every rising clock edge at
---   which f is '1', r = mq and Amiga and switch; for a C64 port connected to a socket in Amiga
---   mode: fire = f or r, up = right button of the reference mouse and (f or not r), down = middle
---   button, left and right '1', paddles = the inverted position of the reference mouse; to a
---   socket in C64 mode: the model of the sockets in C64 mode; switched off: all five lines '1';
---   and the ten pin outputs against the model of their register
--- * always, the two properties of section 5.1 on every C64 port that is on: while the press of
---   the connected socket in Amiga mode is a right click, the fire line is never '0'; while it is
---   a left click, the up line is '0' only if the reference mouse reports its right button. A
---   press is classified when f falls, from the key and the settings at that rising clock edge,
---   and is a right click while that classification holds and the socket is still in Amiga mode
---   with the switch on.
--- * always: a socket that was in Amiga mode at the last rising clock edge has all five pin
---   outputs at '1'.
+-- Checks 1 ps after every event and every clock edge. G_IDENT: with amiga_i "00" the outputs of the
+-- C64 model and the paddle inputs, with amiga_rclick_i "00" debouncer_prev. G_MODEL: every output
+-- against the models. Always: during a right click fire is never '0', during a left click up is '0'
+-- only with the right button of the mouse, and a socket in Amiga mode is never pulled low.
 --
--- G_PART = "identity": amiga_i = "00", random activity on all inputs, also on amiga_rclick_i,
--- mega_key_n_i and the lines that the core pulls low, with resets during bursts of pulls.
--- G_PART = "modes": all 32 combinations of flip_joys_i, amiga_i(0), amiga_i(1), joy_1_on and
--- joy_2_on, switched while everything runs; amiga_rclick_i = "00" while mega_key_n_i and the
--- lines that the core pulls low change at random, with resets during bursts of pulls. Both parts
--- fail if the coverage of the model of issue #98 stays below the floors C_CV_*.
--- G_PART = "rule": G_EPISODES episodes with random settings, of four kinds in turn: a press of
--- socket 0, a press of socket 1, presses of both sockets a few clock cycles apart (both orders of
--- pressing and of releasing), and one socket held for a whole press of the other (each socket in
--- turn); in every second turn the single presses are pressed again as early as the debouncer
--- allows; key changes and changes of the settings in the clock cycles around every edge of f that
--- a press or a release causes (from three before to two after, by rotation), random key and
--- settings changes while buttons are held, the port switcher, the on/off switches, rare resets; the
--- right buttons of the reference mice toggle on their own. The run fails if the observed coverage
--- stays below floors that grow with G_EPISODES (cov_floor).
--- G_PART = "directed": the cases of SPEC.md section 5.1 one by one, each with explicit checks.
---
--- G_MODEL and G_IDENT switch the comparisons off, so that a mutant can show what the remaining checks
--- catch. G_FREQ is CLK_FREQ of all instances; with a tenth of the clock frequency the debouncer and
--- the mice count a tenth of the clock cycles, and the bench scales all its times with it (C_MS).
+-- G_PART: identity (amiga_i "00", random activity), modes (all 32 combinations of the settings),
+-- rule (G_EPISODES presses with key and setting changes around every edge of f, with coverage
+-- floors), directed (the cases of the right click one by one). G_FREQ is CLK_FREQ of all instances;
+-- with a tenth of the clock frequency they count a tenth of the cycles, and the bench scales its times.
+-- Mutants switch G_MODEL and G_IDENT off to show what the remaining checks catch.
 --
 -- done by sy2002 in 2026 and licensed under GPL v3
 ----------------------------------------------------------------------------------------------------
@@ -149,8 +109,8 @@ architecture sim of tb_amiga_ports is
    signal c64p       : lines_t := (others => "11111");
    signal dut_pull   : lines_t;
 
-   -- the model of doc/dev-joyports/SPEC.md sections 4.1 and 4.2, per socket
-   constant C_GUARD  : natural := 96;                      -- G_GUARD of the specification
+   -- the model of a socket in C64 mode (issue #98), per socket
+   constant C_GUARD  : natural := 96;                      -- G_GUARD that ships (the default of debouncer)
    signal m_pull     : lines_t := (others => "11111");    -- the register of the pin outputs
    signal m_sync     : lines_t := (others => "11111");    -- synchronizer, first stage
    signal m_live     : lines_t := (others => "11111");    -- synchronizer, second stage
@@ -171,7 +131,7 @@ architecture sim of tb_amiga_ports is
    signal mr_right   : std_logic_vector(1 downto 0);
    signal mr_middle  : std_logic_vector(1 downto 0);
 
-   -- the model of section 5.1 and the classification of the presses for the two properties
+   -- the model of the right click and the classification of the presses for the two properties
    signal mq         : boolean_vector(0 to 1) := (false, false);
    signal e_rc       : boolean_vector(0 to 1) := (false, false);  -- at the last rising edge
    signal pr_rc      : boolean_vector(0 to 1) := (false, false);  -- the current press
@@ -404,15 +364,12 @@ begin
    end generate gen_mice;
 
    ---------------------------------------------------------------------------------------------
-   -- The model of doc/dev-joyports/SPEC.md sections 4.1 and 4.2 (issue #98). All stimulus is
-   -- assigned by processes: a change at the time of a rising clock edge takes effect in a later
-   -- delta cycle than the edge, so the model samples the same values as the DUT.
-   -- 4.1: "pull(s)(k) becomes the bit k of c64_pull_p_n_i if reset_n is '1', amiga_i(s) is '0' and
-   -- the C64 port p is on; otherwise it becomes '1'."
-   -- 4.2: "The line is masked in every clock cycle in which pull(s)(k) is '0', and in the G_GUARD
-   -- clock cycles that follow such a cycle." "held(s)(k) takes live(s)(k) at every rising clock
-   -- edge at which the line is not masked." "line(s)(k) is live(s)(k) while the line is not masked
-   -- and held(s)(k) while it is."
+   -- The model of a socket in C64 mode (issue #98). All stimulus comes from processes: a change at
+   -- the time of a rising edge takes effect a delta cycle later, so the model samples what the DUT does.
+   --  * pull(s)(k) becomes bit k of c64_pull_p_n_i if reset_n is '1', amiga_i(s) is '0' and the C64
+   --    port p is on; otherwise '1'
+   --  * a line is masked while pull(s)(k) is '0' and for G_GUARD cycles after; held(s)(k) takes
+   --    live(s)(k) at every edge at which the line is not masked; the line is held while masked
    ---------------------------------------------------------------------------------------------
    model_c64 : process (clk)
       type since_t is array (0 to 1, 0 to 4) of natural;
@@ -472,8 +429,8 @@ begin
    end generate gen_m_line;
 
    ---------------------------------------------------------------------------------------------
-   -- The model of SPEC.md section 5.1: "At every clock edge at which f is '1', q takes the value
-   -- of amiga_i(s) and amiga_rclick_i(s) and not mega_key_n_i. While f is '0', q keeps its value."
+   -- The model of the right click: at every clock edge at which f is '1', q takes the value of
+   -- amiga_i(s) and amiga_rclick_i(s) and not mega_key_n_i. While f is '0', q keeps its value.
    ---------------------------------------------------------------------------------------------
    model_q : process (clk)
    begin
@@ -543,7 +500,7 @@ begin
             s := 1 - p;
          end if;
          on_p := (p = 0 and on1 = '1') or (p = 1 and on2 = '1');
-         -- what the C64 port shows of a socket in C64 mode (doc/dev-joyports/SPEC.md section 4.2)
+         -- what the C64 port shows of a socket in C64 mode
          if on_p then
             c64_j := m_line(s);
          else
@@ -616,7 +573,7 @@ begin
             end if;
          end if;
 
-         -- the two properties of section 5.1
+         -- the two properties of the right click
          if on_p and amiga(s) = '1' and sk(s)(4) = '0' then
             if pr_rc(s) and rclick(s) = '1' then
                nrc := nrc + 1;
@@ -633,15 +590,14 @@ begin
             end if;
          end if;
 
-         -- the pin outputs of socket s against the model of their register (doc/dev-joyports/SPEC.md
-         -- section 4.1)
+         -- the pin outputs of socket s against the model of their register
          if G_MODEL and dut_pull(s) /= m_pull(s) then
             tb_error("socket " & integer'image(s) & ": pin outputs " & to_string(dut_pull(s)) & ", expected " &
                      to_string(m_pull(s)) & " (flip " & std_logic'image(flip) & ", amiga " & to_string(amiga) &
                      ", on " & std_logic'image(on1) & std_logic'image(on2) & ", reset_n " & std_logic'image(reset_n) &
                      ", pulled by the core: port 1 " & to_string(c64p(0)) & ", port 2 " & to_string(c64p(1)) & ")");
          end if;
-         -- a socket in Amiga mode is never pulled low (doc/dev-joyports/SPEC.md section 6)
+         -- a socket in Amiga mode is never pulled low
          if am_e(s) = '1' and dut_pull(s) /= "11111" then
             tb_error("socket " & integer'image(s) & " in Amiga mode: pin outputs " & to_string(dut_pull(s)));
          end if;

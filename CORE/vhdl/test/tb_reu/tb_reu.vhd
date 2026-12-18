@@ -3,7 +3,7 @@
 --
 -- This is the testbench for the MiSTer's reu module.
 --
--- done by MJoergen in 2023 and licensed under GPL v3
+-- done by MJoergen in 2023 - 2026 and licensed under GPL v3
 ----------------------------------------------------------------------------------
 
 library ieee;

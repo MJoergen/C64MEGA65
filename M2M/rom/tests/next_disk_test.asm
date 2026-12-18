@@ -22,7 +22,7 @@
 ;   NEXT <name>@<index> or NEXT -               the next image
 ;   RING <name>@<index>|...                     the whole ring from NEXT on
 ;
-; done by sy2002 in November 2026 and licensed under GPL v3
+; done by sy2002 in 2026 and licensed under GPL v3
 ; ****************************************************************************
 
 #include "../../QNICE/dist_kit/sysdef.asm"

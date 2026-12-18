@@ -1,12 +1,11 @@
 ----------------------------------------------------------------------------------------------------
--- Amiga mouse benches (GitHub issues #190, #193), part 3: the clock domain crossing of the four
+-- Amiga mouse benches (GitHub issues #190, #193), part 4: the clock domain crossing of the four
 -- paddle values (framework.vhd, i_qnice2main_paddles) into debouncer.vhd
 --
 -- Source domain: 50 MHz (QNICE). A register holds the four paddle bytes and takes a new random
--- value at random intervals of 150 ns to 1.5 us (the measuring cycle is 514 us; what matters for
--- the crossing is only that every value holds for more than a few periods of the destination
--- clock). Between the register and the destination flip-flops every bit has its own routing delay
--- of 0 to 3 ns, and a bit that changes within 0.2 ns before an edge of the destination clock is
+-- value every 160 ns to 1.5 us (the real measuring cycle is 514 us, but the crossing only needs a
+-- value to hold for a few periods of the destination clock). Every bit has its own routing delay of
+-- 0 to 3 ns, and a bit that changes within 0.2 ns before an edge of the destination clock is
 -- sampled with a random value (metastability, resolved within the cycle).
 -- Destination domain: 31,527,778 Hz (the core clock), with no relation to the source clock.
 --

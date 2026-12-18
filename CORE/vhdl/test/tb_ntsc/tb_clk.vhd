@@ -7,19 +7,21 @@
 --   * main_rst_o stays '1' until all four MMCMs are locked, and rises again
 --     whenever any single one of them loses lock (each one tried in turn)
 --   * for each code of core_speed_i the mean period of main_clk_o equals the
---     period of the expected MMCM (doc/dev-ntsc/NTSC-SPEC.md, section 3.5):
+--     period of the expected MMCM:
 --        "00" PAL original      100 MHz x 56.75 / 6 / 30
 --        "01" PAL flicker-free  100 MHz x 60.5  / 9 / 21.375
 --        "10" NTSC original     100 MHz x 36    / 5 / 22
 --        "11" NTSC flicker-free 100 MHz x 47.75 / 5 / 29.125
---     The expected periods are computed here from the table of the spec, not
---     taken from clk.vhd. The codes are visited in an order that contains
---     every one of the twelve possible transitions.
+--     The expected periods are computed here from this table, not taken from
+--     clk.vhd. The codes are visited in an order that contains every one of
+--     the twelve possible transitions.
 --   * no high or low pulse of main_clk_o is shorter than half the period of
 --     the fastest clock (a property of the glitch-free model, i.e. a check that
 --     every multiplexer always switches between running clocks)
 --
 -- Prints a final "RESULT: PASS" or "RESULT: FAIL <reason>" line.
+--
+-- done by sy2002 in 2026 and licensed under GPL v3
 -------------------------------------------------------------------------------
 
 library ieee;
@@ -38,7 +40,7 @@ end entity tb_clk;
 architecture sim of tb_clk is
 
    type real_vector4 is array (0 to 3) of real;
-   -- CLKFBOUT_MULT_F, DIVCLK_DIVIDE, CLKOUT0_DIVIDE_F per code, from NTSC-SPEC.md section 3.3
+   -- CLKFBOUT_MULT_F, DIVCLK_DIVIDE, CLKOUT0_DIVIDE_F per code (the table of the header)
    constant C_M : real_vector4 := (56.750, 60.500, 36.000, 47.750);
    constant C_D : real_vector4 := ( 6.0,    9.0,    5.0,    5.0  );
    constant C_O : real_vector4 := (30.000, 21.375, 22.000, 29.125);

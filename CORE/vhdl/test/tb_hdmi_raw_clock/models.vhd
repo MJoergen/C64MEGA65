@@ -2,10 +2,10 @@
 -- Simulation models of the Xilinx primitives that video_out_clock.vhd
 -- instantiates (MMCME2_ADV, BUFG, BUFGMUX_CTRL), for tb_hdmi_raw_clock.
 --
--- They are compiled into the work library, so the component instances of
--- video_out_clock.vhd (declared in the analysis stub of unisim.vcomponents,
--- doc/dev-ntsc/tools/stubs) bind to them by default. The generic and port lists
--- of MMCME2_ADV are those of the stub.
+-- run.sh compiles them into the library unisim, next to the component declarations
+-- of the stub common/stubs/unisim_vcomponents.vhd, so the component instances of
+-- video_out_clock.vhd bind to them by default. The generics and ports of MMCME2_ADV
+-- are those of the stub.
 --
 -- MMCME2_ADV is a model of the DRP port and of reset and lock only:
 --   * 128 DRP registers of 16 bits with a fixed start pattern (so that the
@@ -17,6 +17,8 @@
 -- Every DRP access, every change of RST and LOCKED is printed as a line
 --   LOG <time in ps> RD <address> <data> | WR <address> <data> | RST <v> | LOCKED <v>
 -- and a DRP access while RST is not '1' prints "LOG <time> ERROR ...".
+--
+-- done by sy2002 in 2026 and licensed under GPL v3
 -------------------------------------------------------------------------------
 
 library ieee;

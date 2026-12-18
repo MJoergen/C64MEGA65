@@ -1,18 +1,20 @@
 -------------------------------------------------------------------------------
--- tb_physical_1581_ovf.vhd
+-- tb_physical_1581_ovf.vhd: a full read FIFO must not end as a good read
 --
--- Regression test for the silent-FIFO-overflow bug (issue #90 bring-up): a
--- READ SECTOR is issued against a deliberately tiny (4-entry) read FIFO whose
--- consumer NEVER drains -- modeling the drive CPU being stolen away by IEC/IRQ
--- work mid-sector. The controller MUST NOT complete the operation as OK with a
--- silently truncated stream: it must report RES_DATA_CRC_ERROR with the CRC
--- flag set and the RNF flag CLEAR (CRC-only makes the DOS retry via job error
--- 5; CRC+RNF together would hit the genuine 318045-02 ROM's $CD5A table hole
--- and be accepted as SUCCESS -- see doc/dev-fdd/PLAN.md, round-10 entry).
--- On hardware, the old silent drop produced shifted directory names and
--- programs that loaded but did not run.
+-- physical_1581_controller (real RTL) reads a sector into a read FIFO of four
+-- entries that nobody drains (a drive CPU that is busy elsewhere in the middle
+-- of a sector), with mech_model_1581 as the mechanism. The read has to end
+-- with RES_DATA_CRC_ERROR, the crc flag set and the rnf flag clear: a CRC
+-- error makes the DOS retry, while crc and rnf together would hit the hole in
+-- the table of the 1581 ROM at $CD5A and count as success. A silent drop of
+-- bytes showed on hardware as shifted directory names and broken programs.
+-- Details: doc/developers/the-1581-book.md, section "The interface between the WD1772 model and the controller"
 --
--- C64MEGA65 project, GPLv3.
+-- Run: analyze as reg_setup.sh of regression_1581 does, then
+--   ghdl --elab-run --std=08 --workdir=B tb_physical_1581_ovf --assert-level=error
+-- Result: "ALL TESTS PASSED", errors are reported as "FAIL: ...". About 7 min.
+--
+-- done by sy2002 in 2026 and licensed under GPL v3
 -------------------------------------------------------------------------------
 library ieee;
 use ieee.std_logic_1164.all;
@@ -88,7 +90,7 @@ begin
       st_head_settled_o => st_head_settled, st_head_cyl_o => st_head_cyl, st_locked_o => st_locked
     );
 
-  -- deliberately tiny FIFO, and nobody ever pops it
+  -- a tiny FIFO that nobody reads
   i_fifo : entity work.physical_1581_rdfifo
     generic map (G_AW => 2)
     port map (
@@ -114,7 +116,7 @@ begin
     phys_active <= '1'; cia_motor_on <= '1';
     wait for 50 us;
 
-    -- one step to clear the conservative power-up disk-change latch
+    -- one step clears the disk change latch of the power-up
     prev_ack := step_ack;
     step_req <= not step_req;
     wait until step_ack /= prev_ack for 1 sec;

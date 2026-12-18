@@ -1,3 +1,9 @@
+# Bench of crt_parser.vhd: "make sim" runs tb_crt_parser.vhd with GHDL, which feeds the parser with the
+# built-in images of C_TESTS and checks status, error code and address; "make show" opens the waves.
+# CRT_FILE and CRT_DIR are not used by this bench.
+#
+# done by MJoergen in 2023 - 2026 and licensed under GPL v3
+
 SRC += ../../crt_parser.vhd
 SRC += ../../../../M2M/vhdl/qnice_csr.vhd
 

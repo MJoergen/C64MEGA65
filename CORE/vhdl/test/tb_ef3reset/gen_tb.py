@@ -1,46 +1,38 @@
 #!/usr/bin/env python3
-"""Generate the tb_ef3reset bench (issue #233) from the real RTL text and the real EasyFlash 3 core.
+"""Generates the tb_ef3reset bench (GitHub issue #233) from the real RTL text and the real EasyFlash 3 core.
 
 usage: gen_tb.py <main.vhd> <fpga64_sid_iec.vhd> <EF3 core src dir> <outdir>
 
-The bench lets the EasyFlash 3 (EF3) start its cartridge modes on the real C64 core: real CPU, real
-VIC-II, real bus logic, the reset and Expansion Port processes of main.vhd, and the real VHDL of the
-EF3's CPLD at the port pins. The question it answers: after a reset that the EF3 starts itself (a
-write to $DE0F), does the EF3 release /GAME (which it holds low during its own reset, "go to C64 mode"
-on a C128) before the CPU fetches the reset vector, so that the CPU reads the right vector?
+The EasyFlash 3 (EF3) starts its cartridge modes on the real C64 core: real CPU, VIC-II and bus logic,
+the reset and Expansion Port processes of main.vhd, and the real VHDL of the CPLD of the EF3 at the
+port pins. After a reset that the EF3 starts itself (a write to $DE0F), does the EF3 release /GAME
+(which it holds low during its reset, "go to C64 mode" on a C128) before the CPU fetches the reset
+vector? Generated into <outdir>:
 
-What is generated (into <outdir>):
+  fpga64_sid_iec_tb.vhd  the whole fpga64_sid_iec.vhd with stubs for sid, cia1, cia2 and the RGB table
+                         (as in tb_recirq: CIA 2 port A = $97, no interrupts), power-up '0' for registers
+                         without an initial value, the two changes for GHDL of tb_vicdma, and probes
+                         (sampled reset, the pins of the CPU, the cycle). Everything else is real.
+  tb_ef3reset_pkg.vhd    probe signals
+  ef3/*.vhdl             the ten source files of the CPLD design, unchanged except power-up '0' for every
+                         signal without an initial value (the XC9500XL starts with 0 unless an INIT says
+                         otherwise, and the design has none), complete sensitivity lists (see below), and
+                         probes in ef3.vhdl
+  tb_ef3reset.vhd        the top. Cut out of main.vhd: hard_reset_proc to c64_ram_we_o (hard_reset_proc,
+                         mode_change_reset_proc, mode_reset, combined_reset_proc, handle_cold_start_proc,
+                         cpu_data_in_proc, c64_ram_we_o), fpga64_sid_iec_inst, everything from there to
+                         the end of handle_cores_expansion_port_signals_proc, cartridge_heuristics_inst and
+                         handle_cartridge_triggered_resets_proc, with their declarations. In a text with
+                         the turbo (issue #87) also core_turbo_mode and turbo_ef3_pause, with the turbo
+                         tied off. Around them: the C64 RAM, the port nets with the /RESET circuit of the
+                         board, the EF3 with its flash, the controller and the checker.
+  ram_mXX.hex            C64 RAM images per mode (driver at $0800, the start stub of the EF3 menu at $0100)
+  roms/*.hex             contents of the dprom instances: a synthetic Kernal (vectors and a reset routine
+                         that marks its start), filler for the other ROMs
 
-  fpga64_sid_iec_tb.vhd  The WHOLE fpga64_sid_iec.vhd, with the sid, cia1, cia2 and fpga64_rgbcolor
-                         instances replaced by stubs (as tb_recirq does: CIA2 port A = $97, VIC bank 0,
-                         no interrupts), power-up '0' for registers without initial value, the two
-                         GHDL-only workarounds of tb_vicdma, and read-only probes (the core's sampled
-                         reset, the CPU's pins, the cycle). The CPU, the cycle generator, PHI2, the reset
-                         sampling, the VIC-II and the PLA/bus logic are the real code.
-  tb_ef3reset_pkg.vhd    Probe signals.
-  ef3/*.vhdl             The EF3 core (all ten source files of the CPLD design), unchanged except:
-                         power-up '0' for every signal declared without initial value (the XC9500XL's
-                         registers power up as 0 unless an INIT says otherwise, and the design has none),
-                         and in ef3.vhdl read-only probe assignments to package signals.
-  tb_ef3reset.vhd        Top bench. Spliced verbatim from main.vhd: hard_reset_proc .. c64_ram_we_o
-                         (hard_reset_proc, mode_change_reset_proc, mode_reset, combined_reset_proc,
-                         handle_cold_start_proc, cpu_data_in_proc, c64_ram_we_o), the
-                         fpga64_sid_iec_inst instance, everything from the end of that instance to the end
-                         of handle_cores_expansion_port_signals_proc (the pin-facing registers, any process
-                         that sits between them, the input registers, the dot clock, cart_dma_ba_proc,
-                         handle_hardware_expansion_proc, handle_cores_expansion_port_signals_proc), the
-                         cartridge_heuristics_inst instance and handle_cartridge_triggered_resets_proc,
-                         [turbo work, issue #87: core_turbo_mode and turbo_ef3_pause are spliced, the
-                         turbo is tied off, and a monitor requires core_cpu_deferred = '0' in every tick
-                         after the power-up cycle]
-                         with the declarations they need extracted from main.vhd itself. Around them: the
-                         C64 RAM, the Expansion Port nets with the board's /RESET topology, the EF3, its
-                         flash, and the controller and checker of the bench.
-  ram_mXX.hex            C64 RAM images (driver at $0800, the EF3 menu's start stub at $0100) per mode.
-  roms/*.hex             dprom contents for fpga64_buslogic: a synthetic KERNAL (only the vectors and a
-                         reset routine that marks its start), filler for the other ROMs.
+If an anchor disappears from the RTL, the script stops with an error.
 
-If an anchor disappears from the RTL, this script fails loudly."""
+done by sy2002 in 2026 and licensed under GPL v3"""
 import re, sys, os
 
 main_p, sid_p, ef3_dir, out = sys.argv[1], sys.argv[2], sys.argv[3], sys.argv[4]
@@ -218,8 +210,8 @@ k = red.rindex("end architecture;")
 red = red[:k] + STUBS + "\n" + red[k:]
 open(os.path.join(out, "fpga64_sid_iec_tb.vhd"), "w").write(red)
 
-# the VIC-II: unchanged except power-up '0' for signals without initial value (FPGA GSR); without it the
-# refresh counter is 'U' and the refresh addresses at the pins carry 'X' (a simulation artifact)
+# the VIC-II: unchanged except power-up '0' for signals without an initial value, as in the FPGA; without
+# it the refresh counter is 'U' and the refresh addresses at the pins carry 'X'
 vic_p = os.path.join(os.path.dirname(sid_p), "video_vicII_656x.vhd")
 vic = open(vic_p).read()
 vic_inits = []
@@ -264,11 +256,10 @@ trig = between(main, "  handle_cartridge_triggered_resets_proc : process (clk_ma
 pieces = [("hard_reset_proc .. c64_ram_we_o", reset_region), ("fpga64_sid_iec_inst", sid_inst),
           ("end of fpga64_sid_iec_inst .. end of handle_cores_expansion_port_signals_proc", port_region),
           ("cartridge_heuristics_inst", heur), ("handle_cartridge_triggered_resets_proc", trig)]
-# The turbo mode (issue #87), in a text that has it: the turbo mode as the core gets it is spliced (otherwise
-# core_turbo_mode would be tied to a default without being visible), its inputs are tied OFF in TIE below, and
-# exp_port_we, the write enable of the port, must be in the port region. With the turbo off, a monitor (end of
-# the spliced text) requires core_cpu_deferred = '0' and exp_port_we = c64_ram_we in every tick after the
-# power-up cycle; a violation stops the simulation (no END line: the run fails).
+# The turbo (issue #87): core_turbo_mode is cut out (or it would get a hidden tie-off), its inputs are tied
+# off in TIE below, and exp_port_we must be in the port region. A monitor at the end of the cut-out text
+# requires core_cpu_deferred = '0' and exp_port_we = c64_ram_we in every tick after the power-up cycle;
+# a violation stops the simulation, so the END line is missing and the run fails.
 TURBO_TEXT = re.search(r'^\s*signal\s+core_cpu_deferred\s*:', strip_comments(main), re.M) is not None
 if TURBO_TEXT:
     if "  exp_port_we <= " not in port_region:

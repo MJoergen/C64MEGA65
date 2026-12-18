@@ -1,12 +1,11 @@
 ----------------------------------------------------------------------------------------------------
--- Turbo-mode bench (issue #87, TURBO-SPEC.md 3.2 and 6): Smart disk-activity detector
+-- Turbo mode bench (GitHub issue #87): the Smart detector of disk activity
 --
--- The process between "BEGIN COPY" and "END COPY" is a verbatim copy of the process between the
--- marker lines "-- [turbo_smart_iec_detector begin]" / "-- [turbo_smart_iec_detector end]" in
--- CORE/vhdl/main.vhd; run.sh fails if the two differ (whitespace aside). The wrapper declares the
--- signals the process reads and drives. hw_iec_clk_n_in and hw_iec_clk_n_sync are both driven from
--- the stimulus (the two-flip-flop synchronizer in front of hw_iec_clk_n_sync is outside the
--- markers and adds two clocks of latency for the real pin).
+-- The process between "BEGIN COPY" and "END COPY" is a copy of the process between the marker lines
+-- "-- [turbo_smart_iec_detector begin]" and "-- [turbo_smart_iec_detector end]" in CORE/vhdl/main.vhd;
+-- run.sh fails if the two differ (whitespace aside). The wrapper declares the signals that the process
+-- reads and drives. The stimulus drives hw_iec_clk_n_in and hw_iec_clk_n_sync both (the synchronizer of
+-- two flip-flops in front of hw_iec_clk_n_sync is outside the markers and adds two clocks for the pin).
 --
 -- Checks (G_SPEED = clk_main_speed_i, so the timeout is G_SPEED / 2 clocks):
 --   idle      lines idle at '1' from power-up and later idle at '0': turbo_disk_access stays '0'
@@ -18,6 +17,8 @@
 --   glitch    a one-clock pulse on one line sets it
 --   multiple  edges on all three lines in the same clock set it once
 -- Prints "RESULT: PASS" or "RESULT: FAIL ...".
+--
+-- done by sy2002 in 2026 and licensed under GPL v3
 ----------------------------------------------------------------------------------------------------
 
 library ieee;

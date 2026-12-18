@@ -1,32 +1,30 @@
--- Model of the bus side of the Idun cartridge (issue #259) for the bench tb_idun.
+-- Model of the bus side of the Idun cartridge for the bench tb_idun (GitHub issue #259)
 --
--- The Idun cartridge answers the C64 with a Parallax Propeller P8X32A at 100 MHz (10 ns per clock, 4
--- clocks per instruction). Its pins see PHI2, R/W, /ROML, /IO1 and A0..A8 of the Expansion Port through
--- series resistors; its data bus goes through a 74LVC245 whose direction is R/W of the port and whose
--- enable is the pin DATEN. All cogs' outputs are ORed on the pins. Modeled here, after the disassembly of
--- the public firmware (idun-1.3.3-r1, idun64.binary):
+-- The Idun answers the C64 with a Parallax Propeller P8X32A at 100 MHz (10 ns per clock, 4 clocks per
+-- instruction). Its pins see PHI2, R/W, /ROML, /IO1 and A0..A8 through series resistors; its data bus
+-- goes through a 74LVC245 with R/W as direction and the pin DATEN as enable. The outputs of all cogs are
+-- ORed on the pins. Modeled after the disassembly of the public firmware (idun-1.3.3-r1, idun64.binary):
 --
---   cog "ROM low"  (image at file offset 0x082C): WAITPEQ PHI2=1, R/W=1, /ROML=0, A8=0, then MOV t,INA
---                  (the address), SHR, MOVS, OR DIRA,$FF, MOV OUTA,table[A8..A0], JMP, ANDN OUTA,P19,
---                  WAITPEQ /ROML=1, ANDN DIRA,$FF. Its table holds $8000..$80FF at cog addresses
---                  $000..$0FF; at $100..$1FF are its own code and variables.
---   cog "ROM high" (image at 0x17CC): the same loop for A8=1 without the ANDN OUTA; its table holds
---                  $8100..$81EF at $100..$1EF; at $000..$02F are its own code and variables.
+--   cog "ROM low"  (image at 0x082C): WAITPEQ PHI2=1, R/W=1, /ROML=0, A8=0, then MOV t,INA (the
+--                  address), SHR, MOVS, OR DIRA,$FF, MOV OUTA,table[A8..A0], JMP, ANDN OUTA,P19,
+--                  WAITPEQ /ROML=1, ANDN DIRA,$FF. Table: $8000..$80FF at cog addresses $000..$0FF,
+--                  its own code and variables at $100..$1FF.
+--   cog "ROM high" (image at 0x17CC): the same loop for A8=1 without the ANDN OUTA. Table: $8100..$81EF
+--                  at $100..$1EF, its own code and variables at $000..$02F.
 --   cog "IO"       (image at 0x1714): WAITPEQ PHI2=1, /IO1=0, R/W=1, A7..A1=0; TEST A0; OUTA := status
---                  (A0=1) or data byte (A0=0); OR DIRA; WAITPEQ /IO1=1; ANDN DIRA; a read with A0=0
+--                  (A0=1) or data byte (A0=0); OR DIRA; WAITPEQ /IO1=1; ANDN DIRA. A read with A0=0
 --                  advances its FIFO; it is armed again after about 116 clocks.
---   cog "DATEN"    (image at 0x10C4): WAITPNE until /ROML or /IO1 is low (no PHI2, no R/W); TESTN of
---                  /ROML=1 and A6..A1=1 (an access to $DE7E/$DE7F/$DEFE/$DEFF): if so OUTA := its byte
---                  and OR DIRA; DATEN low three instructions after the match; WAITPEQ /ROML=/IO1=1;
---                  DATEN high (and ANDN DIRA).
+--   cog "DATEN"    (image at 0x10C4): WAITPNE until /ROML or /IO1 is low; TESTN of /ROML=1 and A6..A1=1
+--                  ($DE7E/$DE7F/$DEFE/$DEFF): if so OUTA := its byte and OR DIRA; DATEN low three
+--                  instructions after the match; WAITPEQ /ROML=/IO1=1; DATEN high (and ANDN DIRA).
 --
--- Timing conventions (clocks of 10 ns): a WAITPxx that matches at clock k lets the next instruction start
--- at k + WAIT_NEXT; a WAITPxx that starts at clock s can match at s + WAIT_FIRST at the earliest; an
--- instruction that starts at s reads INA as sampled at s + INA_CLK. A match at clock k uses the pins as
--- they are at that clock edge (after the transport delays of the bench).
+-- Timing (clocks of 10 ns): a WAITPxx that matches at clock k lets the next instruction start at
+-- k + WAIT_NEXT; one that starts at clock s can match at s + WAIT_FIRST at the earliest; an instruction
+-- that starts at s reads INA as sampled at s + INA_CLK. A match at clock k sees the pins at that edge.
+-- No data of the firmware is in this file: the tables come from the run directory (synthetic by
+-- default, the real ones with IDUN_DATA).
 --
--- No data of the firmware is in this file: the tables come from files of the run directory (see
--- gen_tb.py: synthetic by default, the real tables with IDUN_DATA).
+-- done by sy2002 in 2026 and licensed under GPL v3
 library ieee;
   use ieee.std_logic_1164.all;
   use ieee.numeric_std.all;

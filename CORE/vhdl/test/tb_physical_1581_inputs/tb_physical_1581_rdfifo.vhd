@@ -1,22 +1,20 @@
 -------------------------------------------------------------------------------
--- tb_physical_1581_rdfifo.vhd
+-- tb_physical_1581_rdfifo.vhd: unit bench of physical_1581_rdfifo, the clock-crossing read FIFO
 --
--- Self-checking GHDL testbench for physical_1581_rdfifo.
--- Two async, relatively-prime clock periods: 20 ns write, 62 ns read.
+-- Two asynchronous clocks with periods that have no common divisor: 20 ns write, 62 ns read.
 --
--- Phase 1 (wr_level_o sanity, issue #90 round 10): with the reader held off,
--- the writer pushes 5 bytes and asserts the write-side occupancy tap rises to
--- exactly 5; the reader is then released, drains them, and the tap must fall
--- back to 0 (after the read Gray pointer crosses the sync).
+-- Phase 1 (wr_level_o): with the reader held off the writer pushes 5 bytes and the write-side
+-- level must rise to 5; after the reader drained them it must fall back to 0 (once the read
+-- Gray pointer has crossed the synchronizer). The diagnostic device shows this level.
 --
--- Phase 2 (streaming): the writer pushes 200 more incrementing bytes
--- (respecting wr_full_o); the reader pops all 205 (respecting rd_empty_o) and
--- asserts each popped byte equals the expected running value and that they
--- come out in order; finally the level must read 0 again and can never have
--- exceeded the FIFO depth.
+-- Phase 2 (streaming): 200 more incrementing bytes, writer and reader respecting wr_full_o and
+-- rd_empty_o; every byte arrives in order and the level never exceeds the depth of the FIFO.
 --
 -- Run:  ghdl -a --std=08 physical_1581_rdfifo.vhd tb_physical_1581_rdfifo.vhd
 --       ghdl --elab-run --std=08 tb_physical_1581_rdfifo --assert-level=error
+-- Result: "physical_1581_rdfifo: ALL 205 BYTES IN ORDER + LEVEL TAP SANE -- TEST PASSED"
+--
+-- done by sy2002 in 2026 and licensed under GPL v3
 -------------------------------------------------------------------------------
 library ieee;
 use ieee.std_logic_1164.all;

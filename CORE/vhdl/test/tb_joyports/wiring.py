@@ -6,30 +6,20 @@
 #   wiring.py mutants <repo> <build> <ghdl> <base> <jobs>     every mutant must fail a check
 #
 # GHDL (-a --std=08 -frelaxed):
-#   * the four board files analyze and elaborate against the entity declarations (shells) of
-#     framework, MEGA65_Core, audio, max10 and pcm_to_pdm of the working tree
-#   * differential analysis against the base commit, each file in a library with what it
-#     instantiates (real entities where they analyze on their own, shells otherwise), and for
-#     framework.vhd and mega65.vhd with a stub of the Xilinx library xpm: framework.vhd (with the real
-#     debouncer.vhd, so that the port map of i_joy_debouncer is checked), main.vhd (with the real
-#     keyboard.vhd: the port map of keyboard_inst), mega65.vhd (with a shell of main), the four board
-#     files; the working tree must not show a diagnostic that the base does not show, and only
-#     "not found" for entities outside the library
+#   * the four board files analyze and elaborate against shells (entity declarations) of framework,
+#     MEGA65_Core, audio, max10 and pcm_to_pdm of the working tree
+#   * differential analysis against the base commit of framework.vhd (with the real debouncer.vhd),
+#     main.vhd (with the real keyboard.vhd), mega65.vhd (with a shell of main) and the board files:
+#     no diagnostic that the base does not show, apart from "not found" for missing entities
 #   * keyboard.vhd and debouncer.vhd analyze without any diagnostic
-# Static checks (what GHDL cannot see; the outputs of the core to the pins):
-#   * keyboard.vhd: joy_1_<line>_n_o and joy_2_<line>_n_o are each assigned once
-#   * main.vhd: keyboard_inst connects joy_<p>_<line>_n_o to the port of the same name
-#   * mega65.vhd: i_main connects joy_<p>_<line>_n_o to main_joy_<p>_<line>_n_o
-#   * board files R4, R5, R6: main_joy_<p>_<line>_n_o of MEGA65_Core and main_joy<p>_<line>_n_i of
-#     framework share one signal of type std_logic that is used nowhere else; framework's
-#     joy_1_<line>_n_o goes to fa_<line>_n_o and joy_2_<line>_n_o to fb_<line>_n_o
-#   * board file R3: the ten outputs of framework are open, the ten outputs of the core are open and
-#     the ten inputs main_joy<p>_<line>_n_i of framework are '1' (as in the base commit)
-#   * framework.vhd: i_joy_debouncer gets c64_pull_<p>_n_i(k) => main_joy<p>_<line k>_n_i and
-#     sock_pull_<p>_n_o(k) => joy_<p>_<line k>_n_o for the lines up, down, left, right, fire at k = 0
-#     to 4; each of these twenty names appears in framework.vhd only in its port declaration and in
-#     this association (no second driver, no other reader)
-#   * debouncer.vhd: the two synchronizer stages carry the attribute async_reg
+# Static checks, the path of the ten outputs from the core to the pins:
+#   * keyboard.vhd assigns each joy_<p>_<line>_n_o once; main.vhd and mega65.vhd pass them on
+#   * R4, R5, R6: the output of MEGA65_Core and the input of framework share one signal that is used
+#     nowhere else; joy_1_<line>_n_o of framework goes to fa_<line>_n_o, joy_2_* to fb_*
+#   * R3: the outputs are open and the inputs of framework are '1', as in the base commit
+#   * framework.vhd: i_joy_debouncer gets c64_pull_<p>_n_i(k) and sock_pull_<p>_n_o(k) for up, down,
+#     left, right, fire at k = 0 to 4, and these twenty names appear nowhere else
+#   * debouncer.vhd: both synchronizer stages carry async_reg
 #
 # done by sy2002 in 2026 and licensed under GPL v3
 # --------------------------------------------------------------------------------------------------

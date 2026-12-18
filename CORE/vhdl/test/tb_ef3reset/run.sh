@@ -1,30 +1,31 @@
 #!/usr/bin/env bash
-# Runner for the EasyFlash 3 reset bench (issue #233): the EF3 starts its cartridge modes on the real
-# RTL (CPU, VIC-II, bus logic, the reset and Expansion Port processes of main.vhd) with the real VHDL of
-# the EF3's CPLD at the port pins. Question: does the EF3 release the /GAME it holds low during its own
-# reset before the CPU fetches the reset vector, at every raster position, so that the CPU reads the
-# right vector?
+# EasyFlash 3 reset bench (GitHub issue #233): the EF3 starts its cartridge modes on the real RTL (CPU,
+# VIC-II, bus logic, the reset and Expansion Port processes of main.vhd), with the real VHDL of the CPLD
+# of the EF3 at the port pins. The EF3 holds /GAME low during its own reset. Does it let go of /GAME
+# before the CPU fetches the reset vector, at every raster position, so that the CPU reads the right one?
 #
 #   CORE/vhdl/test/tb_ef3reset/run.sh [smoke|default|extra|all|negative]
 #
 #   smoke     modes $07 and $00 on R6 and R3, 8 iterations each
-#   default   modes $07 ("all cartridges off") and $00 (EasyFlash) on R6 (the EF3 pulls /RESET, the core
-#             senses it) and on R3 (the core's own EF3 reset of C_EF3_RESET_LEN cycles): the power-on
-#             start, then 252 iterations per board and mode (four EF3 clock phases) whose first live cycle
-#             after the EF3's reset covers all 63 cycles of a PAL line
-#   extra     modes $04 (AR) and $05 (SS5) on R6 and R3, and R6 with a slow (1000 ns) and a fast (100 ns)
-#             /RESET rise
+#   default   modes $07 ("all cartridges off") and $00 (EasyFlash) on R6 (the EF3 pulls /RESET and the
+#             core senses it) and on R3 (the reset of C_EF3_RESET_LEN cycles that the core makes itself):
+#             the power-on start, then 252 iterations per board and mode (four phases of the EF3 clock)
+#             whose first live cycle after the reset covers all 63 cycles of a PAL line
+#   extra     modes $04 (AR) and $05 (SS5) on R6 and R3, and R6 with a slow (1000 ns) and a fast
+#             (100 ns) rise of /RESET
 #   all       default and extra
-#   negative  negative control of the bench: MAIN_VHD with the quiet port held quiet five cycles longer
-#             (needs a main.vhd with cart_quiet_proc); PASS when the bench sees mode $07 read a wrong vector
+#   negative  negative control: MAIN_VHD with the quiet port held five cycles longer (needs
+#             cart_quiet_proc); PASS when the bench sees mode $07 read a wrong vector
 #
 # Environment: GHDL (default /usr/local/bin/ghdl), JOBS (parallel simulations, default 2), MAIN_VHD
-# (another main.vhd to splice, default the one of this tree), EF3_SRC (the src folder of the EasyFlash 3
-# core, https://gitlab.com/easyflash/easyflash3-core; required), EXPECT_QUIET=1 (also check that the port
-# is quiet in the core's reset cycles: for a main.vhd with the quiet port), SUMMARY (write the margins as
-# JSON for "eval.py --compare base.json new.json"), KEEP=1, BUILD.
-# Prints one line per iteration (IT ...), the tables of eval.py, and "RESULT: PASS" or
-# "RESULT: FAIL ..."; exit status 0 only on PASS.
+# (another main.vhd, default the one of this tree), EF3_SRC (required: the src folder of the EasyFlash 3
+# core, https://gitlab.com/easyflash/easyflash3-core), EXPECT_QUIET=1 (also check that the port is quiet
+# in the reset cycles of the core), SUMMARY (write the margins as JSON for "eval.py --compare base.json
+# new.json"), KEEP=1, BUILD. Prints one line per iteration (IT ...) and the tables of eval.py, and ends
+# with "RESULT: PASS" (exit status 0) or "RESULT: FAIL ...".
+# Details: doc/developers/expansion-port.md, section "Quiet port in reset"
+#
+# done by sy2002 in 2026 and licensed under GPL v3
 set -u
 MODE="${1:-default}"
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
@@ -42,9 +43,9 @@ fail() { echo "RESULT: FAIL $*"; exit 1; }
 [ -n "$EF3_SRC" ] && [ -f "$EF3_SRC/reset_generator.vhdl" ] || fail "EF3_SRC must name the src folder of the EasyFlash 3 core (reset_generator.vhdl, ef3.vhdl, ...)"
 RTL="$REPO/CORE/C64_MiSTerMEGA65/rtl"
 if [ "$MODE" = negative ]; then
-  # negative control of the bench itself: the quiet port of MAIN_VHD (cart_quiet_proc) held quiet for five
-  # more cycles after the core's reset has ended. Then the EF3 sees no /ROMH before the CPU fetches $FFFC and
-  # mode $07 has to fail (the vector comes from the cartridge side). PASS = the bench catches it.
+  # negative control: cart_quiet_proc of MAIN_VHD holds the port quiet for five more cycles after the reset
+  # of the core. Then the EF3 sees no /ROMH before the CPU fetches $FFFC, the vector comes from the
+  # cartridge, and mode $07 has to fail. PASS: the bench catches it.
   python3 -I - "$MAIN_VHD" "$BUILD/main_negative.vhd" <<'EOF2' || fail "negative control: cart_quiet_proc not found in main.vhd (needs the quiet port)"
 import sys
 s = open(sys.argv[1]).read()

@@ -28,7 +28,7 @@ HERE=$(cd "$(dirname "$0")" && pwd)
 REPO=$(cd "$HERE/../../../.." && pwd)
 GHDL=${GHDL:-/usr/local/bin/ghdl}
 GF="--std=08 -frelaxed"
-BASE=1470473        # WIP-V6-A22X2: the last commit before the keyboard shortcuts
+BASE=1470473        # the last commit before the keyboard shortcuts
 
 WHAT=all
 KEEP=0
@@ -275,7 +275,7 @@ if want wiring; then
    mkdir -p "$W/xpm" "$W/seed" "$W/base" "$W/new"
 
    # Xilinx XPM stub library (component declarations), so that mega65.vhd analyzes completely
-   "$GHDL" -a $GF --work=xpm --workdir="$W/xpm" "$REPO/doc/dev-ntsc/tools/stubs/xpm_vcomponents.vhd" > "$W/xpm.log" 2>&1 ||
+   "$GHDL" -a $GF --work=xpm --workdir="$W/xpm" "$REPO/CORE/vhdl/test/common/stubs/xpm_vcomponents.vhd" > "$W/xpm.log" 2>&1 ||
       { sed 's/^/    /' "$W/xpm.log" | head; note_fail wiring_xpm; }
 
    # packages (the package parts of vdrives.vhd and qnice_csr.vhd are cut out) and the keyboard chain

@@ -1,55 +1,40 @@
 #!/usr/bin/env python3
-"""Generate the tb_recirq bench (issue #259) from the real RTL text.
+"""Generates the tb_recirq bench (GitHub issue #259) from the real RTL text.
 
 usage: gen_tb.py <main.vhd> <fpga64_sid_iec.vhd> <cmd-reutest-ml-3000.dis> <outdir>
 
-The bench runs the "Interrupt Register" step of the CMD 1750/1750XL REU test (machine code
-$34A8..$3561, taken from the hex bytes of the disassembly at generation time) on the real RTL with
-the real CPU, against a behavioral MOS 8726 REC with interrupt logic at the Expansion Port pins,
-at every alignment of the test to the raster.
+The bench runs the step "Interrupt Register" of the CMD 1750/1750XL REU test (machine code $34A8 to
+$3561, taken from the hex bytes of the disassembly) with the real CPU on the real RTL, against a
+behavioral MOS 8726 REC with interrupt logic at the Expansion Port pins, at every alignment of the
+test to the raster. Generated into <outdir>:
 
-What is generated (into <outdir>):
-
-  fpga64_sid_iec_tb.vhd  The WHOLE fpga64_sid_iec.vhd (entity and architecture as written), with
-                         exactly three instances replaced by stubs: sid (sid_top), cia1 and cia2
-                         (mos6526; Verilog, GHDL cannot compile them). The stubs keep the CIA
-                         interrupt outputs inactive, CIA2 port A = $97 (VIC bank 0) and all read
-                         data $FF/$00. The fpga64_rgbcolor LUT is stubbed too. The CPU (cpu_6510
-                         with the T65), the sysCycle state machine and all clock enables, the
-                         cpuHasBus/phi0 grant, dma_active sampling, the VIC-II, the PLA/bus logic
-                         and the color RAM are the real code. Additions: power-up '0' for registers
-                         that have no initial value (FPGA GSR), read-only probe assignments to
-                         package signals (GHDL 5.1 crashes on external names), the VIC's
-                         unconnected debugX/debugY outputs wired to probes, and the two GHDL-only
-                         workarounds of tb_vicdma ("when others => null" in the turbo_speed case,
-                         a guard around sysCycleDef'succ(preCycle)); none changes the behavior.
-  tb_recirq_pkg.vhd      Probe signals.
-  tb_recirq.vhd          Top bench. Contains, spliced verbatim from main.vhd: the
-                         fpga64_sid_iec_inst instance with its port map, cpu_data_in_proc,
-                         c64_ram_we_o, exp_port_we, core_turbo_mode, cart_out_a, cart_out_sel,
-                         cart_output_pipeline_proc,
-                         cart_quiet_proc, cart_input_pipeline_proc, cart_dotclk_shape_proc,
-                         cart_dma_ba_proc,
-                         handle_hardware_expansion_proc and
-                         handle_cores_expansion_port_signals_proc, with the declarations they need
-                         extracted from main.vhd itself; the inputs of the turbo mode (issue #87)
-                         are tied to the generics TURBO_MODE and TURBO_SPEED of the bench (0, 0:
-                         turbo off). Around them: the C64 RAM (the entity and
-                         generics of mega65.vhd), the Expansion Port nets, the behavioral REC, the
-                         alignment controller, the monitors of the turbo mode and the trace writers
-                         (see the comments there).
+  fpga64_sid_iec_tb.vhd  the whole fpga64_sid_iec.vhd as written, with stubs for sid, cia1 and cia2
+                         (Verilog, GHDL cannot compile them; no interrupts, CIA 2 port A = $97 for VIC
+                         bank 0) and the RGB table. The CPU (cpu_6510 with the T65) and everything else
+                         is the real code. Additions as in tb_vicdma: power-up '0' for registers
+                         without an initial value, probes into a package, the two changes for GHDL
+                         that do not change the behavior.
+  tb_recirq_pkg.vhd      probe signals
+  tb_recirq.vhd          the top. Cut out of main.vhd: fpga64_sid_iec_inst with its port map,
+                         cpu_data_in_proc, c64_ram_we_o, exp_port_we, core_turbo_mode, cart_out_a,
+                         cart_out_sel, cart_output_pipeline_proc, cart_quiet_proc,
+                         cart_input_pipeline_proc, cart_dotclk_shape_proc, cart_dma_ba_proc,
+                         handle_hardware_expansion_proc, handle_cores_expansion_port_signals_proc,
+                         with their declarations; the turbo inputs are the generics TURBO_MODE and
+                         TURBO_SPEED (default off). Around them: the C64 RAM as in mega65.vhd, the
+                         port nets, the REC model, the alignment controller, the monitors of the turbo
+                         and the trace writers.
   ram_don.hex, ram_spr.hex, ram_doff.hex
-                         RAM images: the CMD machine code at $3000, $30CC = 0, the driver at
-                         $0810/$0900, a VIC-II register table for display on / display on with
-                         eight sprites / display off.
-  roms/*.hex             Contents for the dprom instances of fpga64_buslogic. std_C64 is a
-                         synthetic KERNAL image (no Commodore code apart from the 19 bytes of the
-                         standard IRQ entry sequence at $FF48, which the timing of the test
-                         depends on): vectors, IRQ entry, a reset routine that sets $00/$01 and
-                         jumps to the driver. Everything else is filler.
-  layout.txt             Addresses of the driver for eval.py.
+                         RAM images: the CMD code at $3000, $30CC = 0, the driver at $0810/$0900, the
+                         VIC-II registers for display on, on with eight sprites, and off
+  roms/*.hex             contents of the dprom instances. std_C64 is a synthetic Kernal: vectors, the
+                         19 bytes of the standard IRQ entry at $FF48 (the timing of the test depends on
+                         them), a reset routine that sets $00/$01 and jumps to the driver, filler
+  layout.txt             addresses of the driver for eval.py
 
-If an anchor disappears from the RTL, this script fails loudly."""
+If an anchor disappears from the RTL, the script stops with an error.
+
+done by sy2002 in 2026 and licensed under GPL v3"""
 import re, sys, os
 
 main_p, sid_p, dis_p, out = sys.argv[1], sys.argv[2], sys.argv[3], sys.argv[4]
@@ -303,9 +288,8 @@ TIE = {'pause_i': "'0'", 'c64_ntsc_i': "'0'", 'clk_main_speed_i': "31527778", 'c
        'c64_cia_ver_i': "'0'", 'c64rom_we_i': "'0'", 'c64_clk_sd_i': "'0'", 'cartridge_loading_i': "'0'",
        'crt_bank_wait_i': "'0'", 'reu_dma_req': "'0'", 'reu_irq': "'0'", 'reu_dma_we': "'0'", 'reu_oe': "'0'",
        'crt_roml_we': "'0'", 'crt_ar_ram': "'0'", 'crt_ioe_wr_ena': "'0'", 'crt_iof_wr_ena': "'0'", 'crt_nmi': "'0'",
-       # turbo mode (issue #87): the inputs of main.vhd from the menu come from the generics TURBO_MODE and
-       # TURBO_SPEED of the bench (default 0, 0: turbo off); the Smart disk-activity detector and the EF3
-       # heuristics are not spliced and never pause the turbo here
+       # turbo (issue #87): the menu inputs come from the generics TURBO_MODE and TURBO_SPEED (default off);
+       # the Smart detector and the EF3 heuristics are not cut out and never pause the turbo here
        'c64_turbo_mode_i': 'std_logic_vector(to_unsigned(TURBO_MODE, 2))',
        'c64_turbo_speed_i': 'std_logic_vector(to_unsigned(TURBO_SPEED, 2))',
        'turbo_ef3_pause': "'0'", 'turbo_disk_access': "'0'"}

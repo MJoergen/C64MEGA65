@@ -16,15 +16,18 @@ two characters, like the VHDL string) hang off a stub init record at HEAP.
 
 Every case sets a menu state (and the JiffyDOS load flags), calls
 SUBMENU_SUMMARY for one opener line and prints either DEFAULT (R8 = 0:
-standard semantics) or the custom line. The expected output is computed here
-independently from the rules in the comment block above SUBMENU_SUMMARY. Each
-call also checks the contract: R9 and R10 unchanged, and the register bank of
-the caller (R0..R7) intact.
+standard semantics) or the custom line. expect() computes the expected line
+on its own: "Model" adds turbo mode and speed while the turbo is on, "Kernal"
+names the loaded JiffyDOS drive ROMs while JiffyDOS is selected, "Volume" adds
+the tag of the Stereo Mix while a stereo SID is selected. Each call also checks the contract:
+R9 and R10 unchanged, and the register bank of the caller (R0..R7) intact.
 
 Usage:  python3 M2M/rom/tests/summary_test.py           (exit status 0 = PASS)
         python3 M2M/rom/tests/summary_test.py mutants   (broken copies of
                 m2m-rom.asm that the test must reject; exit status 0 = all
                 rejected)
+
+done by sy2002 in 2026 and licensed under GPL v3
 """
 import itertools
 import os
@@ -163,7 +166,7 @@ def clamp(line, width):
 
 
 def expect(opener, state, ldf, width):
-    """The rules documented above SUBMENU_SUMMARY, written independently."""
+    """The rules of SUBMENU_SUMMARY (m2m-rom.asm), written independently."""
     sel = lambda g: [i for i in members(g) if state[i]]
     prefix = LABELS[opener].split("%s")[0]
     if LABELS[opener] == " Model: %s":

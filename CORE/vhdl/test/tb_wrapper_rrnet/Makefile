@@ -1,3 +1,9 @@
+# Makefile of tb_wrapper_rrnet: overrun of the receive FIFO with rrnet.vhd and eth_wrapper.vhd
+# Simply type 'make' to run the test. It runs with --assert-level=none, so read the output:
+# a failure prints "CORRUPT FRAME DELIVERED TO THE IP STACK".
+#
+# done by MJoergen in 2026 and licensed under GPL v3
+
 W=../../../..
 
 TB=tb_wrapper_rrnet

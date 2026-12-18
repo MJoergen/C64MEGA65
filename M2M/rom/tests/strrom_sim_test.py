@@ -1,58 +1,53 @@
 #!/usr/bin/env python3
 """
-Regression test for the string ROM of the QNICE firmware (M2M/rom/strrom.asm,
-device M2M$STRROM = C_DEV_STRROM in M2M/vhdl/qnice_wrapper.vhd, built by
-M2M/tools/asm_strrom.sh).
+Regression test of the string ROM on simulated hardware: the firmware side
+(M2M/rom/strrom.asm), the build tool (M2M/tools/asm_strrom.sh) and the device
+M2M$STRROM (C_DEV_STRROM in M2M/vhdl/qnice_wrapper.vhd).
 
-The QNICE emulator has no M2M devices, so this test runs on simulated
-hardware: it builds strrom_sim_test.asm as a self-contained RELEASE-style ROM
-(QNICE Monitor at 0x0000, exactly like m2m-rom.asm) with the tool that also
-builds the real firmware and simulates the real QNICE CPU inside the real
-qnice_wrapper.vhd with ghdl (strrom_sim_tb.vhd): real device decoding, real
-string ROM instance, preloaded from the file that the tool has written.
+The QNICE emulator has no M2M devices, so GHDL simulates the real QNICE CPU in
+the real qnice_wrapper.vhd (testbench: strrom_sim_tb.vhd). The firmware of the
+test, strrom_sim_test.asm, is built like the release firmware: Monitor at
+0x0000, strings moved into the string ROM by asm_strrom.sh. The string ROM
+holds the string ROM strings of all Shell sources plus strings for the edge
+cases (empty string, CR/LF, labels inside of a string, a string at the end of a
+4k window, one that is a character too long for the rest of its window, one
+that fills a whole window, characters above 0x7F). The ones whose length
+depends on the real strings are generated on every run (strrom_sim_fixtures.asm).
+If the longest test string finds no room, the sections in MAY_BE_LEFT_OUT are
+left out and the test says so.
 
-The string ROM of the test contains the string ROM strings of the Shell (the
-marked sections of all sources; if there is no room for all of them next to the
-longest string of the test, then the sections in MAY_BE_LEFT_OUT are left out
-and the test says so) and strings for the edge cases: the empty
-string, one character, CR/LF, special characters, labels in the middle of a
-string, a string that ends at the last address of a 4k window, a string that
-is one character too long for the rest of a window, a string that fills a
-whole window and characters above 0x7F. The strings whose length depends on
-the length of the real strings are generated on every run
-(strrom_sim_fixtures.asm).
+The firmware only reports, every expected value is computed here:
 
-What is checked:
+    * Build: string ROM image and handle table equal what this script derives
+      from the sources with its own parser and placement.
+    * Device: every word of every 4k window, the windows behind the end, and
+      that writes are ignored.
+    * STRROM$OPEN and STRROM$CLOSE for every handle and for values that are no
+      handles: R8, device, window, SP, the registers of the caller, Carry and
+      Overflow (set and clear), nested calls.
+    * IO$PUTS, LOG_STR and SCR$PRINTSTR with handles and with ordinary strings
+      in ROM, RAM and in a device window: the characters at the UART and in the
+      video RAM, R8, device, window and SP after the call.
 
-    * Build: the string ROM image and the table of the handles that
-      asm_strrom.sh produces are equal to what this script derives from the
-      sources with a parser and a placement of its own.
-    * Device: every word of all 4k windows of the string ROM, the windows
-      behind its end and that it is read-only.
-    * STRROM$OPEN and STRROM$CLOSE for every handle and for values that are
-      no handles: R8, the selected device and 4k window, the stack pointer,
-      the registers of the caller, the Carry and the Overflow flag (both set
-      and both clear when called), nested calls. Every handle is read via
-      STRROM$OPEN up to its terminator.
-    * IO$PUTS (SYSCALL(puts, 1)), LOG_STR and SCR$PRINTSTR for handles and
-      for ordinary strings in the ROM, in the RAM and in the 4k window of a
-      device: the characters at the UART and in the video RAM, R8, the
-      selected device and window and the stack pointer after the call; for
-      IO$PUTS also the Carry and the Overflow flag, which it does not change.
-      A few strings are transmitted by the real UART and decoded from its
-      pin, all others are taken from the transmit register.
-
-The firmware reports, it does not check: every expected value is computed
-here. Each handle runs through one of the three output routines, the strings
-for the edge cases through all of them; --full runs every handle through all
-three. The simulation is slow (about 20,000 clock cycles per second), so the
-work is split into up to five simulations that run in parallel (--jobs, four
-by default if the computer has at least eight logical processors):
+Each handle runs through one of the three output routines, the edge cases
+through all of them. The simulation is slow, so the work is split into up to
+five simulations that run in parallel:
 
     python3 strrom_sim_test.py [--jobs N] [--full] [--keep]
 
-Requires ghdl and the QNICE toolchain built for the host platform, see
-AGENTS.md section 7. Skips (exit code 0) when ghdl is not installed.
+    --jobs N   amount of parallel simulations, 1 to 5 (default: four on a
+               computer with at least eight logical processors)
+    --full     every handle through all three output routines
+    --keep     keep the work directory
+
+A failure names the string, the routine and the first line that differs.
+strrom_sim_job<N>.exp and strrom_sim_job<N>.got hold the expected and the
+real output of each simulation, compare them with diff.
+
+Needs GHDL and the QNICE toolchain built for this computer (see README.md).
+Without GHDL it says SKIP and ends with exit code 0.
+
+done by sy2002 in 2026 and licensed under GPL v3
 """
 
 import argparse

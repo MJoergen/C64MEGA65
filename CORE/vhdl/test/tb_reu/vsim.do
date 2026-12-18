@@ -1,3 +1,8 @@
+# ModelSim script of the REU bench: reu.v (Verilog) with reu_mapper.vhd, avm_cache.vhd and a memory with
+# pauses. Start it with "vsim -do vsim.do" in this folder; wave.do sets up the waves.
+#
+# done by MJoergen in 2023 - 2026 and licensed under GPL v3
+
 transcript file transcript.log
 transcript on
 onerror {resume}

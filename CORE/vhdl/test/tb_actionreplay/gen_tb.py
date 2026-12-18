@@ -1,49 +1,36 @@
 #!/usr/bin/env python3
-"""Generate the Action Replay bench (issue #69) from the real RTL text.
+"""Generates the Action Replay bench (GitHub issue #69) from the real RTL text.
 
 usage: gen_tb.py <main.vhd> <cartridge.vhd> <fpga64_sid_iec.vhd> <crt file> <avm_arbit.vhd> <outdir>
 
-The bench runs the Action Replay V6.0 (.crt type 1) on the real C64 core: the real CPU (T65 in
-cpu_6510), PLA and ROMs (fpga64_buslogic), VIC-II, the read multiplexer, the reset logic and the
-cartridge logic of main.vhd, the real cartridge.vhd and the real sw_cartridge_wrapper.vhd (parser,
-bank cacher, bank cache RAMs, cartridge RAM, IO RAMs). Models only around it: the CIAs (VHDL
-translation of mos6526.v, tb_ar_models.vhd), a SID stub, the keyboard matrix, the C64 RAM, the
-HyperRAM, the QNICE bus that loads the .crt.
+The Action Replay V6.0 (.crt type 1) runs on the real C64 core: CPU (T65 in cpu_6510), PLA and ROMs,
+VIC-II, the read multiplexer, the reset and cartridge logic of main.vhd, cartridge.vhd and
+sw_cartridge_wrapper.vhd (parser, bank cacher, bank cache RAMs, cartridge RAM, IO RAMs). Models only
+around it: the CIAs (tb_ar_models.vhd), a SID stub, the keyboard matrix, the C64 RAM, the HyperRAM, and
+the QNICE bus that loads the .crt. Generated into <outdir>:
 
-What is generated (into <outdir>):
+  fpga64_sid_iec_tb.vhd  the whole fpga64_sid_iec.vhd; its CIA and SID instances bind to the entities of
+                         tb_ar_models.vhd. Changes: power-up '0' for registers without an initial value
+                         (else rfsh_cycle stays 'U' and the cycle never starts), the two changes for GHDL
+                         of tb_ef3reset, probes at the end of the architecture
+  video_vicII_656x_tb.vhd  the VIC-II with power-up '0'
+  cpu_6510_tb.vhd        cpu_6510.vhd with probes on two unused outputs of the T65 (sync, regs)
+  tb_ar_pkg.vhd          the probe signals
+  tb_actionreplay.vhd    the top (tb_actionreplay.vhd.in). Cut out of main.vhd: hard_reset_proc to
+                         c64_ram_we_o, "cart_soft_reset <= ...", fpga64_sid_iec_inst, everything from
+                         there to the end of handle_cores_expansion_port_signals_proc, and the section
+                         between the banners "Simulated Cartridge" and "Generate video output for the M2M
+                         framework" (crt_is_freezer, cartridge_inst and the write enables after it). The
+                         declarations are found by following the identifiers, so a new signal in main.vhd
+                         comes along.
+  avm_arbit_tb.vhd       M2M/vhdl/memory/avm_arbit.vhd with its statistics counters widened to natural:
+                         nobody reads them, and in simulation they leave their range after 2 s (the
+                         hardware wraps around)
+  crt.hex, crt_len.txt   the .crt as 16 bit little-endian words (HyperRAM image), and its length in bytes
 
-  fpga64_sid_iec_tb.vhd  The WHOLE fpga64_sid_iec.vhd. The CIA and SID instances stay as they are:
-                         they bind to the VHDL entities mos6526 and sid_top of tb_ar_models.vhd.
-                         Changes: power-up '0' for registers without initial value (FPGA power-up
-                         state; without it rfsh_cycle stays 'U' and the cycle state machine never
-                         starts), the two GHDL workarounds of tb_ef3reset (full case coverage of the
-                         turbo_speed case, bound check of preCycle'succ), read-only probes at the end
-                         of the architecture.
-  video_vicII_656x_tb.vhd  The VIC-II, unchanged except power-up '0' (as tb_ef3reset).
-  cpu_6510_tb.vhd        cpu_6510.vhd with two read-only probes on unused outputs of T65 (sync, regs).
-  tb_ar_pkg.vhd          The probe signals.
-  tb_actionreplay.vhd    Top bench (tb_actionreplay.vhd.in). Spliced verbatim from main.vhd:
-                           - hard_reset_proc .. c64_ram_we_o (hard_reset_proc, mode_change_reset_proc,
-                             combined_reset_proc, handle_cold_start_proc, cpu_data_in_proc, ...)
-                           - the statement "cart_soft_reset <= ..."
-                           - the fpga64_sid_iec_inst instance
-                           - everything from the end of that instance to the end of
-                             handle_cores_expansion_port_signals_proc (the Expansion Port logic, whose
-                             SIMCRT branch feeds GAME, EXROM, the DMA hold, io_rom and the NMI)
-                           - the whole section between the banners "Simulated Cartridge" and "Generate
-                             video output for the M2M framework": crt_is_freezer, cartridge_inst and
-                             every statement after it (today crt_addr_9exx, crt_addr_9fxx and the
-                             three write enables crt_ioe_we_o, crt_iof_we_o, crt_we_o)
-                         with the declarations they need, taken from main.vhd itself by following the
-                         identifiers (so a new signal that a fix declares in main.vhd comes along).
-  avm_arbit_tb.vhd       M2M/vhdl/memory/avm_arbit.vhd (the HyperRAM arbiter inside sw_cartridge_wrapper) with
-                         its statistics counters widened from "range 0 to G_FREQ_HZ - 1" to natural: they are
-                         read by nobody, and a counter that counts a grant held for a whole second leaves its
-                         range after 2 s of simulated time (a simulation error; the hardware wraps around).
-  crt.hex                The .crt file as 16 bit little-endian words, one per line (HyperRAM image).
-  crt_len.txt            Its length in bytes.
+If an anchor disappears from the RTL, the script stops with an error.
 
-If an anchor disappears from the RTL, this script fails loudly."""
+done by sy2002 in 2026 and licensed under GPL v3"""
 import re, sys, os
 
 main_p, cart_p, sid_p, crt_p, arbit_p, out = sys.argv[1:7]
@@ -442,8 +429,8 @@ for t in ties:
             'cartridge_bank_size_i', 'cartridge_bank_num_i', 'cartridge_bank_raddr_i', 'cartridge_bank_wr_i'):
         die(f"the spliced logic reads {nm}, which is driven elsewhere in main.vhd: add it to the splice or to TIE")
 
-# evidence logger (root cause of issue #69): the values of the cartridge signals that exist in this
-# main.vhd, written at every CPU access of a watched address
+# evidence logger (issue #69): the values of the cartridge signals that exist in this main.vhd, written
+# at every CPU access of a watched address
 EV_SIGS = ['crt_roml_we', 'crt_iof_wr_ena', 'crt_ioe_wr_ena', 'crt_io_rom', 'core_roml', 'core_iof', 'c64_ram_we',
            'crt_iof_we_o', 'crt_we_o', 'crt_ar_ram', 'crt_addr_roml', 'crt_addr_9fxx', 'crt_ram_data_i',
            'crt_iof_ram_data_i', 'crt_lo_ram_data_i', 'crt_bank_lo_o', 'crt_addr_bus_o', 'c64_ram_data']

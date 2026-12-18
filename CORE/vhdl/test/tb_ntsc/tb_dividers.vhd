@@ -1,34 +1,24 @@
 -------------------------------------------------------------------------------
 -- tb_dividers: accumulator dividers that derive fixed rates from the core clock
 --
--- Contains verbatim copies (only the signal names of the surrounding design
--- are mapped to testbench signals) of
+-- Contains copies (only the surrounding signal names are mapped) of
+--   * the CIA time-of-day divider in rtl/fpga64_sid_iec.vhd: sum := sum + add_value
+--     (100 in PAL, 120 in NTSC), todclk toggles when sum >= clk32_speed: 50 or 60 Hz
+--   * iec_drive_ce_proc in CORE/vhdl/main.vhd: the 16 MHz enable of the simulated
+--     drives and the GEOS RTC, free-running without reset
 --
---   * the CIA time-of-day clock divider in rtl/fpga64_sid_iec.vhd
---     (sum := sum + add_value, add_value 100 for PAL and 120 for NTSC,
---     todclk toggles when sum >= clk32_speed, giving 50 or 60 Hz)
---   * iec_drive_ce_proc in CORE/vhdl/main.vhd (16 MHz chip enable for the
---     simulated 1541 and the GEOS RTC: nextsum := iec_dce_sum + 16000000,
---     pulse when nextsum >= clk_main_speed_i; free-running, no reset)
+-- G_MODULUS is clk32_speed / clk_main_speed_i. The bench runs G_ACTUAL_HZ cycles,
+-- one second if the clock really runs at G_ACTUAL_HZ (0: equal to G_MODULUS). A
+-- G_ACTUAL_HZ that differs from G_MODULUS shows what happens when clock and modulus
+-- disagree, for example on the slow flicker-free clock, which keeps the nominal
+-- modulus. The TOD divider is held in reset for C_RESET_CYCLES first; the drive enable
+-- has to keep running then, so that the RTC does not stop while the C64 is in reset.
 --
--- The modulus (clk32_speed / clk_main_speed_i) is G_MODULUS. The bench runs
--- for G_ACTUAL_HZ clock cycles after reset, which is one second of real time
--- if the clock really runs at G_ACTUAL_HZ (0 means G_ACTUAL_HZ = G_MODULUS).
--- Running with G_ACTUAL_HZ different from G_MODULUS shows what happens when
--- the clock and the modulus disagree (for example the flicker-free slow
--- clock, which deliberately keeps the nominal modulus).
---
--- The reset of the TOD divider is held for C_RESET_CYCLES cycles first; the
--- 1541 chip enable must keep running during that time (it has no reset, so
--- that the RTC does not pause while the C64 is held in reset).
---
--- Everything is counted in clock cycles; the simulated period is arbitrary.
--- Asserts that the TOD frequency and the 1541 enable rate are within
--- G_TOL_PPM (default 100 ppm = 0.01 percent) of 50/60 Hz and 16 MHz scaled by
--- G_ACTUAL_HZ / G_MODULUS (G_EXPECT_SCALED = true) or of the nominal rates
--- (G_EXPECT_SCALED = false).
---
+-- Asserts that the TOD rate and the drive enable rate are within G_TOL_PPM of 50/60 Hz
+-- and 16 MHz, scaled by G_ACTUAL_HZ / G_MODULUS (G_EXPECT_SCALED = true) or not.
 -- Prints a final "RESULT: PASS" or "RESULT: FAIL <reason>" line.
+--
+-- done by sy2002 in 2026 and licensed under GPL v3
 -------------------------------------------------------------------------------
 
 library ieee;
@@ -50,7 +40,7 @@ end entity tb_dividers;
 
 architecture sim of tb_dividers is
 
-   constant C_PERIOD       : time    := 2 ns;   -- arbitrary, see header
+   constant C_PERIOD       : time    := 2 ns;   -- arbitrary: everything is counted in clock cycles
    constant C_RESET_CYCLES : natural := 1000;
 
    signal clk32           : std_logic := '0';

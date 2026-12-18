@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """
 Headless test of the config file with the invisible settings ("flags",
-OPTM_FLAGS in config.vhd, issue #213; doc/dev-warnings/SPEC.md section 4).
+OPTM_FLAGS in config.vhd, issue #213), see doc/developers/menu.md, sections
+"The config file" and "Invisible settings".
 
 The flags follow the menu items: flag n is bit OPTM_SIZE + n of M2M$CFM_DATA
 and byte OPTM_SIZE + n of the config file, which has OPTM_SIZE + OPTM_FLAGS
@@ -16,24 +17,21 @@ and runs it in the QNICE emulator with the real FAT32 library of the Monitor
 on a FAT32 image (option -a of the emulator) that holds the config file
 /c64/c64mega65-<version>.cfg. The hardware is modelled as in
 warnings_test.py: M2M$CFM_ADDR/M2M$CFM_DATA with 32 banks of 16 bits, the
-config device of config.vhd in the 4k window (SAVE_SETTINGS, the name of the
-config file, the tables of the factory defaults, of the mount lines and of
-the CRT/ROM lines; behind the last menu item every table holds 1, so a read
-beyond the last item changes the result), a trap behind every write through
-a register. Before every start the banks hold a pattern, as garbage from
-before.
+config device of config.vhd in the 4k window, a trap behind every write
+through a register. Behind the last menu item every table of the config
+device holds 1, so a read beyond the last item changes the result, and
+before every start the banks hold a garbage pattern.
 
-An independent model of section 4 of the specification computes the banks
-after every start, the result of ROSM_CHANGES and the bytes of the config
-file after every save; the script reads the config file back from the image.
-Scenarios: a new file made by M2M/tools/make_config.sh auto (first byte
-0xFF: factory defaults, all flags 0, saved later), a change of a flag alone
-leads to a save, the saved bytes, the flags after a restart, a change of a
-mount line alone does not lead to a save, files of the old size OPTM_SIZE
-and of OPTM_SIZE + OPTM_FLAGS + 1 (corrupt: factory defaults, nothing is
-saved), no config file, a file with set flags, SAVE_SETTINGS off, a flag
-byte with the value 2 (fatal, as every other byte). Then mutants of the
-extracted code; each must be caught.
+An independent model (class Model) computes the banks after every start, the
+result of ROSM_CHANGES and the bytes of the config file after every save; the
+script reads the config file back from the image. Scenarios: a new file made
+by M2M/tools/make_config.sh auto (first byte 0xFF: factory defaults, all
+flags 0), a change of a flag alone leads to a save, the flags after a
+restart, a change of a mount line alone does not lead to a save, files of
+the size OPTM_SIZE (without flags) and OPTM_SIZE + OPTM_FLAGS + 1 (corrupt:
+factory defaults, nothing is saved), no config file, a file with set flags,
+SAVE_SETTINGS off, a flag byte with the value 2 (fatal, like every other
+byte). Then mutants of the extracted code; each must be caught.
 
 Usage:  python3 config_file_test.py [--keep] [--no-mutants]
 Needs:  the QNICE assembler, emulator and monitor.out, see README.md.
@@ -340,7 +338,7 @@ MUTANTS = [
 
 
 # ---------------------------------------------------------------------------
-# The model (SPEC.md section 4)
+# The model: what the Shell loads, compares and saves
 # ---------------------------------------------------------------------------
 class Model:
     def __init__(self, n, nflags, stdsel, mount, crtrom):

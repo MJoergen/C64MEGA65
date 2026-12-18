@@ -2,67 +2,26 @@
 -- Genlock bench (GitHub issue #184): hdmi_genlock in one raw mode, see README.md
 --
 -- Many instances of hdmi_genlock run side by side on the pixel clock of the mode
--- G_MODE, each with its own model of the scaler's output timing
--- (tb_ascal_timing_pkg.scaler_step, fed by the htotal_o of its instance) and its
--- own core reference. The core reference of an instance is a level that rises
--- once per core frame (exact period core_n / core_d pixel clocks) and falls 7/8
--- of a frame later, at times computed in femtoseconds; in the pixel clock domain
--- it passes two flip-flops, and a third flip-flop forms the one-cycle pulse
--- ref_i from its rising edge. A change of the level less than C_APERTURE before
--- a clock edge is taken over at that edge or at the next one, at random: this is
--- the one-cycle uncertainty of the real crossing.
+-- G_MODE, each with its own model of the output timing of the scaler
+-- (tb_ascal_timing_pkg.scaler_step, fed by the htotal_o of its instance) and its own
+-- C64 reference: a level that rises once per C64 frame and falls 7/8 of a frame
+-- later, at times computed in femtoseconds. Two flip-flops bring it into the pixel
+-- clock domain, a third one forms the pulse ref_i. A change less than C_APERTURE
+-- before a clock edge is taken at that edge or the next one, at random, like the
+-- real crossing does.
 --
--- Each instance starts in reset; the reset ends right after the first falling
--- edge of vsync, so that the first measurement is the picture start of the
--- second frame, and its reference is placed so that this first measurement is
--- the distance d0 of the instance. A start instance then runs until it is
--- locked and has been locked for its number of frames; a disturbance instance
--- (start at target_i - 2000) executes its list of disturbances, each after the
--- previous one (when it is locked again, if the list says so).
+-- An instance leaves its reset after the first falling edge of vsync; its first
+-- measurement is its start phase d0. Disturbance instances start at target_i - 2000.
 --
--- One process does everything that happens at a clock edge (clock, scaler
--- models, references, checks), so that the simulator wakes only this process
--- and the instances at each edge; an instance that is done gets no further
--- clock edges. The bench reads the outputs of the instances in the delta cycle
--- of the edge (the values before the edge) and drives their inputs in the next
--- delta cycle, as registers do.
+-- One process does everything that happens at a clock edge, so the simulator wakes
+-- only this process and the instances. An instance is stepped (procedure step) only
+-- at the edges at which something can change; in between, only the horizontal
+-- counter of its scaler model advances. Inputs and outputs are constant between two
+-- steps, so a check that holds at a step holds until the next one. G_XCHECK steps a
+-- second copy of every scaler model at every edge and compares the two.
 --
--- The bench steps an instance (procedure step) only at the edges at which
--- something can change: one of its outputs changed, an input changed at one of
--- the last three edges, the horizontal counter of its scaler reaches a
--- threshold of the enable or sync conditions (hdisp, hsstart, hsend) or the end
--- of the line, the conditions for the next edge differ from stage 0 of the delay
--- lines, a delay line or a port has not settled, the reference level changes or
--- is in the synchronizer, or a disturbance acts. At the other edges only the
--- horizontal counter advances, which step catches up. Between two steps the
--- inputs and outputs of the instance are constant, so a check of the outputs
--- that holds at a step holds at every edge until the next one. G_XCHECK steps a
--- second copy of each scaler model at every edge and compares it with the
--- stepped one at every edge (ports, counters, line ends).
---
--- Checks at every edge: htotal_i <= htotal_o <= htotal_i + 256; with
--- enable_i = '0' htotal_o = htotal_i, locked_o = '0', stretch_o = 0; after a
--- clock edge with rst_i = '1' htotal_o = htotal_i; htotal_o changes only after
--- a rising edge of hs_i, after rst_i or with htotal_i or enable_i;
--- stretch_o and locked_o equal those of a model of SPEC section 5.3 (the
--- counter, a new ref_i since the last measurement, the measurement at the first
--- rising edge of de_i after a falling edge of vs_i, the table of the stretch, the
--- lock rule).
--- Checks at every line end: the line is exactly htotal_i long, except the
--- lines vsend to vsend + 15, which carry the stretch k of the frame as in SPEC
--- section 5.2; a line during which rst_i, enable_i or htotal_i changed is only
--- checked against the range.
--- Checks at every valid measurement: the step of d from frame to frame is the
--- one of the control law (d + k - surplus, modulo a core frame, within the
--- uncertainty of the crossing); after lock d stays in the lock window; in 720p
--- after the arrival |d - (target_i - surplus)| and |k - surplus| stay below the
--- uncertainty, in 576p and 480p k is 0 (at most one frame with k = 1 when the
--- reference sits in the aperture). Every lock comes within the bound of SPEC
--- section 5.3; an instance marked keep (references missing at an unchanged
--- phase) stays locked, and after a single missing reference d is within twice
--- the uncertainty of target_i - surplus; the sum of the HDMI frame lengths over
--- G_LOCKED - 11 locked frames differs from the same number of core frames by
--- less than 1 + C_APERTURE / P pixel clocks.
+-- Checks: see README.md; stretch_o and locked_o have to follow the model of the
+-- control law in this bench at every edge. Prints "TB: RESULT PASS" at the end.
 --
 -- done by sy2002 in 2026 and licensed under GPL v3
 ----------------------------------------------------------------------------------
@@ -401,7 +360,7 @@ begin
          skip      : natural;      -- reference pulses still to be dropped
          shift     : integer;      -- shift of the pulses after the dropped ones, in clock cycles
          ff1, ff2, ff3 : natural range 0 to 1;
-         -- model of SPEC 5.3
+         -- model of the control law
          ref_edge  : natural;      -- edge at which the instance took the last ref_i
          ref_valid : boolean;      -- false: no ref_i since rst_i or enable_i = '0' (counter saturated)
          ref_new   : boolean;      -- a ref_i came since the last measurement
@@ -512,7 +471,7 @@ begin
          return img(real(frames) / M.rate, 2) & " s";
       end function secs;
 
-      -- the stretch table of SPEC 5.3 for a valid measurement
+      -- the stretch table of the control law for a valid measurement
       function law(dd : natural; tg : natural) return natural is
       begin
          if dd <= tg then
@@ -524,7 +483,7 @@ begin
          end if;
       end function law;
 
-      -- the extra length of stretch line j (0 to 15) for the stretch k (SPEC 5.2)
+      -- the extra length of stretch line j (0 to 15) for the stretch k
       function extra_of(kk : natural; j : natural) return natural is
       begin
          if j < kk mod 16 then
@@ -742,7 +701,7 @@ begin
          end if;
 
          ---------------------------------------------------------------------------
-         -- model of SPEC 5.3 at this edge
+         -- model of the control law at this edge
          ---------------------------------------------------------------------------
          if vs_fall then
             s.armed := true;

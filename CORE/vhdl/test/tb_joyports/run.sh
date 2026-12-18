@@ -1,25 +1,15 @@
 #!/usr/bin/env bash
 # --------------------------------------------------------------------------------------------------
-# Bi-directional joystick ports (GitHub issue #98), see README.md and doc/dev-joyports/SPEC.md
+# Bi-directional joystick ports (GitHub issue #98), see README.md
 #
 #   CORE/vhdl/test/tb_joyports/run.sh [cond|keyb|chain|wiring|synth|all] [--quick] [--keep]
 #                                     [--jobs N] [--no-mutants]
 #
-#   cond     M2M/vhdl/debouncer.vhd alone (tb_cond.vhd), SPEC.md section 7 items 1 to 5: identity of
-#            the Amiga mode and the paddles with the entity of commit 8398d05, the pin outputs, the
-#            inputs against a model of section 4.2 (random, and the first and the last masked cycle for
-#            G_GUARD 96, 1 and 150), no echo with pin models, power-up
-#   keyb     CORE/vhdl/keyboard.vhd alone (tb_keyboard.vhd): the guard of section 3 (directed, item 6)
-#            and the other outputs identical to the entity of commit 8398d05 (section 6)
-#   chain    the CIA model, keyboard.vhd, debouncer.vhd, pin and device models (tb_chain.vhd), items 6
-#            to 12: the guard with the CIA, a SNES pad (Trap Them), MultiJoy, the keypad, the Protopad,
-#            the KERNAL's keyboard scan with a joystick, the case of the 1 ms filter; the numbers of
-#            RESEARCH-board.md section 10 at the PAL and the NTSC clock
-#   wiring   wiring.py: GHDL analysis and elaboration of the board files, differential analysis of
-#            framework.vhd, main.vhd, mega65.vhd and the board files against 8398d05, the static path
-#            of the ten outputs from keyboard.vhd to the pins; plus its mutants
-#   synth    ghdl synth of debouncer and keyboard and of their versions of 8398d05: no error, no latch,
-#            the number of flip-flops
+#   cond     M2M/vhdl/debouncer.vhd alone (tb_cond.vhd)
+#   keyb     CORE/vhdl/keyboard.vhd alone (tb_keyboard.vhd)
+#   chain    CIA model, keyboard.vhd, debouncer.vhd, pin and device models (tb_chain.vhd)
+#   wiring   wiring.py: board files, differential analysis, the path of the ten outputs to the pins
+#   synth    ghdl synth of debouncer and keyboard: no latch, flip-flop counts against the base
 #   all      everything (default)
 #
 #   --quick       one seed per run and shorter runs
@@ -27,11 +17,10 @@
 #   --jobs N      simulations in parallel (default 4, or $JOBS)
 #   --keep        keep the build directory
 #
-# Before anything is built, the blocks of the CIA model that are copied out of fpga64_sid_iec.vhd,
-# mos6526.v and main.vhd (VERBATIM-BEGIN/END and --SRC lines in tb_cia_model.vhd and tb_chain.vhd)
-# are checked against the sources. Every simulation runs with a timeout of 15 minutes. A mutant is an
-# exact text replacement in a copy of a source (mutants.py, wiring.py); its bench run must not report
-# "TB: RESULT PASS".
+# First the lines that the CIA model copies out of fpga64_sid_iec.vhd, mos6526.v and main.vhd
+# (--SRC and VERBATIM-BEGIN/END in tb_cia_model.vhd and tb_chain.vhd) are checked against their
+# sources. Every simulation has a timeout of 15 minutes. A mutant (mutants.py, wiring.py) is an exact
+# text replacement in a copy of a source; its run must not report "TB: RESULT PASS".
 #
 # Ends with "RESULT: PASS" (exit status 0) or "RESULT: FAIL ..." (exit status 1).
 # Requirements: GHDL 5.1.1 ($GHDL, or ghdl on the PATH), python3, git. The build directory is created
@@ -45,7 +34,7 @@ HERE=$(cd "$(dirname "$0")" && pwd)
 REPO=$(cd "$HERE/../../../.." && pwd)
 GHDL=${GHDL:-$(command -v ghdl || echo /usr/local/bin/ghdl)}
 GF="--std=08 -frelaxed"
-BASE=8398d05        # WIP-V6-A29: the last commit before the bi-directional joystick ports
+BASE=8398d05        # the last commit before the bi-directional joystick ports
 
 WHAT=all
 KEEP=0
@@ -115,8 +104,9 @@ cp "$REPO/M2M/vhdl/debounce.vhd" "$REPO/M2M/vhdl/amiga_mouse.vhd" "$REPO/M2M/vhd
    { echo "cannot copy the sources"; exit 1; }
 
 echo "=== sources"
-# the reference entities of the base commit; their sub-entities must be those of the base
-if git -C "$REPO" diff --quiet "$BASE" -- M2M/vhdl/debounce.vhd M2M/vhdl/amiga_mouse.vhd; then
+# the reference entities of the base commit; their sub-entities must have the code of the base
+# (-I: changes of whole comment lines do not count)
+if git -C "$REPO" diff --quiet -I'^[[:space:]]*--' "$BASE" -- M2M/vhdl/debounce.vhd M2M/vhdl/amiga_mouse.vhd; then
    echo "  debounce.vhd and amiga_mouse.vhd are those of $BASE (debouncer_ref uses them)"
 else
    note_fail "debounce.vhd or amiga_mouse.vhd changed since $BASE: debouncer_ref would not be the entity of $BASE"

@@ -4,17 +4,14 @@
 # run.sh
 #
 #   mutants.py list <part>               name|kind|file|unit|bench arguments for the mutants of a part
-#                                        (cond, keyb, chain or all); kind is "mutant" (must be rejected),
-#                                        "survivor" (an equivalent mutant, reported, not judged) or
-#                                        "starved" (no change of the source, a run too short for the
-#                                        coverage requirements: must fail)
+#                                        (cond, keyb, chain or all)
 #   mutants.py make <name> <src> <dst>   copy src to dst with the text of the mutant replaced; every old
-#                                        text must occur exactly once, else the mutant fails to build
-#                                        (and run.sh reports that as a failure)
+#                                        text must occur exactly once, else the build of the mutant fails
 #
-# Each mutant is one or more exact text replacements in M2M/vhdl/debouncer.vhd or
-# CORE/vhdl/keyboard.vhd and names the bench run that has to reject it. The mutants of the wiring
-# (framework.vhd, the board files, main.vhd, mega65.vhd) are in wiring.py.
+# Each mutant is one or more exact text replacements in M2M/vhdl/debouncer.vhd, CORE/vhdl/keyboard.vhd
+# or tb_chain.vhd and names the bench run that has to reject it. Kinds: "mutant" (must be rejected),
+# "survivor" (equivalent, reported but not judged), "starved" (no change, a run too short for the
+# coverage checks: must fail). The mutants of the wiring are in wiring.py.
 #
 # done by sy2002 in 2026 and licensed under GPL v3
 # --------------------------------------------------------------------------------------------------
@@ -60,7 +57,8 @@ for p, a, b in ((1, "1", "2"), (2, "2", "1")):
 # lines of keyboard.vhd
 FLAG = "signal joy_out_seen  : std_logic := '0';"
 SEEN = """         if cia1_pao_i(4 downto 0) = "11111" and cia1_pbo_i(4 downto 0) = "11111" then"""
-# the rule before the correction of SPEC.md section 3: the outputs forced to '1' while reset_i is '1'
+# a wrong rule: the outputs forced to '1' while reset_i is '1' (a line held low by a program would be
+# released, pulled low again and released through one short reset)
 OLD_RULE = []
 for p, port in ((1, "pbo"), (2, "pao")):
     for k, n in enumerate(("up", "down", "left", "right", "fire")):
@@ -70,7 +68,7 @@ for p, port in ((1, "pbo"), (2, "pao")):
 
 # name, file, unit, bench arguments, [(old, new), ...] [, kind]
 MUTANTS = [
-    # ---- outputs (item 2)
+    # ---- the pin outputs
     ("out_other_port", "debouncer", TC, OUT,
      [("   c64_pull_n(4 downto 0) <= c64_pull_1_n_i when flip_joys_i = '0' else c64_pull_2_n_i;",
        "   c64_pull_n(4 downto 0) <= c64_pull_2_n_i when flip_joys_i = '0' else c64_pull_1_n_i;")]),
@@ -92,7 +90,7 @@ MUTANTS = [
     ("pull_not_registered", "debouncer", TC, OUT,
      [("   sock_pull_1_n_o <= pull_n(4 downto 0);",
        "   sock_pull_1_n_o <= c64_pull_n(4 downto 0) when reset_n = '1' and amiga_i(0) = '0' and port_on(0) = '1' else \"11111\";")]),
-    # ---- inputs (items 3 and 4)
+    # ---- the inputs, the mask, no echo
     ("mask_missing", "debouncer", TC, ECHO, [(MASK, "      masked(i) <= '0';")]),
     ("mask_missing_inputs", "debouncer", TC, INP, [(MASK, "      masked(i) <= '0';")]),
     ("mask_missing_timing", "debouncer", TCH, "-gG_PART=timing", [(MASK, "      masked(i) <= '0';")]),
@@ -117,7 +115,7 @@ MUTANTS = [
     ("pins_in_wrong_order", "debouncer", TC, INP,
      [("joy_1_fire_n & joy_1_right_n & joy_1_left_n & joy_1_down_n & joy_1_up_n;",
        "joy_1_fire_n & joy_1_right_n & joy_1_down_n & joy_1_left_n & joy_1_up_n;")]),
-    # ---- power-up (item 5)
+    # ---- power-up
     ("pull_initially_low", "debouncer", TC, POW,
      [("signal pull_n                 : std_logic_vector(9 downto 0) := (others => '1');",
        "signal pull_n                 : std_logic_vector(9 downto 0) := (others => '0');")]),
@@ -133,12 +131,12 @@ MUTANTS = [
     ("held_initially_low", "debouncer", TC, INP,
      [("signal held_n                 : std_logic_vector(9 downto 0) := (others => '1');",
        "signal held_n                 : std_logic_vector(9 downto 0) := (others => '0');")], "survivor"),
-    # ---- Amiga mode and paddles unchanged (item 1)
+    # ---- Amiga mode and paddles unchanged
     ("amiga_fire_not_debounced", "debouncer", TC, IDT, [(F1, "   s1_f <= dev_n(4) or rclick(0) when amiga_i(0) = '1' else dev_n(4);")]),
     ("amiga_up_from_the_pin", "debouncer", TC, IDT, [(U1, "   s1_u <= dev_n(0);")]),
     ("paddle_not_inverted", "debouncer", TC, IDT,
      [("         pot1_x_o <= not mouse_x(s1);", "         pot1_x_o <= mouse_x(s1);")]),
-    # ---- keyboard.vhd: the guard (item 6) and the outputs
+    # ---- keyboard.vhd: the power-up guard and the outputs
     ("kb_guard_missing", "keyboard", TCH, "-gG_PART=guard -gG_SEED=1", [(FLAG, FLAG.replace(":= '0'", ":= '1'"))]),
     ("kb_guard_missing_directed", "keyboard", TK, KG, [(FLAG, FLAG.replace(":= '0'", ":= '1'"))]),
     ("kb_reset_forces_release", "keyboard", TK, KG, OLD_RULE),

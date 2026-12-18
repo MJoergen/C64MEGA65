@@ -1,138 +1,29 @@
 -------------------------------------------------------------------------------
--- tb_physical_1581_quantise_ab.vhd   (issue #90 rounds 12 through 14)
+-- tb_physical_1581_quantise_ab.vhd: A/B margin bench of the MFM read decoder
 --
--- A/B margin harness: EIGHT complete decoders run in parallel on
--- identical stress flux, so every trial reports one row of
---   old | r12 | r13 | prod | tacq | spanoff | seqoff | toloff
+-- Eight complete decoders (real RTL: physical_1581_mfm_decoder and its four
+-- stages) read the same flux, and each trial prints one verdict per decoder.
+-- Only prod is shipped. The others are variants that we rejected (selected by
+-- test generics), each with the reason why:
 --
---   * old  = the pre-round-12 FIXED-WINDOW classifier (library q_old = the
---            production sources with the test-only ref_mfm_quantise_fixed.vhd
---            analyzed in place of physical_1581_mfm_quantise; sync gate off =
---            exact round-11 behavior)
---   * r12  = round-12 compatibility instance (production sources with
---            G_SYNC_GATE => false, G_QUANT_HUNT_ADAPT_ALL => true -- exactly
---            the round-12 RTL semantics: no sync gate, adapt on every
---            accepted gap)
---   * r13  = superseded round-13 00-preamble gate, retained to prove both
---            its splice fix and its F011 zero-ID regression
---   * prod = production adaptive quantiser + complete-A1 span, exact
---            three-A1 train spacing, ID-before-DAM record sequencing and
---            DAM-only stock/F011 zero-lock-up qualification
---   * tacq = the REFUTED round-13 fix candidate (two-tier tolerance, tight
---            est/4 acquisition: G_QUANT_TOL_ACQ_SHR => 2, no gate). Kept as
---            live evidence of WHY the shipped fix is the preamble-run sync
---            gate instead: ISI deviates every gap of the A1 train itself by
---            2*S, so est/4 rejects the sync train of any record with peak
---            shift S >= 13 and loses the peak/combo win rows below.
---   * spanoff = exact commit-3803152 production semantics: adaptive hunting
---               plus candidate spacing, but no complete-A1 span check. Kept
---               to hard-prove the new spaced-junk failure mechanism.
---   * seqoff = exact commit-0ab9f92 production semantics: complete-A1 span
---              qualification, but no ID-before-DAM record sequencing. Kept
---              to reproduce the new hardware failure upper bound.
---   * toloff = production with tol_off_i high: the decoder without its
---              tolerance for a weak first sync byte (issue #257 part E),
---              i.e. production of the commits before the tolerance. prod
---              must pass every row that toloff passes.
+--   old      fixed windows with dead bands (ref_mfm_quantise_fixed.vhd):
+--            fails under speed offsets, strong jitter and peak shift
+--   r12      adaptive windows, every A1 candidate syncs: splice junk opens a
+--            false data field
+--   r13      a sync only after a zero run: misses the IDs of F011 disks
+--   prod     production
+--   tacq     window of est/4 while hunting: peak shift breaks the sync train
+--   spanoff  no span check of a candidate: false A1 at the right spacing pass
+--   seqoff   no record grammar: a perfect false data mark opens a field
+--   toloff   production without the tolerance for a weak first sync byte
 --
--- Build (three libraries, SEPARATE workdirs -- the per-library object files
--- share basenames and would overwrite each other in a shared directory):
---   ghdl -a --std=08 --work=q_new --workdir=B/new  <pkg,crc,gaps,quantise,
---        gaps_to_bits,bits_to_bytes,decoder>
---   ghdl -a --std=08 --work=q_old --workdir=B/old  <pkg,crc,gaps,
---        ref_mfm_quantise_fixed,gaps_to_bits,bits_to_bytes,decoder>
---   ghdl -a --std=08 --workdir=B/top -PB/new -PB/old  mfm_flux_gen_pkg.vhd
---        <this file>
---   ghdl --elab-run --std=08 --workdir=B/top -PB/new -PB/old
---        tb_physical_1581_quantise_ab --assert-level=error
---
--- Vector classes (one canonical 1581 record = ID field C/H/R/N + 512-byte
--- data field, lead-in/gap/trailer included):
---   (i)    dual formatter layouts   -- exact stock-ROM and pinned-F011 ID gaps
---                                      (including F011's first/subsequent IDs)
---   (ii)   uniform speed offsets    -- +/-1.5%, 3%, 5%, 8% (both) and the
---                                      +/-12% discriminators (old must die:
---                                      long gaps leave 355..445 / hit a
---                                      dead-band; adaptive tracks, clamped
---                                      +/-10%)
---   (iii)  linear drift             -- +/-2% end-to-end (spec) and +/-12%
---   (iv)   random jitter            -- PER-EDGE uniform, +/-8 and +/-12 (spec;
---                                      strictly harder than the per-gap model,
---                                      a gap sees up to twice the amplitude),
---                                      +/-22 and +/-24 as discriminators
---   (v)    peak shift (ISI)         -- every flux transition moves S cycles
---                                      toward its longer neighboring gap,
---                                      S in {10,15,20} (spec) + {22,24};
---                                      combined with speed offsets ("combo",
---                                      the inner-cylinder hardware model:
---                                      S20 +/-3%, S15 +5%) where the old
---                                      windows demonstrably dead-band
---   (vi)   126-cycle artifact       -- the stable mid-gap extra edge measured
---                                      on the test disk (GAP_MIN = 0x007E),
---                                      injected into the ID sync-train preamble
---   (vii)  splice                   -- abrupt +2.5% speed step mid-preamble
---   (viii) JUNK SPLICE (round 13)   -- write-splice garbage flux emitted
---                                      before the record (profiles in
---                                      mfm_flux_gen_pkg). The "junk chain"
---                                      trials reproduce the round-12 hardware
---                                      regression gap-exact (t39 s1 after the
---                                      index splice deterministically
---                                      unreadable): they MUST show
---                                      old=PASS, r12=FAIL, r13=PASS, prod=PASS
---                                      on the stock layout; production also
---                                      passes the F011 layout and junk chain.
---                                      The "junk spaced A1" profile adds three
---                                      false candidates at correct spacing and
---                                      with short separators, but with a 1580-
---                                      cycle rather than ~1400-cycle raw-word
---                                      span.
---   (ix)   ARMED SPLICE DAM           -- after a CRC-valid target ID, a
---                                      timing-perfect preamble-less A1x3+FB
---                                      precedes the genuine data field. This
---                                      is the map-v7 CRC-error upper bound:
---                                      production must reject the false DAM,
---                                      retain the ID arm and accept the real
---                                      stock/F011 twelve-zero data lock-up.
---   (x)    WEAK FIRST SYNC BYTE       -- the first A1 of the ID train, or of
---                                      the data train, displaced like the
---                                      recorded ID of issue #257 part E
---                                      (A1_WEAK): its long interval reads
---                                      as medium. prod must decode, toloff
---                                      must fail (the tolerance's own rows).
---
--- ACCEPTANCE (all machine-checked at the end):
---   * canonical decodes byte-exact on old, r12, r13 and production;
---   * F011 first and subsequent IDs decode in production while the r13 column
---     hard-reproduces its zero-ID failure;
---   * the armed splice DAM is rejected without consuming the valid-ID arm;
---   * NO REGRESSION: no trial where the old decoder succeeds and production
---     fails; every must_new trial decodes byte-exact in production;
---   * the r12 instance passes every must_new row of the original round-12
---     table (fam < 8) -- proves the compatibility instance is faithful;
---   * per stress family (speed / drift / jitter / peak+combo) at least one
---     trial where production succeeds and the OLD decoder fails (the round-12 wins
---     are preserved);
---   * every stock-layout junk-chain trial: old/r13/production=PASS, r12=FAIL,
---     while the F011 junk-chain row is production=PASS and r13=FAIL; the r12
---     failure is a BOGUS DATA FIELD opened during the junk (data_start
---     observed before the record could have produced one) -- the confirmed
---     false-A1 mechanism;
---   * the tacq instance fails at least one must_new peak/combo row -- the
---     recorded refutation of the tight-acquisition fix candidate;
---   * the tolerance never costs a row: no trial where toloff succeeds and
---     production fails; the weak-first-sync-byte rows pass in production and
---     fail in toloff and in every historical column (old, r12, r13, tacq,
---     spanoff, seqoff), which have no tolerance;
---   * SILENT-CORRUPTION GUARD: any CRC-approved decode (any instance, any
---     trial) whose ID fields or payload differ from the golden record is a
---     FATAL failure -- CRC-caught corruption is acceptable, silent wrong
---     payload is not.
---
--- A quantiser-level probe phase additionally documents single-gap decisions
--- of old vs adaptive-est/2 vs adaptive-est/4 (the est/4 variant retains
--- ~50-cycle dead-bands -- see the C_QUANT_* comments in physical_1581_pkg).
---
--- C64MEGA65 project. SIMULATION ONLY.
+-- Each rejected variant has to keep failing the stress that ruled it out,
+-- otherwise the stress has become too weak. Any CRC-approved decode with a
+-- wrong content fails the bench, in every column.
+-- Details: doc/developers/the-1581-book.md, section "Qualifying the sync mark"
+-- Run: ../regression_1581/units.sh (three libraries in separate workdirs).
+-- Result: "ALL ACCEPTANCE CRITERIA MET".
+-- done by sy2002 in 2026 and licensed under GPL v3
 -------------------------------------------------------------------------------
 library ieee;
 use ieee.std_logic_1164.all;
@@ -157,7 +48,7 @@ architecture sim of tb_physical_1581_quantise_ab is
   type real_arr is array (natural range <>) of real;
   type byte_arr is array (0 to 511) of unsigned(7 downto 0);
 
-  -- golden record identity (cyl 61 = the hardware failure region, sector 7)
+  -- golden record identity (cylinder 61, an inner cylinder: strong peak shift)
   constant TC : unsigned(7 downto 0) := x"3D";
   constant TH : unsigned(7 downto 0) := x"00";
   constant TR : unsigned(7 downto 0) := x"07";
@@ -200,8 +91,8 @@ architecture sim of tb_physical_1581_quantise_ab is
   signal n_est_min : integer := 4095;
   signal n_est_max : integer := 0;
 
-  -- mechanism instrumentation (round 13): junk-window gap errors, junk-window
-  -- locks (false A1 evidence) and data_start pulses with first-pulse time
+  -- what the junk does to each decoder: gap errors and locks inside the junk,
+  -- data_start pulses and the time of the first one
   signal m_jerr   : intxN := (others => 0);
   signal m_lockj  : std_logic_vector(0 to NDUT - 1) := (others => '0');
   signal m_ds_cnt : intxN := (others => 0);
@@ -217,7 +108,7 @@ architecture sim of tb_physical_1581_quantise_ab is
   type res_rec is record
     name    : string(1 to NAME_LEN);
     fam     : integer;   -- 0 can / 1 speed / 2 drift / 3 jit / 4 peak+combo
-                         -- / 6 art / 7 splice / 8 junk / 9 F011
+                         -- / 5 false DAM / 6 art / 7 splice / 8 junk / 9 F011
                          -- / 10 weak first sync byte
     ok      : boolean_vector(0 to NDUT - 1);   -- old/r12/r13/prod/tacq/spanoff/seqoff/toloff
     must_n  : boolean;
@@ -259,7 +150,7 @@ begin
   ---------------------------------------------------------------------------
   -- the eight decoders under test, same flux
   ---------------------------------------------------------------------------
-  -- 0: pre-round-12 fixed windows (exact round-11: no sync gate)
+  -- 0: fixed windows, no sync qualification
   dut_old : entity q_old.physical_1581_mfm_decoder
     generic map (G_SYNC_GATE => false, G_RECORD_SEQUENCE_GATE => false)
     port map (
@@ -272,7 +163,7 @@ begin
       locked_o => d_lock(0), gap_error_o => d_gerr(0)
     );
 
-  -- 1: round-12 compatibility (exact round-12 RTL semantics)
+  -- 1: adaptive windows, no sync qualification, adaptation on every gap
   dut_r12 : entity q_new.physical_1581_mfm_decoder
     generic map (G_SYNC_GATE => false, G_QUANT_HUNT_ADAPT_ALL => true,
                  G_RECORD_SEQUENCE_GATE => false)
@@ -286,7 +177,7 @@ begin
       locked_o => d_lock(1), gap_error_o => d_gerr(1)
     );
 
-  -- 2: exact round-13 preamble-gate behavior (historical regression column)
+  -- 2: a sync only after a zero run, adaptation while hunting on short gaps only
   dut_r13 : entity q_new.physical_1581_mfm_decoder
     generic map (G_SYNC_PREAMBLE_GATE => true, G_QUANT_HUNT_ADAPT_ALL => false,
                  G_RECORD_SEQUENCE_GATE => false)
@@ -300,7 +191,7 @@ begin
       locked_o => d_lock(2), gap_error_o => d_gerr(2)
     );
 
-  -- 3: production adaptive decoder with exact A1-train qualification
+  -- 3: production
   dut_new : entity q_new.physical_1581_mfm_decoder
     port map (
       clk_i => clk, rst_i => rst, f_rdata_i => f_rdata,
@@ -313,7 +204,7 @@ begin
       est_o => n_est
     );
 
-  -- 4: refuted fix candidate (tight est/4 acquisition tier, no gate)
+  -- 4: window of est/4 while hunting, no sync qualification
   dut_tacq : entity q_new.physical_1581_mfm_decoder
     generic map (G_SYNC_GATE => false, G_QUANT_TOL_ACQ_SHR => 2,
                  G_QUANT_HUNT_ADAPT_ALL => false,
@@ -328,7 +219,7 @@ begin
       locked_o => d_lock(4), gap_error_o => d_gerr(4)
     );
 
-  -- 5: exact commit-3803152 spacing-only production behavior
+  -- 5: production without the span check (spacing only)
   dut_spanoff : entity q_new.physical_1581_mfm_decoder
     generic map (G_SYNC_SPAN_GATE => false, G_RECORD_SEQUENCE_GATE => false)
     port map (
@@ -341,7 +232,7 @@ begin
       locked_o => d_lock(5), gap_error_o => d_gerr(5)
     );
 
-  -- 6: exact commit-0ab9f92 behavior (span-qualified, no record sequencing)
+  -- 6: production without the record grammar
   dut_seqoff : entity q_new.physical_1581_mfm_decoder
     generic map (G_RECORD_SEQUENCE_GATE => false)
     port map (
@@ -378,7 +269,7 @@ begin
     port map (clk_i => clk, rst_i => p_rst, gap_valid_i => p_valid,
               gap_len_i => p_len, gap_class_o => p_cls_t2);
 
-  probe_t4 : entity q_new.physical_1581_mfm_quantise   -- refuted: tol = est/4
+  probe_t4 : entity q_new.physical_1581_mfm_quantise   -- rejected: tol = est/4
     generic map (G_TOL_ACQ_SHR => 2, G_TOL_FIELD_SHR => 2)
     port map (clk_i => clk, rst_i => p_rst, gap_valid_i => p_valid,
               gap_len_i => p_len, gap_class_o => p_cls_t4);
@@ -506,11 +397,11 @@ begin
       nt := 0; hc := 0; prev := '0';
       art_after_t := -1; splice_t := -1;
       for k in 1 to prefix_zeros loop enc_byte(x"00"); end loop;
-      -- Hardware map-v6 evidence shows two additional, timing-valid A1 trains
-      -- per revolution. This is the indistinguishable upper bound: a complete
-      -- A1x3+FB before any valid ID, followed by enough junk for the old parser
-      -- to consume the real record as a bogus 512-byte data field. Production
-      -- must ignore the unsolicited DAM and acquire the following real ID.
+      -- Some disks have two timing-perfect false A1 trains per revolution at
+      -- their splices. Worst case: a complete A1 A1 A1 FB before any valid ID,
+      -- then enough junk for a parser without the grammar to read the real
+      -- record as a 512-byte data field. Production must ignore the unarmed
+      -- DAM and find the real ID.
       if prefix_fake_dam then
         for k in 1 to 8 loop enc_byte(x"00"); end loop;
         enc_a1; enc_a1; enc_a1; enc_byte(x"FB");
@@ -549,15 +440,11 @@ begin
       crcv := crc16_update(crcv, TC);    crcv := crc16_update(crcv, TH);
       crcv := crc16_update(crcv, TR);    crcv := crc16_update(crcv, TN);
       enc_byte(crcv(15 downto 8)); enc_byte(crcv(7 downto 0));
-      -- Hardware map-v7 upper bound: the target ID is valid, so ordinary
-      -- ID-before-DAM sequencing is armed. A timing-perfect splice DAM then
-      -- appears before the formatter's real Gap-2 lock-up sequence. A real
-      -- WD1772 data field must follow a 22/23-byte Gap 2 plus 12 x 00 before
-      -- A1x3+FB. The four-byte false mark REPLACES part of Gap 2 rather than
-      -- extending it, so the genuine DAM remains at the standard 38-byte
-      -- post-ID position and inside the WD's 43-byte search window. Production
-      -- must ignore the early DAM without consuming the valid-ID arm, then
-      -- accept the genuine data mark below.
+      -- The ID is valid and arms the data mark. Then a timing-perfect false
+      -- A1 A1 A1 FB appears in gap 2, before the 12 x 00 of the real data
+      -- field. It replaces part of gap 2, so the real DAM stays 38 bytes after
+      -- the ID, inside the 43-byte search window of a WD1772. Production must
+      -- ignore the false DAM (no zero run) and keep the arm for the real one.
       if armed_splice_before_data then
         for k in 1 to 8 loop enc_byte(x"4E"); end loop;
         enc_a1; enc_a1; enc_a1; enc_byte(x"FB");
@@ -715,9 +602,8 @@ begin
       cap_clr <= '0';
       for k in 1 to 8 loop wait until rising_edge(clk); end loop;
 
-      -- 5b) write-splice junk (round 13): emitted RAW in the cycle domain
-      --     before the record; the profile's last entry is the boundary gap,
-      --     closed by the record's first transition
+      -- 5b) splice junk before the record, emitted as raw gaps; its last
+      --     entry is closed by the first transition of the record
       if junk >= 300 then
         jarr := junk_splice_spaced(junk - 300);
       elsif junk >= 200 then
@@ -871,7 +757,7 @@ begin
                & " (the vector does not exercise it)" severity error;
           fails := fails + 1;
         end if;
-        -- the historical columns have no tolerance: a tolerance that leaks
+        -- the rejected variants have no tolerance: a tolerance that leaks
         -- into one of them shows here
         for k in 0 to 6 loop
           if k /= 3 and okv(k) then
@@ -900,11 +786,11 @@ begin
     wait for 200 ns;
 
     ---------------------------------------------------------------------
-    -- PHASE 0: single-gap probe table (old / est-div-4 / est-div-2), all
-    -- from a freshly-seeded est = 100.0. Documents the dead-band removal
-    -- and why the production tolerance is est/2 (C_QUANT_TOL_SHR = 1):
-    -- the est/4 variant rejects the very dead-band gaps (241..257,
-    -- 343..354) the round-11 hardware failure produced.
+    -- PHASE 0: single gaps through the fixed windows, est/4 and est/2, each
+    -- with est = 100.0. Shows why the production window is est/2
+    -- (C_QUANT_TOL_SHR = 1): est/4 rejects the same gaps as the dead bands
+    -- of the fixed windows (241..257, 343..354), and those are the gaps that
+    -- peak shift produces on the inner cylinders.
     ---------------------------------------------------------------------
     report "==== PHASE 0: single-gap probes (est seeded 100.0) ====";
     probe_gap(200, "00", "00", "00");   -- nominal short
@@ -921,12 +807,10 @@ begin
     probe_gap(148, "11", "11", "11");   -- below 1.5*est: loud everywhere
 
     ---------------------------------------------------------------------
-    -- PHASE 1a: MEGA65 F011 auto-format compatibility. Do this first so
-    -- a formatter-specific acquisition regression fails quickly instead
-    -- of after the complete margin matrix. Sector IDs have NO 00 preamble
-    -- The first ID follows the track-info block's four-zero flush and one final
-    -- 4E; subsequent IDs follow 24 x 4E. Neither has an immediately adjacent
-    -- 00 preamble. Data retains 12 x 00.
+    -- PHASE 1a: the layout of the MEGA65 F011 auto-format, first, so that a
+    -- regression there fails quickly. Its IDs have NO 00 preamble: the first
+    -- ID follows the four zero bytes of the track info block and one 4E, the
+    -- others follow 24 x 4E. Data fields have 12 x 00.
     ---------------------------------------------------------------------
     report "==== PHASE 1a: F011 auto-format compatibility ====";
     build_record(1, 0, 23, 8, prefix_zeros => 4);
@@ -946,9 +830,8 @@ begin
     run_trial("F011 + junk chain",   9, M_UNIFORM, 1.000, 1.000, 0, 0, false, true, 47,
               junk => 204, exp_r12_fail => true);
 
-    -- Map-v6 hardware upper bound: a complete timing-valid A1x3+FB splice
-    -- field precedes a stock record. Sync timing alone cannot reject it;
-    -- enforcing valid-ID-before-DAM must recover, while exact 0ab9f92 fails.
+    -- A timing-perfect A1 A1 A1 FB before a stock record. Sync timing cannot
+    -- reject it, the record grammar has to (and seqoff has to fail).
     build_record(32, 12, 22, 8, prefix_fake_dam => true);
     run_trial("valid unsolicited DAM", 5, M_UNIFORM, 1.000, 1.000, 0, 0,
               false, true, 53, exp_seqoff_fail => true);
@@ -962,11 +845,16 @@ begin
       report "production consumed an armed splice DAM before the real Gap-2 field"
       severity failure;
 
-    -- Restore the stock-ROM layout for the complete historical matrix.
+    -- Back to the stock-ROM layout for the rest of the trials.
     build_record(32, 12, 22, 8);
 
     ---------------------------------------------------------------------
-    -- PHASE 1: A/B decoder trials
+    -- PHASE 1: A/B decoder trials. Rows marked (disc) go beyond what a
+    -- drive does and separate the variants; production may fail the rows
+    -- with must = false. Jitter moves every edge, so a gap sees up to twice
+    -- the amplitude. Peak shift moves every transition by S cycles toward
+    -- its longer neighbor gap. "artifact 126" is a stable extra edge in the
+    -- middle of a gap, as a real test disk had it (GAP_MIN = 0x007E).
     ---------------------------------------------------------------------
     report "==== PHASE 1: A/B decoder trials ====";
     --         name                fam mode       sp0    sp1    jit ps  art   must  seed
@@ -1011,11 +899,9 @@ begin
     run_trial("peak S=22 (disc)",   4, M_UNIFORM, 1.000, 1.000,  0, 22, false, false, 31);
     run_trial("peak S=24 (cliff)",  4, M_UNIFORM, 1.000, 1.000,  0, 24, false, false, 32);
 
-    -- inner-cylinder hardware model: peak shift at a speed offset. These are
-    -- counted toward the peak family (they ARE peak-shift vectors at real
-    -- operating points; pure peak shift <= 20 stays inside the old windows
-    -- by construction, so the old classifier only dead-bands where shift and
-    -- speed combine -- exactly the cyl-60+ hardware evidence).
+    -- Peak shift at a speed offset, as on the inner cylinders (60 and up).
+    -- Counted in the peak family: peak shift up to 20 alone stays inside the
+    -- fixed windows, only together with a speed offset it hits a dead band.
     run_trial("combo S20 +3% (disc)", 4, M_UNIFORM, 1.030, 1.030, 0, 20, false, true, 33);
     run_trial("combo S20 -3% (disc)", 4, M_UNIFORM, 0.970, 0.970, 0, 20, false, true, 34);
     run_trial("combo S15 +5% (disc)", 4, M_UNIFORM, 1.050, 1.050, 0, 15, false, true, 35);
@@ -1025,17 +911,17 @@ begin
 
     run_trial("splice +2.5% step",  7, M_SPLICE,  1.000, 1.025,  0,  0, false, true, 38);
 
-    -- the weak first sync byte of issue #257 part E (family 10)
+    -- a weak first sync byte (family 10, GitHub issue #257)
     run_trial("weak 1st A1 of ID",  10, M_UNIFORM, 1.000, 1.000,  0,  0, false, true, 56, weak => 1);
     run_trial("weak 1st A1 of data", 10, M_UNIFORM, 1.000, 1.000, 0,  0, false, true, 57, weak => 2);
     run_trial("weak 1st A1 ID S15", 10, M_UNIFORM, 1.000, 1.000,  0, 15, false, true, 58, weak => 1);
 
     ---------------------------------------------------------------------
-    -- PHASE 1b: write-splice junk trials (round 13). The rand profile is
-    -- the naive model (too tame -- everyone survives, kept as evidence of
-    -- the iteration); the chain profile reproduces the round-12 hardware
-    -- regression. The spaced-A1 profile defeats spacing alone and is rejected
-    -- by the complete-word span qualifier.
+    -- PHASE 1b: splice junk before the record (profiles in mfm_flux_gen_pkg).
+    -- rand is plain junk that every variant survives. chain is the 446/344
+    -- chain of real splices, which r12 reads as sync marks. spaced A1 has
+    -- three false candidates at the right spacing but with a wrong span,
+    -- which spanoff takes.
     ---------------------------------------------------------------------
     report "==== PHASE 1b: write-splice junk trials ====";
     run_trial("junk rand s1",       8, M_UNIFORM, 1.000, 1.000,  0,  0, false, true, 40, junk => 101);
@@ -1047,7 +933,9 @@ begin
     run_trial("junk spaced A1",     8, M_UNIFORM, 1.000, 1.000,  0,  0, false, true, 52, junk => 301, exp_r12_fail => true);
 
     ---------------------------------------------------------------------
-    -- PHASE 2: table + acceptance
+    -- PHASE 2: table + acceptance. Production passes every must-pass row
+    -- and every row that old or toloff passes, and beats old at least once
+    -- in each of the families speed, drift, jitter and peak.
     ---------------------------------------------------------------------
     report "==== A/B RESULT TABLE (old | r12 | r13 | prod | tacq | spanoff | seqoff | toloff) ====";
     for k in 0 to nres - 1 loop
@@ -1072,20 +960,20 @@ begin
              & " toloff passed, production failed" severity error;
         fails := fails + 1;
       end if;
-      -- Keep the round-13 hardware failure live: every source-derived F011 ID
-      -- layout must fail that historical preamble-gate column.
+      -- r13 has to fail every F011 row: that is why we rejected it
       if res(k).fam = 9 and res(k).ok(2) then
         report "FAIL (r13 reference): " & res(k).name
              & " no longer reproduces the F011 zero-ID regression" severity error;
         fails := fails + 1;
       end if;
-      -- round-12 compat instance must reproduce the round-12 green table
+      -- r12 has to pass the must-pass rows without junk and false DAMs:
+      -- otherwise it is not the adaptive decoder without sync qualification
       if res(k).fam < 8 and res(k).fam /= 5 and res(k).must_n and not res(k).ok(1) then
         report "FAIL (r12 compat): " & res(k).name
              & " failed on the round-12 compatibility instance" severity error;
         fails := fails + 1;
       end if;
-      -- record the refutation of the tight-acquisition candidate
+      -- tacq has to fail at least one peak row: that is why we rejected it
       if res(k).fam = 4 and res(k).must_n and not res(k).ok(4) then
         tacq_peak_fails := tacq_peak_fails + 1;
         report "REFUTATION: tight-acq candidate fails must-pass row " & res(k).name;

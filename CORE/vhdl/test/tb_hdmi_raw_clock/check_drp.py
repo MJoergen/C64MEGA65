@@ -1,43 +1,31 @@
 #!/usr/bin/env python3
-"""Checker of tb_hdmi_raw_clock (issue #184, doc/dev-hdmi-raw/SPEC.md section 4.2).
+"""Checker of tb_hdmi_raw_clock (GitHub issue #184).
 
     check_drp.py OLD_LOG OLD_VHDL NEW_LOG NEW_VHDL REPO
 
-OLD_LOG: the bench with the 3-bit version of video_out_clock.vhd (OLD_VHDL),
-NEW_LOG: the bench with the 4-bit version (NEW_VHDL). A step of a log is
-everything from one "SEL" line to the next; times are taken relative to the
-SEL line of the step.
+OLD_LOG: the bench with video_out_clock.vhd with the 3-bit selector (OLD_VHDL),
+NEW_LOG: the bench with the 4-bit selector (NEW_VHDL). A step of a log is everything
+from one "SEL" line to the next; times are relative to the SEL line of the step.
 
-Checks:
-  1. Both runs end ("SIMULATION DONE") without an ERROR line of the MMCM model.
-  2. Every step: rsto is '0' and clko runs on the MMCM output (period 13 ns)
-     when the step ends, i.e. the loader is back in IDLE; the step writes 23
-     DRP registers, each one right after reading it, in the order of the table
-     that the code selects, and every written value is
-     (read value and mask) or (table data and not mask) for that table, the
-     table being parsed from the VHDL file itself.
-  3. The old and the new run are identical for the power-on step and the
-     eight old codes (0000 to 0111 versus 000 to 111): every DRP access with
-     address and data, every change of the MMCM reset and of LOCKED, at the
-     same time relative to the change of the selector, and the end state.
-  4. The three new codes 1000, 1001, 1010: the written registers decode
-     (doc/dev-ntsc/tools/w2_checks.py) to the multiplier, dividers and pixel
-     clocks of SPEC 4.2, and the table words of the file are the words of the
-     generator doc/dev-hdmi-raw/tools/mmcm_tables.py.
-  6. Steps in which the selector changes a second time during the load of the
-     first table or while the MMCM waits for the lock (SEL2): the loader
-     finishes the load it is in (all 23 rows of the first table) and then loads
-     the complete table of the final code; the register file of the MMCM model,
-     replayed from every write of the run, holds the table of the final code in
-     every bit that the table writes, and the loader is back in IDLE.
-  5. The codes 1011 to 1111 load exactly the table of 0010 (the same DRP
-     accesses at the same addresses, the same written values, the same reset
-     and lock events, all at the same times as in the step of 0010; only the
-     values that the reads return differ, because they are what the step
-     before wrote) and the loader returns to IDLE; the change from 1111 to
-     0001 loads 0001 in the same way as the first change to 0001.
+  1. Both runs reach "SIMULATION DONE" without an ERROR line of the MMCM model.
+  2. At the end of every step rsto is '0' and clko runs (13 ns), so the loader is
+     back in IDLE. The step reads and writes the 23 DRP registers in the order of the
+     table of its code, and every written value is (read and mask) or (data and not
+     mask). The tables are parsed from the VHDL file.
+  3. For power-on and the eight old codes both runs are identical: every DRP access,
+     every change of reset and LOCKED, at the same relative time.
+  4. The codes 1000, 1001, 1010 of the raw modes decode (common/w2_checks.py) to the
+     expected multiplier, dividers and pixel clock, and their table words equal the
+     output of mmcm_tables.py.
+  5. The codes 1011 to 1111 load the table of 0010, with the same accesses at the
+     same times; the way back from 1111 to 0001 equals the first change to 0001.
+  6. A second change of the selector during a load or during the lock wait: the
+     loader finishes its table, then loads the whole table of the final code, and
+     the replayed register file holds that table.
 
 Prints "RESULT: PASS" or "RESULT: FAIL ...".
+
+done by sy2002 in 2026 and licensed under GPL v3
 """
 
 import importlib.util
@@ -139,8 +127,8 @@ def main():
         print(__doc__)
         return 2
     old_log, old_vhdl, new_log, new_vhdl, repo = sys.argv[1:6]
-    w2 = load_module("w2_checks", os.path.join(repo, "doc", "dev-ntsc", "tools", "w2_checks.py"))
-    mt = load_module("mmcm_tables", os.path.join(repo, "doc", "dev-hdmi-raw", "tools", "mmcm_tables.py"))
+    w2 = load_module("w2_checks", os.path.join(repo, "CORE", "vhdl", "test", "common", "w2_checks.py"))
+    mt = load_module("mmcm_tables", os.path.join(repo, "CORE", "vhdl", "test", "tb_hdmi_raw_clock", "mmcm_tables.py"))
 
     old_pre, old, old_done, old_err = parse_log(old_log)
     new_pre, new, new_done, new_err = parse_log(new_log)
@@ -194,7 +182,7 @@ def main():
         gen = [(a, data, mask) for a, data, mask in mt.table(m_, d_, o0_, o1_, "m2m")]
         check(gen == new_tbl[int(s["code"], 2)], "code %s: the table of the file is not the generator's" % s["code"])
         print("code %s: written registers decode to M %.3f D %d O0 %g O1 %g -> pixel clock %.6f MHz "
-              "(SPEC 4.2: %.6f MHz), serializer %.4f MHz; table = generator: %s" % (
+              "(expected %.6f MHz), serializer %.4f MHz; table = generator: %s" % (
                   s["code"], m, d, o0, o1, f, float(f_), f * o1 / o0,
                   "yes" if gen == new_tbl[int(s["code"], 2)] else "NO"))
 

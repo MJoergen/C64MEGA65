@@ -1,4 +1,4 @@
--- VIC-II-only timing bench (issue #260).
+-- VIC-II-only timing bench (GitHub issue #260), see README.md
 --
 -- Drives video_vicii_656x with the clock-enable pattern that fpga64_sid_iec.vhd
 -- generates (32 clk32 ticks per C64 cycle: phi, enaData, enaPixel) and writes
@@ -17,6 +17,8 @@
 -- the last line of frame 0 and lines 0 .. G_WLAST of frame 1.
 --
 -- Needs nvc (VHDL-2008 external names); GHDL 5.1 crashes on them.
+--
+-- done by sy2002 in 2026 and licensed under GPL v3
 library ieee;
 use ieee.std_logic_1164.all;
 use ieee.numeric_std.all;

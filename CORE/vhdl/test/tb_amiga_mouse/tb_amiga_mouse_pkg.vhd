@@ -1,8 +1,8 @@
 ----------------------------------------------------------------------------------------------------
 -- Amiga mouse benches (GitHub issue #190): shared definitions
 --
--- * the quadrature sequences of SPEC.md section 4.2, written down from the table of the
---   specification (and not from the decoder)
+-- * the quadrature sequences of the Amiga mouse, written down from its documentation (and not
+--   from the decoder)
 -- * random numbers
 -- * the movement routine of the Commodore 1351 manual (the driver of cc65 and GEOS)
 --

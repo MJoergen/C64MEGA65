@@ -3,24 +3,22 @@
 ;
 ; Testbed for the write-cache check of ROSM_SAVE (options.asm)
 ;
-; ROSM_SAVE iterates over all virtual drives and checks whether any write
-; cache is still dirty before it saves the on-screen-menu settings to the SD
-; card. VD_DRV_READ returns its result in R8, which is the very register that
-; carries the virtual drive number into the function. Using R8 as the loop
-; counter therefore makes the loop spin forever as soon as there are two or
-; more virtual drives with a clean write cache: upstream M2M issue #58.
+; Before ROSM_SAVE saves the settings to the SD card, it checks that no
+; virtual drive has a dirty write cache. VD_DRV_READ returns its result in R8,
+; the same register that carries the drive number in. A loop that counts in
+; R8 never ends as soon as two or more drives have a clean cache, and QNICE
+; freezes when the user closes the menu (upstream M2M issue #58).
 ;
-; This testbed replays the loop against a stub of VD_DRV_READ that reproduces
-; the destructive R8 behavior of the real function. Two variants are built
-; from this one source, selected by TESTMODE on the qasm command line:
+; The testbed runs the loop against a stub of VD_DRV_READ that overwrites R8
+; like the real one. The two wrappers set TESTMODE:
 ;
-;    TESTMODE=0   the fixed loop as it is in options.asm today
-;    TESTMODE=1   the loop as it was before the fix (expected to hang)
+;    TESTMODE=0   the loop of options.asm      (rosm_save_fixed_test.asm)
+;    TESTMODE=1   the old loop of issue #58    (rosm_save_old_test.asm)
 ;
-; The companion script rosm_save_test.py builds and runs both and checks that
-; the fixed loop terminates for every drive count while the old one hangs.
+; rosm_save_test.py builds both and checks that the first one terminates for
+; every drive count and that the old one hangs.
 ;
-; done by sy2002 in August 2026 and licensed under GPL v3
+; done by sy2002 in 2026 and licensed under GPL v3
 ; ****************************************************************************
 
 #include "../../QNICE/dist_kit/sysdef.asm"
@@ -121,8 +119,8 @@ CACHE_CHECK     INCRB
                                                 ; is what VD_ACTIVE returns
 
 #if TESTMODE == 1
-                ; The loop before the fix: R8 is both the loop counter and the
-                ; register that VD_DRV_READ overwrites with its result
+                ; The old loop: R8 is both the loop counter and the register
+                ; that VD_DRV_READ overwrites with its result
                 MOVE    R8, R0                  ; R0: amount of vdrives
                 XOR     R8, R8                  ; vdrive id
 _CC_0           MOVE    VD_CACHE_DIRTY, R9
@@ -134,8 +132,8 @@ _CC_0           MOVE    VD_CACHE_DIRTY, R9
                 RBRA    _CC_0, !Z               ; no: next iteration
                 RBRA    _CC_OK, 1               ; yes: detect changes and save
 #else
-                ; The loop as it is in options.asm today: the vdrive id lives
-                ; in R1 and is copied to R8 before each call
+                ; The loop of options.asm: the vdrive id lives in R1 and is
+                ; copied to R8 before each call
                 MOVE    R8, R0                  ; R0: amount of vdrives
                 XOR     R1, R1                  ; R1: vdrive id
 _CC_0           MOVE    R1, R8                  ; R8: vdrive id of curr. drv

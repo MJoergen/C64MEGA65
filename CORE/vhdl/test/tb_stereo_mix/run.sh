@@ -4,18 +4,15 @@
 #
 #   CORE/vhdl/test/tb_stereo_mix/run.sh [mix|decode|wiring|all] [--keep]
 #
-#   mix     the audio path of CORE/vhdl/main.vhd (crossfeed + master volume), copied verbatim into
-#           tb_stereo_mix.vhd, against golden.py (MiSTer's aud_mix_top), plus mutants that must fail
-#   decode  the Stereo Mix decoder of CORE/vhdl/mega65.vhd (a register that holds its value while
-#           no item is selected), copied verbatim into tb_stereo_mix_decode.vhd: power-up value,
-#           every item, hold, every transition torn both ways, timing (exactly one register on
-#           the rising clock edge); a lint that main_stereo_mix has no other driver; plus mutants
-#           that must fail
-#   wiring  differential GHDL analysis (base commit versus working tree) of main.vhd and of
-#           mega65.vhd (against the entity declaration of main of the same tree); mutants that
-#           must be caught
+#   mix     the audio path of main.vhd (crossfeed and master volume) against golden.py, a
+#           transcription of aud_mix_top of MiSTer
+#   decode  the Stereo Mix decoder of mega65.vhd: power-up value, items, hold, torn transitions,
+#           timing; a lint that nothing else drives main_stereo_mix
+#   wiring  differential GHDL analysis of main.vhd and mega65.vhd against the base commit
 #   all     everything (default)
+#   --keep  keep the build directory
 #
+# Each part also runs mutants that must fail.
 # Ends with "RESULT: PASS" (exit status 0) or "RESULT: FAIL ..." (exit status 1).
 # Requirements: GHDL 5.1.1 (/usr/local/bin/ghdl or $GHDL), python3, git. Runtime about 30 s.
 #
@@ -27,7 +24,7 @@ HERE=$(cd "$(dirname "$0")" && pwd)
 REPO=$(cd "$HERE/../../../.." && pwd)
 GHDL=${GHDL:-/usr/local/bin/ghdl}
 GF="--std=08 -frelaxed"
-BASE=1470473        # WIP-V6-A22X2: the last commit before the Stereo Mix
+BASE=1470473        # the last commit before the Stereo Mix
 
 WHAT=all
 KEEP=0
@@ -245,15 +242,19 @@ if want decode; then
       note_fail decode_build
    fi
 
-   # comb: the combinational decoder that decodes the empty selection to Full Stereo (no register,
-   #       no power-up value); nohold: a register that falls back to Full Stereo when no bit is set;
-   #       swap: Wide decoded from the Narrow bit; nomono: Mono missing; nofull: the Full Stereo bit
-   #       ignored; noinit: no power-up value; badinit: Mono as the power-up value; third: Wide and
-   #       Narrow set together decode to Mono (only the "both bits set" phase can see it); latch: the
-   #       decoder without the clock (a transparent latch that holds on the empty selection);
-   #       falling: the register on the falling edge; twostage: two registers in a row (one clock
-   #       cycle more latency); the last three only the timing check can see. driver: one more
-   #       assignment to main_stereo_mix behind the process, which the lint of gen_decode must refuse
+   # mutants that must fail:
+   #   comb      combinational decoder, no bit set decodes to Full Stereo, no power-up value
+   #   nohold    register that falls back to Full Stereo when no bit is set
+   #   swap      Wide decoded from the Narrow bit
+   #   nomono    Mono missing
+   #   nofull    the Full Stereo bit ignored
+   #   noinit    no power-up value
+   #   badinit   Mono as the power-up value
+   #   third     Wide and Narrow together decode to Mono (only "both bits set" shows it)
+   #   latch     the decoder without the clock     \
+   #   falling   register on the falling edge       > only the timing check sees these three
+   #   twostage  two registers in a row            /
+   #   driver    a second driver of main_stereo_mix: the lint of gen_decode must refuse it
    for m in comb nohold swap nomono nofull noinit badinit third latch falling twostage driver; do
       M="$BUILD/decode_mut_$m"
       mkdir -p "$M"

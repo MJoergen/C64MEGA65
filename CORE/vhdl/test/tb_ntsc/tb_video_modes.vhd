@@ -1,8 +1,5 @@
 -------------------------------------------------------------------------------
--- tb_video_modes: M2M/vhdl/av_pipeline/video_modes_pkg.vhd (issues #181, #184)
---
--- doc/dev-ntsc/NTSC-SPEC.md section 10.2 items 2 and 7, doc/dev-hdmi-raw/SPEC.md
--- section 4.1:
+-- tb_video_modes: M2M/vhdl/av_pipeline/video_modes_pkg.vhd (GitHub issues #181, #184)
 --
 --   * slv_to_video_mode(video_mode_to_slv(m)) = m for every member
 --   * the codes of all 16 members: the old ones unchanged, the three NTSC ones
@@ -13,12 +10,14 @@
 --   * C_HDMI_720p_5994: htotal x vtotal = 1650 x 750, CLK_KHZ = 74167,
 --     CLK_SEL "0110", VIC 4, 16:9, the sync polarity of C_HDMI_720p_50
 --   * every record that is not a raw record: CTS_FRAC_N / CTS_FRAC_D = 0 / 1
---   * the four raw records: equal to the record they are derived from except
---     CLK_KHZ, CLK_SEL, CTS_FRAC_N, CTS_FRAC_D and the one line of 576p
---     (V_FP 4) and 480p (V_BP 31); their totals, clocks and fractions
---     (the exact frame rates are checked by doc/dev-ntsc/tools/w2_checks.py)
+--   * the four raw records: equal to their standard twin except CLK_KHZ,
+--     CLK_SEL, CTS_FRAC_N, CTS_FRAC_D and the one line of 576p (V_FP 4) and
+--     480p (V_BP 31); their totals, clocks and fractions (the exact frame rates
+--     are checked by common/w2_checks.py)
 --
 -- Prints "RESULT: PASS" or "RESULT: FAIL <n> mismatches".
+--
+-- done by sy2002 in 2026 and licensed under GPL v3
 -------------------------------------------------------------------------------
 
 library ieee;

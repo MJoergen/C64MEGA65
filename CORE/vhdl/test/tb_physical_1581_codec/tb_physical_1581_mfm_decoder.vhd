@@ -1,77 +1,28 @@
 -------------------------------------------------------------------------------
--- tb_physical_1581_mfm_decoder.vhd
+-- tb_physical_1581_mfm_decoder.vhd: bench of the MFM read decoder
 --
--- End-to-end GHDL test of the DD-MFM read decoder. Uses mfm_flux_gen_pkg to lay
--- down canonical 1581 physical records as raw active-low RDATA flux. Two
--- decoders run on the same flux: dut(0) with its tolerance for a weak first
--- sync byte (tol_off_i low, production) and dut(1) without it (tol_off_i
--- high). Every scenario starts with a decoder reset and checks, for both, the
--- counts of decoded IDs, CRC-good IDs, data fields, CRC-good data fields,
--- tol_hit_o pulses and ignored DAMs, the deleted flag of the last data field
--- and every payload byte, that locked_o is high at every tol_hit_o pulse, and
--- where a scenario names them the C, R, N and CRC verdict of the last ID and
--- the length of the last data field.
+-- Real RTL: physical_1581_mfm_decoder with its four stages. mfm_flux_gen_pkg
+-- writes 1581 records as active-low RDATA flux. Two decoders read the same
+-- flux: dut(0) with the tolerance for a weak first sync byte (tol_off_i low,
+-- production) and dut(1) without it. Each scenario resets both and checks
+-- the counts of IDs, good IDs, data fields, good data fields, tol_hit_o
+-- pulses and ignored DAMs, the deleted flag, every payload byte, locked_o at
+-- every tol_hit_o and, where named, C, R, N and the CRC verdict of the last
+-- ID and the length of the last data field.
 --
--- Scenario 0 (both decoders identical) is the original vector: an ID field
--- (C/H/R/N, CRC good) and a 512-byte data field whose payload embeds
--- 0xA1/0xFE/0xFB/0xF8/0xF5/0xF6/0xF7 values that must NOT trigger a false
--- sync/mark (only the missing-clock gap pattern establishes sync); a timing-
--- valid unsolicited DAM before the ID and a timing-valid DAM after the valid
--- ID but before the real data lock-up preamble, both ignored (the ID arm is
--- retained); and one synthetic sub-C_GAP_GLITCH runt double edge inside the
--- ID field and one inside the data field (issue #90 round 10): both fields
--- decode byte-exact, runt_o pulses exactly twice, gap_error_o never fires.
---
--- Scenarios 1 to 22 (issue #257 part E; 28 cases, as 20 and 21 have four
--- each): the tolerance. A weak sync byte is A1_WEAK of mfm_flux_gen_pkg, the
--- recorded peak shift of the ID that stopped a format: its long interval of
--- 6.88 us classifies as medium, the candidate of that byte is lost.
---   1  ID, first sync byte weak            on: ID + data, 1 hit  off: DAM ignored
---   2  ID, second sync byte weak           both: no ID, DAM ignored
---   3  ID, third sync byte weak            both: no ID, DAM ignored
---   4  data FB, first sync byte weak       on: data, 1 hit       off: no data
---   5  data F8, first sync byte weak       on: deleted data      off: no data
---   6  data, second sync byte weak         both: no data
---   7  data, third sync byte weak          both: no data
---   8  ID with a bad CRC, data first weak  both: ID (CRC bad), no data, 0 hits
---   9  no ID, data first weak              both: no data, 0 hits
---  10  ID, a false train of two + FB in gap 2 without the zero run, then the
---      real data field                     both: the false DAM ignored, data
---  11  ID, 12 x 00 and only two A1 + FB (the pair right after the zero run),
---      then the real data field            both: data of the real field only
---  12  ID with first sync byte weak inside an open data field (no re-anchor
---      on a train of two)                  both: only the outer ID and data
---  13  splice-like false mark: after a valid ID a junk burst, two A1 and FE,
---      six junk bytes, then the real data field. on: 1 hit, the false ID
---      (bad CRC) is not reported and neither disarms the data field nor
---      changes its length; off: no hit; both: data decoded
---  14  ID, first and second sync byte weak (a train of one)  both: no ID
---  15  overlapping candidates (two gaps apart) followed by FE and a
---      CRC-valid ID body                   both: no ID
---  16  ID weak first byte and a bad CRC (a damaged header): on: 1 hit, no ID
---      reported, the DAM after it ignored; off: no ID, DAM ignored
---  17  an ID on a pair and its data, then an ordinary ID with a bad CRC and
---      its data: on: both IDs, the second with its bad CRC, its DAM ignored;
---      off: only the second ID
---  18  a false pair + FE, two bytes later a real ID with a bad CRC that
---      re-anchors the parser: both: the real ID with its bad CRC, its DAM
---      ignored; on: 1 hit
---  19  MEGA65 layout (an ID right after the 4E bytes, no zero run), first
---      sync byte weak: on: ID and 512-byte data, 1 hit; off: DAM ignored
---  20  the window of a false ID on a pair: A1 A1 FE in the zero run of a
---      data field with k zero bytes left before its sync train. k = 3, 4, 5:
---      on: the data field lost (1 hit, DAM ignored); off: read. k = 6: both
---      read it
---  21  the bounds of the zero-run window of a data mark on a pair: the zero
---      run ending r gaps before the pair's first candidate. r = 7, 11: on:
---      data, 1 hit; r = 6, 12: on: no data; off: never
---  22  the record of scenarios 1 and 4 without a weak byte: the ID of
---      scenario 1 and the data field of scenario 4, both accepted on a pair,
---      came in the same clock after the scenario start as these fields after
---      three sync bytes (id_valid_o, data_start_o, data_end_o)
+--   0      both alike: mark-like payload bytes, two DAMs that the grammar
+--          ignores (no ID before, no zero run), a runt in the ID and the data
+--   1..9   one weak sync byte at each position of the ID and the data train
+--   10..18 false pairs and trains that must not open or disturb a field
+--   19     MEGA65 layout (no zero run before the ID), first sync byte weak
+--   20, 21 the bounds of the windows of a pair
+--   22     a field accepted on a pair comes in the same clock as after three
+-- Details: doc/developers/the-1581-book.md, section "One weak sync byte"
 --
 -- Run: ghdl -a --std=08 --workdir=B  <pkg> <crc> <4 stages> <decoder> <flux_pkg> <this>
 --      ghdl --elab-run --std=08 --workdir=B tb_physical_1581_mfm_decoder --assert-level=error
+-- Result: "ALL TESTS PASSED" (also run by ../regression_1581/units.sh)
+-- done by sy2002 in 2026 and licensed under GPL v3
 -------------------------------------------------------------------------------
 library ieee;
 use ieee.std_logic_1164.all;
@@ -407,10 +358,9 @@ begin
     wait for 200 ns;
     s0 := cnt;
 
-    -- ===== scenario 0: the original vector ==================================
-    -- timing-valid unsolicited DAM (write-splice upper bound): a complete
-    -- A1x3+FB cannot be rejected from sync timing alone; with no preceding
-    -- CRC-valid ID, production must ignore it and still acquire the record.
+    -- ===== scenario 0: both decoders alike ==================================
+    -- a timing-perfect A1 A1 A1 FB without an ID before it: sync timing
+    -- cannot reject it, the record grammar ignores it
     mfm_bytes(f_rdata, x"00", 8, prev);
     mfm_a1(f_rdata, prev); mfm_a1(f_rdata, prev); mfm_a1(f_rdata, prev);
     mfm_byte(f_rdata, x"FB", prev);
@@ -430,9 +380,9 @@ begin
     v := crc16_update(v, TR); v := crc16_update(v, TN);
     mfm_byte(f_rdata, v(15 downto 8), prev);
     mfm_byte(f_rdata, v(7 downto 0), prev);
-    -- armed write-splice DAM (must not consume the ID arm): 8 x 4E + A1x3/FB
-    -- + 10 x 4E = 22 byte times of Gap 2, so the real DAM stays at the
-    -- standard 38-byte post-ID position (inside WD's 43-byte search window).
+    -- a false DAM in gap 2 without a zero run, ignored without using up the
+    -- arm of the ID: 8 x 4E + A1 A1 A1 FB + 10 x 4E = 22 bytes of gap 2, so the
+    -- real DAM stays 38 bytes after the ID (in the 43-byte window of a WD1772)
     mfm_bytes(f_rdata, x"4E", 8, prev);
     mfm_a1(f_rdata, prev); mfm_a1(f_rdata, prev); mfm_a1(f_rdata, prev);
     mfm_byte(f_rdata, x"FB", prev);
@@ -553,6 +503,8 @@ begin
     end_scn("scenario 10 (pair + FB without zero run)", (1, 1, 1, 1, 0, 0, '0'), (1, 1, 1, 1, 0, 0, '0'));
 
     -- ===== scenario 11: only two A1 right after the zero run + FB ===========
+    -- a pair right after the zero run is the start of a train, not its end:
+    -- the FB after it is ignored, only the real data field is read
     begin_scn;
     id_field(x"4D", x"01", x"07", x"00", NONE_W, false, true);
     mfm_bytes(f_rdata, x"4E", 8, prev);
@@ -580,6 +532,9 @@ begin
     end_scn("scenario 12 (pair + FE inside a data field)", (1, 1, 1, 0, 0, 0, '0'), (1, 1, 1, 0, 0, 0, '0'));
 
     -- ===== scenario 13: splice-like false mark between ID and data ==========
+    -- after the ID splice junk, A1 A1 FE and six bytes: with the tolerance the
+    -- false ID on the pair (bad CRC) counts one hit, is not reported and
+    -- neither disarms the data field nor changes its length
     begin_scn;
     id_field(x"4D", x"01", x"07", x"00", NONE_W, false, true);
     mfm_bytes(f_rdata, x"4E", 4, prev);
@@ -629,6 +584,8 @@ begin
     end_scn("scenario 15 (overlapping candidates + FE)", E_NONE, E_NONE);
 
     -- ===== scenario 16: weak first byte and a bad CRC (damaged header) ======
+    -- an ID on a pair with a bad CRC stays silent (one hit, no report), and the
+    -- DAM after it is not armed
     begin_scn;
     id_field(x"4D", x"01", x"07", x"00", weak(1), true, true);
     mfm_bytes(f_rdata, x"4E", 22, prev);
@@ -739,7 +696,7 @@ begin
     -- was, so the pulses of the ID of scenario 1 and of the data field of
     -- scenario 4, both accepted on a pair, must come in the same clock after
     -- the scenario start as here after three sync bytes: a Write Sector
-    -- positioned by such an ID opens its write gate where it always did.
+    -- positioned by such an ID opens its write gate at the usual place.
     begin_scn;
     id_field(x"4D", x"01", x"07", x"00", NONE_W, false, true);
     mfm_bytes(f_rdata, x"4E", 22, prev);

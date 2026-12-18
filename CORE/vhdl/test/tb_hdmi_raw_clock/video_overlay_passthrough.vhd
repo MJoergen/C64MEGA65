@@ -1,13 +1,14 @@
 -------------------------------------------------------------------------------
 -- Architecture "passthrough" of video_overlay for the packet run of
--- tb_hdmi_raw_cts (issue #184)
+-- tb_hdmi_raw_cts (GitHub issue #184)
 --
--- run.sh puts it behind the entity declaration of the real video_overlay.vhd
--- (taken by doc/dev-ntsc/tools/w2_standin.py with vga_cfg_shift_i retyped to
--- integer: ghdl does not associate the integer hdmi_shift of digital_pipeline
--- with the natural port of the real entity). With the OSM off the real entity
--- passes the picture and the syncs through; here they pass through one register,
--- which is all that vga_to_hdmi needs for its data islands.
+-- run.sh puts it behind the entity declaration of the real video_overlay.vhd,
+-- taken by common/w2_standin.py with vga_cfg_shift_i retyped to integer (GHDL does
+-- not associate the integer hdmi_shift of digital_pipeline with the natural port).
+-- With the OSM off the real entity passes picture and syncs through; here they
+-- pass one register, which is all that vga_to_hdmi needs for its data islands.
+--
+-- done by sy2002 in 2026 and licensed under GPL v3
 -------------------------------------------------------------------------------
 
 architecture passthrough of video_overlay is

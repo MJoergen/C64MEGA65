@@ -1,32 +1,27 @@
 -------------------------------------------------------------------------------
--- tb_physical_1581_wfifo.vhd
+-- tb_physical_1581_wfifo.vhd: unit bench of physical_1581_wfifo, the clock-crossing write FIFO
 --
--- Self-checking GHDL testbench for physical_1581_wfifo (production shape:
--- G_DW = 8, G_AW = 2, depth 4). Two unrelated clocks: 31.5 MHz write side
--- (the drive clock) and 50 MHz read side (the controller clock).
+-- Production shape (G_DW = 8, G_AW = 2, depth 4), two unrelated clocks: 31.5 MHz write side (the
+-- drive clock) and 50 MHz read side (the controller clock).
 --
--- Phase 1  fill to full with the reader stalled: exactly 4 pushes accepted,
---          further pushes refused (wr_full_o), both level taps reach 4.
--- Phase 2  drain to empty: the 4 words come out in order (the refused pushes
---          did not overwrite anything), both taps return to 0.
--- Phase 3  interleaved traffic: both sides paced by independent LFSRs, the
---          writer sometimes faster, sometimes slower than the reader; data is
---          an LFSR sequence the reader regenerates independently, so a lost,
---          duplicated or reordered word fails at once. 12,000 words.
--- Phase 4  reset in the middle of traffic: both sides reset from one event,
---          each reset asserted and released at its own clock edge (read side
---          first in, write side last out, overlapping); afterwards the FIFO
---          is empty, both taps read 0, no pre-reset word ever comes out, and
---          a fresh 3,000-word stream passes.
+-- Phase 1  fill with the reader stalled: 4 pushes accepted, the rest refused, both levels at 4
+-- Phase 2  drain: the 4 words in order (refused pushes overwrote nothing), both levels back at 0
+-- Phase 3  12,000 words, both sides paced by their own LFSRs, sometimes the writer faster,
+--          sometimes the reader; the data is an LFSR sequence that the reader regenerates, so a
+--          lost, doubled or reordered word fails at once
+-- Phase 4  reset in the middle of traffic, each side asserted and released at its own clock edge:
+--          the FIFO is empty, no word from before the reset comes out, a fresh stream passes
 --
--- Throughout (outside the reset windows), checked 1 ns after every edge of
--- either clock:  wr_level_o >= true occupancy >= rd_level_o, and
--- wr_level_o <= depth. True occupancy is counted from the handshakes.
+-- After every edge of either clock (outside the reset windows): wr_level_o >= true occupancy
+-- >= rd_level_o, and wr_level_o <= depth. The true occupancy is counted from the handshakes.
 --
 -- Run (B = absolute scratch workdir; run from the scratch directory):
 --   ghdl -a --std=08 --workdir=B CORE/vhdl/physical_1581/physical_1581_wfifo.vhd \
 --        CORE/vhdl/test/tb_physical_1581_inputs/tb_physical_1581_wfifo.vhd
 --   ghdl --elab-run --std=08 --workdir=B tb_physical_1581_wfifo --assert-level=error
+-- Result: a line that ends in "level taps bounded -- TEST PASSED"
+--
+-- done by sy2002 in 2026 and licensed under GPL v3
 -------------------------------------------------------------------------------
 library ieee;
 use ieee.std_logic_1164.all;

@@ -2,6 +2,8 @@
 ; RR-NET emulation
 ;
 ; The test program starts at the label cpu_reset
+;
+; done by MJoergen in 2026 and licensed under GPL v3
 
 .segment "CODE"
 

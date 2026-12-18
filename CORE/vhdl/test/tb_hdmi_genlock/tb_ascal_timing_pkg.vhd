@@ -3,29 +3,22 @@
 --
 -- scaler_step is a cycle-exact copy of what M2M/vhdl/av_pipeline/ascal.vhd does
 -- with the output timing, with o_ce = '1' and run = '1' as in our design:
---    * the timing inputs htotal, hsstart, hsend, hdisp, vtotal, vsstart, vsend
---      and vdisp are registered in every clock cycle (o_htotal <= htotal and so
---      on, ascal.vhd lines 1878-1890) and are 0 before the first edge (the
---      initial value of the uint12 signals);
---    * process OSWEEP (lines 2674-2720): o_hcpt wraps when o_hcpt + 1 is not
---      below o_htotal, the vertical lead counter o_vcpt_pre3 wraps when
---      o_vcpt_pre3 + 1 is not below o_vtotal, o_vcpt_pre2, o_vcpt_pre and
---      o_vcpt follow it line by line; o_hsv(0), o_vsv(0) and o_dev(0) are formed
---      from o_hcpt and o_vcpt and shifted through o_hsv(1 to 9) and so on;
---    * the ports o_hs, o_vs and o_de are registers fed by o_hsv(9), o_vsv(9) and
---      o_dev(9) (process VSCAL, lines 2852-2854): 11 clock cycles behind the
---      counters, 10 behind o_hsv(0).
+--    * the timing inputs (htotal, hsstart, ..., vdisp) are registered in every
+--      clock cycle (process Scalaire) and are 0 before the first edge
+--    * process OSWEEP: o_hcpt wraps when o_hcpt + 1 is not below o_htotal, the
+--      vertical lead counter o_vcpt_pre3 likewise with o_vtotal, and o_vcpt_pre2,
+--      o_vcpt_pre and o_vcpt follow it line by line; o_hsv(0), o_vsv(0), o_dev(0)
+--      are shifted through o_hsv(1 to 9) and so on
+--    * the ports o_hs, o_vs, o_de are registers fed by stage 9 (process VSCAL):
+--      11 clock cycles behind the counters
 -- One call is one rising edge of the output clock; every right-hand side is the
--- value before the edge, as in the signal assignments of ascal, and the inputs
--- are the values at the ports of ascal before the edge. The step also reports a
--- line that ends at this edge: its number (o_vcpt of that line) and its length
--- (o_hcpt + 1 in the clock cycle of the wrap). The delay lines are packed into
--- integers (stage i is bit i), which makes the model fast in GHDL.
+-- value before the edge, as in ascal. The step also reports a line that ends at
+-- this edge, with its number (o_vcpt) and its length. The delay lines are packed
+-- into integers (stage i is bit i), which makes the model fast in GHDL.
 --
--- In our design the inputs come from the selected video_modes_pkg record
--- (digital_pipeline.vhd): htotal = H_PIXELS + H_FP + H_PULSE + H_BP,
--- hsstart = H_PIXELS + H_FP, hsend = hsstart + H_PULSE, hdisp = H_PIXELS, and
--- the same for the vertical values.
+-- The inputs come from the mode record as digital_pipeline.vhd computes them:
+-- htotal = H_PIXELS + H_FP + H_PULSE + H_BP, hsstart = H_PIXELS + H_FP,
+-- hsend = hsstart + H_PULSE, hdisp = H_PIXELS, the same for the vertical values.
 --
 -- done by sy2002 in 2026 and licensed under GPL v3
 ----------------------------------------------------------------------------------

@@ -1,11 +1,12 @@
 -------------------------------------------------------------------------------
--- Architecture "hostile" of hdmi_genlock for tb_hdmi_raw_wiring (issue #184)
+-- Architecture "hostile" of hdmi_genlock for tb_hdmi_raw_wiring (GitHub issue #184)
 --
--- run.sh puts it behind the entity declaration of the real
--- M2M/vhdl/av_pipeline/hdmi_genlock.vhd. Its line length is wrong in every clock
--- cycle, also with enable_i = '0': in a mode that is not a raw mode the scaler
--- must not see it (the multiplexer in front of the scaler's htotal port of
--- digital_pipeline.vhd), in a raw mode it must.
+-- run.sh puts it behind the entity declaration of the real hdmi_genlock.vhd.
+-- Its line length is wrong in every clock cycle, also with enable_i = '0'. In a
+-- standard mode the multiplexer in front of the htotal input of the scaler has
+-- to hide it, in a raw mode the scaler has to see it.
+--
+-- done by sy2002 in 2026 and licensed under GPL v3
 -------------------------------------------------------------------------------
 
 architecture hostile of hdmi_genlock is

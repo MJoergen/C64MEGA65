@@ -1,19 +1,18 @@
 #!/bin/bash
-# run_tb_write.sh -- closed-loop write tests of the physical 1581 (issue #244)
+# run_tb_write.sh: the write path of the internal 1581 in the closed loop (GitHub issue #244)
 #
 # usage: run_tb_write.sh <absolute scratch dir> [group:latency ...]
 #   default groups: 1:15 2:0 2:15 2:30 3:15 4:15 5:15 6:15 7:15
 #   JOBS (environment, default 4): how many groups run at the same time
 #
-# Analyzes the physical_1581 tree and the test packages into <dir>/lib,
-# elaborates tb_physical_1581_write, runs every group from <dir> (GHDL drops
-# its executables and the bench its dump files into the working directory,
-# so never run this from the repository), then checks the written flux with
-# the independent twin: wr_twin.py --selftest, W1 / W2 / W10 (W3 when group 5
-# ran, the writes of groups 6 and 7 when they ran) edge for edge plus the
-# independent decode, and the precomp red control (W10 with the precomp flags
-# flipped must fail). One group takes 25-60 minutes of wall time (the
-# controller is simulated at 50 MHz).
+# Builds tb_physical_1581_write in <dir>/lib and runs every group in <dir> (never in the repository:
+# GHDL and the bench write their files into the working directory). Then wr_twin.py checks the
+# written flux: its self-test, every write edge by edge with its own decode, and a red control
+# (W10 with flipped precompensation flags has to fail). One group takes 10 to 30 minutes.
+# Prints one line "group G latency L us: rc=..." per group and "run_tb_write: twin rc=N"; the exit
+# status is that of the twin checks only.
+#
+# done by sy2002 in 2026 and licensed under GPL v3
 set -u
 B=${1:?scratch dir}; shift
 SCEN=${*:-"1:15 2:0 2:15 2:30 3:15 4:15 5:15 6:15 7:15"}

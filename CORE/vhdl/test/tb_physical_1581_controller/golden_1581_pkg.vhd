@@ -1,32 +1,23 @@
 -------------------------------------------------------------------------------
--- golden_1581_pkg.vhd   (simulation only)
+-- golden_1581_pkg.vhd: deterministic disk contents for the 1581 benches
 --
--- Deterministic "golden" disk contents for the physical internal 1581
--- controller testbenches. Both the behavioural floppy-mechanism model
--- (mech_model_1581) and the controller test call these two pure functions, so
--- the flux that goes onto the wire and the bytes the test expects back are
--- generated from the SAME source of truth -- no shared file, no state.
+-- The mechanism model (mech_model_1581) writes its flux from these functions
+-- and the benches compute the expected bytes from the same functions, so no
+-- file and no shared state is needed:
 --
---   lba1581(cyl, side, sec)          -> logical block number (sec is 1..10)
---   golden_payload(cyl, side, sec, off) -> the byte at data offset `off`
+--   lba1581(cyl, side, sec)             logical block number (sec is 1..10)
+--   golden_payload(cyl, side, sec, off) byte at data offset off: cylinder,
+--                                       side, sector, LBA low, LBA high, then
+--                                       a pseudo-random value per byte, so a
+--                                       wrong sector is caught byte by byte
 --
--- golden_payload embeds a small self-describing identity at the head of every
--- sector (cyl / side / sector / lba-lo / lba-hi) so a captured sector can be
--- eyeballed, then a mixed PRBS-like value for the remaining bytes so that a
--- wrong-sector read is caught byte-for-byte. Both functions are total and
--- side-effect free; feeding them the same arguments always yields the same
--- result.
+-- The writable model (mech_model_1581, G_WRITABLE) seeds its tracks with
+-- seed_payload (key 0 = golden_payload, other keys a different payload, so a
+-- write can be told from the old content) in the layout of the C_SEED_*
+-- constants. seed_id_crc_end(r) is the position (50 MHz cycles after the
+-- index) of the end of the ID CRC of record r.
 --
--- The writable mechanism model (mech_model_1581, G_WRITABLE) lays its seed
--- tracks with seed_payload (key 0 = golden_payload, any other key a different
--- deterministic payload, so a write scenario can overwrite a track whose old
--- content differs from what it writes) in the layout described by the
--- C_SEED_* constants: C_SEED_LEAD x 4E after the index, then ten records of
--- C_SEED_REC byte-times, 4E up to the end of the revolution. seed_id_crc_end
--- gives the rotational position (50 MHz cycles after the index) of the end of
--- the last channel cell of record r's ID CRC.
---
--- C64MEGA65 project, GPLv3.
+-- done by sy2002 in 2026 and licensed under GPL v3
 -------------------------------------------------------------------------------
 library ieee;
 use ieee.std_logic_1164.all;
@@ -39,7 +30,6 @@ package golden_1581_pkg is
   function lba1581(cyl, side, sec : integer) return integer;
 
   -- Deterministic byte for a given cylinder / side / sector / data offset.
-  -- Returns an 8-bit value. Pure: no signals, no shared state.
   function golden_payload(cyl, side, sec, off : integer) return unsigned;
 
   -- Seed payload of the writable model; key 0 is golden_payload.

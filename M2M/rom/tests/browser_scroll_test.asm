@@ -3,48 +3,30 @@
 ;
 ; Testbed for the file browser: how SELECT_FILE draws and scrolls the list
 ;
-; Like strrom_sim_test.asm, this testbed does not run in the QNICE emulator,
-; which has no video RAM: browser_scroll_test.py builds it as a
-; self-contained RELEASE-style ROM (QNICE Monitor at 0x0000, exactly like
-; m2m-rom.asm) and runs it on the real QNICE CPU inside the real
-; M2M/vhdl/qnice_wrapper.vhd in a simulation (browser_scroll_tb.vhd), with the
-; video RAM of the on-screen menu wired like in framework.vhd.
+; Runs on the real QNICE CPU in the real qnice_wrapper.vhd in a simulation
+; (browser_scroll_tb.vhd), because the QNICE emulator has no video RAM.
+; browser_scroll_test.py builds it like the release firmware (Monitor at
+; 0x0000) and generates two included files on every build:
 ;
-; The firmware contains the real SELECT_FILE, SHOW_DIR and SELECT_LINE of
-; ../selectfile.asm, the real ../screen.asm and ../llist.asm, SAVE_DEVSEL and
-; RESTORE_DEVSEL of ../tools.asm, FRAME_FULLSCR of ../shell.asm and the
-; strings of ../strings.asm that the browser uses. browser_scroll_test.py
-; copies them into browser_scroll_code.asm on every build, as they are, or
-; changed for the reference build and the mutants. Everything else that
-; SELECT_FILE needs is a stub below:
+; * browser_scroll_code.asm: the real SELECT_FILE, SHOW_DIR, SELECT_LINE,
+;   screen.asm, llist.asm, SAVE_DEVSEL, RESTORE_DEVSEL, FRAME_FULLSCR and the
+;   strings of the browser; changed for the reference build and the mutants
+; * browser_scroll_fixtures.asm: cases, sessions, lists and key scripts
 ;
-; * DIRBROWSE_READ builds the list of the current session on the heap, with
-;   the layout of _DIRBR_NEWELM in ../dirbrowse.asm: NEXT, PREV, DATA_SIZE,
-;   the name (directories with < and >), the zero terminator, the directory
-;   flag and the start cluster (low word, high word).
-; * KEYB$GETKEY hands out the keys of the script of the session, one per
-;   call; KEYB$SCAN_ACC does nothing.
-; * HANDLE_IO, which the browser calls at the start of every round of its
-;   input loop, reports the state of the browser: its registers R1 to R7,
-;   the stack pointer, the register bank, the internal cursor, the selected
-;   device and 4k window. Then the testbench dumps the video RAM.
-; * WAIT_FOR_SD, WAIT1SEC, CUSTOM_MSG and FILTER_FILES do nothing, FATAL
-;   ends the simulation.
+; The rest of what SELECT_FILE calls is a stub below:
 ;
-; browser_scroll_test.py generates browser_scroll_fixtures.asm: the cases of
-; the direct test of SCR$SCROLLINNER, the sessions, the lists and the key
-; scripts. A session draws the frame like the Shell does before the browser
-; runs (FRAME_FULLSCR), either starts afresh (FB_RE_INIT, a new list and a
-; start position on the stack of the browser) or continues where the last
-; session left the browser, runs SELECT_FILE until the script ends with
-; Return or Run/Stop and reports the values that SELECT_FILE returns.
+; * DIRBROWSE_READ builds the list of the session on the heap with the layout
+;   of _DIRBR_NEWELM in ../dirbrowse.asm.
+; * KEYB$GETKEY hands out the keys of the script, KEYB$SCAN_ACC does nothing.
+; * HANDLE_IO (start of every round of the input loop) reports R1 to R7 of
+;   the browser, SP, register bank, internal cursor, device and window, and
+;   asks the testbench for a dump of the video RAM.
+; * FATAL ends the simulation, the other stubs do nothing.
 ;
-; Reporting: the testbench provides two ports in the address range of the
-; UART that the real UART ignores (see the architecture sim of bus_uart in
-; browser_scroll_tb.vhd). Each word that is written to TB_P_LOG or TB_P_MARK
-; becomes a line of the simulation output; markers structure the output. The
-; second word of M2M$CFD_DATA requests a dump of the video RAM and the first
-; word ends the simulation: 0x600D after the last session, 0xDEAD otherwise.
+; Reporting works like in strrom_sim_test.asm: each word written to TB_P_LOG
+; or TB_P_MARK becomes a line of the simulation output, the second word of
+; M2M$CFD_DATA asks for a dump of the video RAM and the first one ends the
+; simulation (0x600D after the last session, 0xDEAD otherwise).
 ;
 ; done by sy2002 in 2026 and licensed under GPL v3
 ; ****************************************************************************
@@ -255,12 +237,10 @@ _TB_SES_3       RSUB    TB$VDUMP, 1             ; the screen after the return
 ; Input: R8: record of the case (DX, DY, R8 of the call, seed of the pattern)
 ;        R9: number of the case
 ;
-; Fills the complete video RAM (2048 words, both planes) with a pattern in
-; which every cell is different, sets the geometry, dumps the video RAM,
-; calls SCR$SCROLLINNER with known values in all registers, in two more
-; register banks and in the words below the stack pointer, reports all of
-; them, the selected device and window and the internal cursor, and dumps
-; the video RAM again.
+; Fills both planes of the video RAM with a pattern in which every cell
+; differs, calls SCR$SCROLLINNER with known values in all registers, in two
+; more register banks and below SP, reports them, device, window and cursor
+; afterwards, and dumps the video RAM before and after the call.
 ; ----------------------------------------------------------------------------
 
 TB$SI_CASE      SYSCALL(enter, 1)

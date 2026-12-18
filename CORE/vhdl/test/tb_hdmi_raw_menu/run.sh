@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # --------------------------------------------------------------------------------------------------
-# Truth table of the "HDMI Frame Sync" decoders of CORE/vhdl/mega65.vhd (issue #184), see README.md
+# Truth table of the "HDMI Frame Sync" decoders of CORE/vhdl/mega65.vhd (GitHub issue #184),
+# see README.md
 #
 #   CORE/vhdl/test/tb_hdmi_raw_menu/run.sh [table|mutants|all] [--keep]
 #
@@ -24,7 +25,7 @@ HERE=$(cd "$(dirname "$0")" && pwd)
 REPO=$(cd "$HERE/../../../.." && pwd)
 GHDL=${GHDL:-/usr/local/bin/ghdl}
 GF="--std=08 -frelaxed"
-BASE=669e75d        # develop before the Frame Sync radio groups (menu of WIP-V6-A26)
+BASE=669e75d        # the last commit before the Frame Sync radio groups
 PKG=${VIDEO_MODES_PKG:-$REPO/M2M/vhdl/av_pipeline/video_modes_pkg.vhd}
 
 WHAT=all

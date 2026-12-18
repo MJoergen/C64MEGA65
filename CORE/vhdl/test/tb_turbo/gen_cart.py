@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Turbo-mode core bench (issue #87): builds the 16 KB Ultimax test cartridge.
+"""Turbo mode core bench (GitHub issue #87): builds the 16 kB Ultimax test cartridge.
 
 Usage: gen_cart.py [--display] <out_hex> [<out_listing>]
 
@@ -33,6 +33,8 @@ Protocol with the bench (tb_turbo_core.vhd): the program writes a phase number t
      (the fingerprint of CORE/vhdl/cartridge_heuristics.vhd)
   9  code executing from cartridge ROMH that accesses zero page (F2 opcode fetches)
   $FF done
+
+done by sy2002 in 2026 and licensed under GPL v3
 """
 import sys
 

@@ -1,6 +1,10 @@
 # Makefile for verifying the RR-NET emulator
 # Simply type 'make' to run the test.
 # The test compiles a short assembly program (in rrnet.asm) to generate the stimuli.
+# It needs ca65/ld65 of cc65 and a clone of MJoergen/65c02 next to this repository.
+# Pass: "Test finished" in output.txt; fail: "Invalid instruction".
+#
+# done by MJoergen in 2026 and licensed under GPL v3
 
 DUT ?= rrnet
 SRC += ../../rrnet.vhd

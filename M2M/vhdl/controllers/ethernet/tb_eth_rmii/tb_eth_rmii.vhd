@@ -2,9 +2,13 @@
 -- RMII "CRS_DV toggles at 25 MHz when carrier is lost while data is still
 -- valid" behaviour at the end of a frame (RMII 1.2 / KSZ8081 datasheet).
 --
--- G_TOGGLE_DIBITS = 0  -> ideal PHY (what the project's own tb_eth_rmii does)
+-- G_TOGGLE_DIBITS = 0  -> ideal PHY
 -- G_TOGGLE_DIBITS > 0  -> CRS_DV toggles for the last N dibits of the frame
 -- G_TOGGLE_PHASE       -> which of the two toggle phases
+--
+-- Run "make" in this folder (GHDL). The Makefile sets the generics.
+--
+-- done by MJoergen in 2026
 
 library ieee;
   use ieee.std_logic_1164.all;

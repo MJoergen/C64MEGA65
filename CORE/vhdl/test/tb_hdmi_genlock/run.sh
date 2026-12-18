@@ -9,7 +9,8 @@
 #                       frames) and 15 lists of disturbances
 #   modes               the four complete simulations
 #   quick               the four modes with a reduced set of starts and disturbances and 31 locked
-#                       frames (see README.md), and synth: a smoke test for work on the entity
+#                       frames (G_SET "near" of the bench), and synth: a smoke test for work on
+#                       the entity
 #   xcheck              the stepped scaler models against models stepped at every edge (NTSC 480p,
 #                       45 frames, all instances; PAL 720p, 7 frames)
 #   synth               ghdl --synth of hdmi_genlock: no error, no latch, flip-flop count; a mutant

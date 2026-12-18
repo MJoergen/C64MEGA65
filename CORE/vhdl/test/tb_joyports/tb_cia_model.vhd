@@ -1,32 +1,23 @@
 ----------------------------------------------------------------------------------
 -- Bi-directional joystick ports (GitHub issue #98): model of the port part of CIA 1
 --
--- The CIA of the core is Verilog (CORE/C64_MiSTerMEGA65/rtl/mos6526.v) and GHDL
--- simulates VHDL only. This entity models what the joystick ports need of it, in
--- the clock domain of the core (clk32):
+-- The CIA of the core is Verilog (CORE/C64_MiSTerMEGA65/rtl/mos6526.v) and GHDL simulates
+-- VHDL only. This entity models what the joystick ports need of it, in the clock domain of
+-- the core (clk32):
 --
---    * the state machine of the C64 cycle and the strobes enableCia_n and
---      enableCia_p of fpga64_sid_iec.vhd, and its register "reset" that the CIA
---      gets as res_n => not reset: copied verbatim (the blocks between
---      VERBATIM-BEGIN and VERBATIM-END; run.sh checks that they are still in
---      fpga64_sid_iec.vhd), except the process of the cycle state machine,
---      which is translated (see there);
---    * the data and direction registers of ports A and B, pa_out and pb_out
---      (updated at phi2_p), and the read of pa_in, pb_in, ddra, ddrb into db_out
---      (at phi2_n): translated from mos6526.v. Every line of the Verilog that is
---      translated stands next to its translation as a comment "--SRC <file>|";
---      consecutive such lines form a block, and run.sh checks that every block is
---      still in the source file (whitespace normalized).
+--    * the cycle state machine, the strobes enableCia_n and enableCia_p and the register
+--      "reset" of fpga64_sid_iec.vhd: copied between VERBATIM-BEGIN and VERBATIM-END,
+--      except the cycle state machine, which is translated
+--    * ports A and B of mos6526.v: data and direction registers, pa_out and pb_out
+--      (updated at phi2_p), the reads into db_out (at phi2_n). Every translated line of
+--      the Verilog stands next to its translation as "--SRC <file>|<line>"
 --
--- Not modeled: the timers, TOD, the serial port, the interrupts, the PC line.
--- pb_out(7) and pb_out(6) are the timer outputs only while bit 1 of CRB or CRA
--- is set; this model has no timers, both bits are 0 after a reset and the bench
--- never writes CRA or CRB, so both bits follow the data and direction register.
+-- run.sh checks that the copied and the translated lines are still in their sources.
+-- Not modeled: timers, TOD, serial port, interrupts, PC. Without timers, pb_out(7) and
+-- pb_out(6) follow the data and direction register (the bench never writes CRA or CRB).
 --
--- The CPU side: cs_n, rw, rs and db_in are the bus of the current C64 cycle; the
--- CIA takes them at the clock edge that ends CYCLE_CPUD (phi2_n = enableCia_n).
--- In the core, the CPU presents a new bus cycle after the clock edge that ends
--- CYCLE_CPUF (enableCpu); tb_chain.vhd does the same.
+-- The CIA takes the bus at the clock edge that ends CYCLE_CPUD (phi2_n = enableCia_n). As in
+-- the core, tb_chain.vhd presents a new bus cycle after the edge that ends CYCLE_CPUF.
 --
 -- done by sy2002 in 2026 and licensed under GPL v3
 ----------------------------------------------------------------------------------

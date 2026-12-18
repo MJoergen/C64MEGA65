@@ -1,16 +1,17 @@
 #!/usr/bin/env python3
-"""Headless emulator check for the JiffyDOS gate / status report (PREP_START)
-and the on-screen Kernal summary value (_SS_TRY_KERNAL) in
-CORE/m2m-rom/m2m-rom.asm.
+"""Emulator test of the JiffyDOS status report (PREP_START) and of the Kernal
+summary in the menu (_SS_TRY_KERNAL) of CORE/m2m-rom/m2m-rom.asm.
 
-jiffy_test.asm mirrors the exact decision flow and string-assembly logic of
-those two callbacks (the only divergences are the framework MMIO calls
-M2M$GET/SET_SETTING, stubbed out, and the _SS_APPEND_LABEL menu lookup, which is
-functionally a literal "JiffyDOS" copy). It drives every JiffyDOS-selected row of
-the decision table; this script asserts the produced report text and summary
-value byte-for-byte. Keep the two in sync when the strings or branching change.
+jiffy_test.asm is a hand-made copy of both callbacks, without the calls of
+M2M$GET_SETTING/M2M$SET_SETTING and with the literal "JiffyDOS" instead of the
+label from the menu. It runs every row of the decision table in which JiffyDOS
+is selected, and this script compares the report and the summary character by
+character. If you change the strings or the decisions in m2m-rom.asm, change
+jiffy_test.asm as well, otherwise this test checks an old copy.
 
-Usage:  python3 jiffy_test.py        (assemble + run + assert; exit 0/1)
+Usage:  python3 jiffy_test.py        (exit code 0: pass, 1: fail)
+
+done by sy2002 in 2026 and licensed under GPL v3
 """
 import os
 import subprocess
@@ -24,10 +25,9 @@ MONITOR = os.path.join(REPO, "M2M/QNICE/monitor/monitor.out")
 SRC = "jiffy_test.asm"
 OUT = "jiffy_test.out"
 
-# Golden report+summary per row, keyed by (jd-c64, jd-c1541, jd-c1581). Mirrors
-# the decision table in ~/Downloads/1581-jiffy.md section 5 and the rendered
-# examples in section 6.3. The summary lines verify the width-safe forms: the
-# both-drives case is the compact "Jiffy 1541+1581" (24 cols incl. " Kernal: ").
+# Expected report and summary per row (jd-c64, jd-c1541, jd-c1581). With both
+# drive ROMs the summary is the short "Jiffy 1541+1581", so that the line
+# " Kernal: Jiffy 1541+1581" fits into 24 columns.
 ACTIVE = "  -> JiffyDOS active\n"
 DIS_C64 = "  -> JiffyDOS disabled (no JiffyDOS C64 Kernal), using standard Kernal\n"
 DIS_DRV = "  -> JiffyDOS disabled (no drive ROM), using standard Kernal\n"

@@ -1,5 +1,5 @@
 ----------------------------------------------------------------------------------------------------
--- Amiga mouse benches (GitHub issues #190, #193), part 4: the port switcher of the paddle values
+-- Amiga mouse benches (GitHub issues #190, #193), part 5: the port switcher of the paddle values
 --
 -- run.sh copies the process correct_and_flip_paddles of M2M/vhdl/qnice_wrapper.vhd verbatim into this
 -- template (marker below): in the QNICE clock domain it inverts the four measured values of the two

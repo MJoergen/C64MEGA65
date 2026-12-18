@@ -1,30 +1,26 @@
 -------------------------------------------------------------------------------
 -- tb_osm_place: OSM rows of the real video_overlay on the NTSC outputs
--- (issue #181, doc/dev-ntsc/NTSC-SPEC.md section 7)
+-- (GitHub issue #181)
 --
 -- Drives M2M/vhdl/av_pipeline/video_overlay.vhd (with vga_recover_counters,
 -- vga_osm and the font ROM) with a synthetic 720-pixel-wide signal of G_ROWS
--- visible rows, OSM scaling index 0, the vertical shift G_VSHIFT and the
--- 15 kHz row doubling G_R15KHZ, and the OSM box of the options menu
--- (G_BOX = 0: 27 x 31 characters at character 18 / 0) or of the main screen
--- (G_BOX = 1: 45 x 33 at 0 / 0). Every VRAM cell returns attribute 0x3F, so
--- every OSM pixel is white on the black input.
+-- visible rows, OSM scaling index 0, the vertical shift G_VSHIFT, the 15 kHz row
+-- doubling G_R15KHZ, and the OSM box of the options menu (G_BOX = 0: 27 x 31
+-- characters at 18 / 0) or of the main screen (G_BOX = 1: 45 x 33 at 0 / 0).
+-- Every VRAM cell returns attribute 0x3F, so every OSM pixel is white.
 --
--- For every visible screen row r it compares the real RTL with the integer
--- transcription of doc/dev-ntsc/tools/w2_checks.py at s = 0:
---   vga_row = r + G_VSHIFT (or 2 r + G_VSHIFT at 15 kHz), character row
---   vga_row / 16, OSM on exactly for the character rows of the box,
--- using the VRAM address that vga_osm requests (character row = address / 45)
--- and the colour of the output pixel. It then prints which screen rows show
--- the box and which character rows are cut off.
+-- For every visible screen row r the real RTL has to agree with the integer
+-- model of common/w2_checks.py at s = 0: vga_row = r + G_VSHIFT (2 r + G_VSHIFT
+-- at 15 kHz), character row vga_row / 16, OSM on only in the rows of the box.
+-- The bench reads the character row from the VRAM address that vga_osm requests
+-- (address / 45) and prints which screen rows show the box.
 --
--- Only s = 0 can be simulated: for s > 0, vga_osm.vhd computes negative rows
--- above the scaling center (row + s * (row - DY * 8) / 8), which synthesis
--- wraps in 11 bits and ghdl stops on as a bound check failure. The scaled
--- rows (s = 1 .. 8) are covered by the transcription in w2_checks.py, which
--- this bench validates at s = 0.
+-- Only s = 0 can be simulated: for s > 0 vga_osm.vhd computes negative rows above
+-- the scaling center, which the hardware wraps in 11 bits and GHDL stops on. The
+-- rows for s = 1 to 8 are checked by the model in w2_checks.py, which this bench
+-- validates at s = 0. Prints "RESULT: PASS" or "RESULT: FAIL <reason>".
 --
--- Prints "RESULT: PASS" or "RESULT: FAIL <reason>".
+-- done by sy2002 in 2026 and licensed under GPL v3
 -------------------------------------------------------------------------------
 
 library ieee;

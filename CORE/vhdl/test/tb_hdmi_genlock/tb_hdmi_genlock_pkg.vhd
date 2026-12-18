@@ -1,15 +1,13 @@
 ----------------------------------------------------------------------------------
 -- Genlock bench (GitHub issue #184): the raw modes
 --
--- The four raw modes of doc/dev-hdmi-raw/SPEC.md, section 4, with the exact
--- length of a core frame in pixel clocks (core_n / core_d, from the clock
--- settings: core clock 100 MHz x 227 / 720 (PAL) or 100 MHz x 36 / 110 (NTSC),
--- 312 x 63 x 32 or 263 x 65 x 32 core clocks per frame; pixel clock
--- 100 MHz x 67 / 90, 100 MHz x 227 / 840, 100 MHz x 237 / 320, 27 MHz). The
--- simulated pixel clock period is a multiple of core_d femtoseconds, so a core
--- frame is an exact whole number of femtoseconds: the ratio between the two
--- clocks is exact and does not drift. The simulated period differs from the
--- true one by at most 8.3 ppm, which changes only the time scale of the reports.
+-- The four raw modes of video_modes_pkg.vhd, with the exact length of a C64 frame
+-- in pixel clocks (core_n / core_d). Core clock 100 MHz x 227 / 720 (PAL) or
+-- 100 MHz x 36 / 110 (NTSC), 312 x 63 x 32 or 263 x 65 x 32 core clocks per frame;
+-- pixel clock 100 MHz x 67 / 90, x 227 / 840, x 237 / 320 or 27 MHz.
+-- The simulated pixel clock period is a multiple of core_d femtoseconds, so a C64
+-- frame is a whole number of femtoseconds and the ratio of the two clocks does not
+-- drift. The period is at most 8.3 ppm off, which only changes the time scale.
 --
 -- The model of the scaler's output timing is tb_ascal_timing_pkg.
 --
@@ -35,7 +33,7 @@ package tb_hdmi_genlock_pkg is
       core_d    : positive;
       period    : time;              -- simulated pixel clock period, a multiple of core_d fs
       rate      : real;              -- core frame rate in Hz (for the reports)
-      bound_s   : natural;           -- SPEC 5.3: pull-in "at most about" bound_s seconds
+      bound_s   : natural;           -- the pull-in has to be done within bound_s seconds
    end record mode_t;
 
    type modes_t is array (0 to 3) of mode_t;

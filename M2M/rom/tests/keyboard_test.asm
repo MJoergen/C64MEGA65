@@ -1,9 +1,13 @@
 ; ****************************************************************************
 ; MiSTer2MEGA65 (M2M) QNICE ROM
 ;
-; Directory Browser: Test program and development testbed
+; Keyboard: Test program and development testbed
 ;
-; done by sy2002 in 2021 and licensed under GPL v3
+; Moves a character over the screen of the on-screen menu with the cursor
+; keys; Space, Return, Run/Stop and Help change the character. Needs the
+; MEGA65: the QNICE emulator has neither the keyboard nor the screen of M2M.
+;
+; done by sy2002 in 2021 - 2026 and licensed under GPL v3
 ; ****************************************************************************
 
 #include "../../QNICE/dist_kit/sysdef.asm"

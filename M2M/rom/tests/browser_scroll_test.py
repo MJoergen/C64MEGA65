@@ -1,86 +1,59 @@
 #!/usr/bin/env python3
 """
 Regression test for the way the file browser of the Shell draws and scrolls
-its list (SELECT_FILE, SHOW_DIR and SELECT_LINE in M2M/rom/selectfile.asm,
-SCR$SCROLLINNER and the other routines of M2M/rom/screen.asm; specification:
-doc/dev-scroll/SPEC.md, section 3).
+its list: SELECT_FILE, SHOW_DIR and SELECT_LINE in M2M/rom/selectfile.asm,
+SCR$SCROLLINNER and the other routines of M2M/rom/screen.asm.
 
-The browser scrolls a list by one line with _SCROLL_1LN: SCR$SCROLLINNER
-moves the characters of the page by one line in the video RAM and clears the
-row that becomes free, and SHOW_DIR prints the one entry that appears. Every
-other scroll clears the page and prints all entries again (_S_DRAW_DIRLIST).
-The claim under test: after any sequence of keys the screen is exactly what
-a complete redraw shows.
+A scroll by one line goes through _SCROLL_1LN: SCR$SCROLLINNER moves the
+characters of the page by one line in the video RAM and clears the free row,
+and SHOW_DIR prints the one entry that appears. Every other scroll clears the
+page and prints all entries again (_S_DRAW_DIRLIST). The claim under test:
+after any sequence of keys the screen is the same as after a complete redraw.
 
-The QNICE emulator has no video RAM, so this test runs on simulated hardware
-like strrom_sim_test.py: it builds browser_scroll_test.asm as a
-self-contained RELEASE-style ROM (QNICE Monitor at 0x0000) with the real
-browser and screen routines and stubs for everything else, and simulates the
-real QNICE CPU inside the real qnice_wrapper.vhd, with the video RAM of the
-on-screen menu wired like in framework.vhd (browser_scroll_tb.vhd). The
-firmware reports the state of the browser at the start of every round of its
-input loop, i.e. after every key, and the testbench dumps both planes of the
-complete video RAM through the port of the video output at that moment.
+The QNICE emulator has no video RAM, so nvc or GHDL simulates the real QNICE
+CPU in the real qnice_wrapper.vhd with the video RAM of the on-screen menu
+(browser_scroll_tb.vhd). browser_scroll_test.asm contains the real browser and
+screen routines and stubs for the rest. After every key it reports the state
+of the browser, and the testbench dumps the whole video RAM.
 
-The parts of the test:
+    * Differential: a reference build of the same sources without the two
+      branches to _SCROLL_1LN (every scroll is a complete redraw) runs the same
+      sessions. After every key both must agree on the video RAM, the cursor,
+      the selected device and window, R1 to R7, SP and the register bank of the
+      browser, and at the end of a session on what SELECT_FILE returns.
+    * Model: an independent Python model computes the screen and the
+      registers from the list and the keys; both builds must match it.
+    * Direct test of SCR$SCROLLINNER on a video RAM in which every cell
+      differs: every cell of both planes, the registers, two more register
+      banks, the words below SP, the internal cursor and the selected device
+      and window are compared with the contract of the routine (only the
+      characters of the inner part move, the free row is cleared).
+    * Mutants: defects in SCR$SCROLLINNER and _SCROLL_1LN that must all fail.
+    * Cost: the real build needs clearly fewer clock cycles than the reference
+      build (COST_LIMIT), otherwise the one-line path has no reason to exist.
 
-    * Differential test. The firmware is built twice from the same sources:
-      as it is, and as a reference in which every scroll ends at the complete
-      redraw (a copy of selectfile.asm without the two branches to
-      _SCROLL_1LN). Both run the same sessions; after every key they must
-      agree on both planes of the complete video RAM, SCR$CUR_X and
-      SCR$CUR_Y, the selected device and 4k window, the registers R1 to R7 of
-      the browser, its stack pointer and register bank, and at the end of a
-      session on what SELECT_FILE returns, the absolute index that it leaves
-      on its stack and the stack pointer of the caller.
-    * Model. An independent Python model computes the screen (frame, names
-      with the directory characters, the ellipsis of long names, empty rows,
-      the attribute of the selected row and of all other rows, the rest of
-      the video RAM) and the registers of the browser for every key from the
-      list and the keys, and both builds are compared with it. It covers
-      the four cursor keys, Return on a file, Run/Stop and keys that the
-      browser ignores, and the start in the middle of a list; the scripts
-      contain nothing else (no Return on a directory, no change of the SD
-      card).
-    * Direct test of SCR$SCROLLINNER: the complete video RAM is filled with a
-      pattern in which every cell differs, the routine is called for several
-      geometries and both directions, and every cell of both planes, all
-      registers, two more register banks, the words below the stack pointer,
-      the internal cursor and the selected device and window are compared
-      with the contract of section 3.2 of the specification.
-    * Mutants: deliberate defects in SCR$SCROLLINNER and _SCROLL_1LN, built
-      and run like the real code; the test must notice every one of them.
-    * Cost: in a run of all jobs the real build has to need clearly fewer
-      clock cycles than the reference build (COST_LIMIT), because being
-      cheaper than a complete redraw is what the one-line path is for.
-
-The sessions use the geometry of the core (45 x 33 characters, 31 rows),
-lists of 30, 31, 32, 33, 62, 63 and 100 entries with names of 1 character,
-typical names, names of exactly the row width, one more and far longer,
-directories and neighbors that differ in length, and key scripts that scroll
-every line in both directions, page through the lists (including the page
-scrolls by exactly one entry), press keys that are ignored, walk randomly
-and end with Return on a file or with Run/Stop, after which the next session
-continues where the browser was left. A few sessions use windows with 1, 2
-and 3 rows, and lists of 5, 6 and 8 entries, to reach the branches for small
-screens.
-
-Usage:
+The sessions use the geometry of the core (45 x 33 characters, 31 rows in
+the browser), lists of 30 to 100 entries with names from one character to
+far longer than a row, plus windows of 1 to 3 rows. The scripts use the four
+cursor keys, ignored keys, Return on a file and Run/Stop; there is no Return
+on a directory and no change of the SD card.
 
     python3 browser_scroll_test.py [--jobs N] [--more] [--sim ghdl|nvc]
                                    [--no-mutants] [--job N] [--keep]
 
-The work is split into five jobs (job 0 is the job of the mutants: the
-direct test, the windows of 1 to 3 rows and the lists of 32 and 33 entries)
-and every job runs in both builds; the simulations run in parallel (--jobs,
-at most 5, default 5 or half the logical processors). --more adds random
-walks of about 2,000 keys, --job runs only the given jobs, --keep keeps the
-work directory with the output of every simulation.
+    --jobs N      simulations in parallel, 1 to 5 (default: half the logical
+                  processors, at most 5)
+    --more        longer random walks, about twice the work
+    --sim         simulator (default: nvc if installed, it is several times
+                  faster than GHDL on this design)
+    --no-mutants  skip the mutants
+    --job N       run only job N (0: the job of the mutants); repeatable
+    --keep        keep the work directory with the output of every simulation
 
-The test needs the QNICE assembler built for the host platform (AGENTS.md,
-section 7) and nvc or ghdl; it uses nvc if it is installed, because nvc
-simulates this design several times faster. Skips (exit code 0) when no
-simulator is installed. Ends with "RESULT: PASS" or "RESULT: FAIL".
+Needs nvc or GHDL and the QNICE assembler built for this computer (see
+README.md); without a simulator it says SKIP and ends with exit code 0. The
+last line is "RESULT: PASS" or "RESULT: FAIL". A failure names the session,
+the key and the first value or video RAM cell that differs.
 
 done by sy2002 in 2026 and licensed under GPL v3
 """
@@ -116,8 +89,8 @@ FIXTURES = "browser_scroll_fixtures.asm"  # generated: cases, lists, scripts
 MAX_JOBS = 5
 COST_LIMIT = 0.75                       # clock cycles of the real build in a
                                         # run of all jobs, as a share of the
-                                        # reference build (0.42 in the default
-                                        # run, 0.56 with --more)
+                                        # reference build (about 0.4 in the
+                                        # default run)
 QUIET_LIMIT = 120                       # seconds without output until a
                                         # simulation is considered stuck
 
@@ -1519,9 +1492,8 @@ def replace(part, *pairs):
 
 I = "\n" + " " * 16      # a new line of code, indented like the sources
 
-# Deliberate defects in SCR$SCROLLINNER and _SCROLL_1LN. Each one must make
-# the test fail. Not listed because they cannot be noticed (the behavior is
-# the same):
+# Defects in SCR$SCROLLINNER and _SCROLL_1LN. Each one must make the test
+# fail. Not listed because they cannot be noticed (the behavior is the same):
 #   * removing one or both branches to _SCROLL_1LN: the scroll then takes the
 #     complete redraw, which is the reference build and shows the same;
 #   * the last row starting at column 1 instead of SCR$ILX: SCR$ILX is 1
@@ -1874,7 +1846,7 @@ def main():
         for tool in (QASM, QASM2ROM):
             if not os.access(tool, os.X_OK):
                 raise TestError("%s is missing: build the QNICE toolchain "
-                                "first (AGENTS.md, section 7)" % tool)
+                                "first (README.md of this folder)" % tool)
         failures = Test(args, kind).run()
     except KeyboardInterrupt:
         print("RESULT: FAIL (interrupted)")

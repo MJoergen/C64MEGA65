@@ -5,14 +5,16 @@
 #   CORE/vhdl/test/tb_capslock/run.sh [keyb|decode|wiring|all] [--keep]
 #
 #   keyb    the M2M keyboard chain with a behavioral MEGA65 keyboard (tb_capslock_keyb.vhd),
-#           Caps Lock off and on at power-on, plus two mutants of m2m_keyb.vhd that must fail
-#   decode  the turbo decode of CORE/vhdl/mega65.vhd, copied verbatim into tb_capslock_decode.vhd,
-#           all combinations, plus two mutants that must fail
-#   wiring  GHDL analysis and elaboration of the four board top files against the real entity
-#           declarations of framework and MEGA65_Core; differential analysis (base commit versus
-#           working tree) of framework.vhd and mega65.vhd; mutants that must be caught
+#           Caps Lock off and on at power-on
+#   decode  the turbo decode of CORE/vhdl/mega65.vhd, copied into tb_capslock_decode.vhd, all
+#           combinations
+#   wiring  GHDL analysis and elaboration of the four board top files against the real entities of
+#           framework and MEGA65_Core; differential analysis of framework.vhd and mega65.vhd
+#           against the base commit
 #   all     everything (default)
+#   --keep  keep the build directory
 #
+# Each part also runs mutants that must fail.
 # Ends with "RESULT: PASS" (exit status 0) or "RESULT: FAIL ..." (exit status 1).
 # Requirements: GHDL 5.1.1 (/usr/local/bin/ghdl or $GHDL), python3, git. Runtime about 30 s.
 #
@@ -24,7 +26,7 @@ HERE=$(cd "$(dirname "$0")" && pwd)
 REPO=$(cd "$HERE/../../../.." && pwd)
 GHDL=${GHDL:-/usr/local/bin/ghdl}
 GF="--std=08 -frelaxed"
-BASE=522e5fc        # WIP-V6-A22X1: the last commit before the Caps Lock turbo
+BASE=522e5fc        # the last commit before the Caps Lock turbo
 
 WHAT=all
 KEEP=0
@@ -257,15 +259,11 @@ if want wiring; then
       note_fail wiring_analyze
    fi
 
-   # differential analysis: the full framework.vhd and mega65.vhd of the base commit and of the
-   # working tree in libraries with the same keyboard chain, current m2m_keyb and cdc_stable; each side
-   # has the packages of its own revision (a package that the top repository tracks is taken from the
-   # base commit for the base side; video_modes_pkg.vhd, for example, has a 4-bit CLK_SEL since issue
-   # #184, which the base framework.vhd does not know). The sub-entities that are not in the library
-   # produce the same "not found" diagnostics in both, everything else (signal and port names, types,
-   # the m2m_keyb port map) is checked. cdc_stable is in the library because framework.vhd has one
-   # instance more of it since the paddle values cross through it (issue #193); its port maps are
-   # checked in both versions
+   # differential analysis: framework.vhd and mega65.vhd of the base commit and of the working tree,
+   # each with the packages of its own revision (video_modes_pkg.vhd, for example, has a 4-bit CLK_SEL
+   # since issue #184). The libraries hold the same keyboard chain, m2m_keyb and cdc_stable, so the
+   # missing sub-entities give the same "not found" diagnostics on both sides and everything else is
+   # checked: signal and port names, types, the port maps of m2m_keyb and cdc_stable
    D="$BUILD/diff"
    mkdir -p "$D/pkg_base"
    PKGS_BASE=""

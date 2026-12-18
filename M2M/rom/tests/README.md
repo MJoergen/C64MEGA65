@@ -1,176 +1,130 @@
-MiSTer2MEGA65 firmware testbeds
-===============================
+# Firmware tests
 
-This folder contains headless tests for the M2M QNICE firmware. Almost everything here runs in the QNICE **emulator** on your development machine — no MEGA65 hardware, no JTAG cable and no Vivado synthesis needed. The exceptions are the string ROM test and the file browser test on simulated hardware, which need devices that the emulator does not have and therefore simulate the real hardware (the string ROM test with ghdl, the file browser test with nvc or ghdl). The flagship is the **menu test suite** (`menu_test.py` plus five assembly testbeds), which verifies the on-screen-menu structure algorithms, dependency handling, submenu state machine and fast live-text updates of `../menu.asm`, including the multi-level (nested) submenus introduced with M2M V2.1.0.
+The tests in this folder check the Shell, the firmware of QNICE that draws the
+on-screen menu and the file browser and talks to the SD card. They run the
+real assembly code on your computer: no MEGA65, no JTAG cable, no Vivado. How
+the firmware works: [firmware.md](../../../doc/developers/firmware.md) and
+[menu.md](../../../doc/developers/menu.md); how we test the rest of the core:
+[testing.md](../../../doc/developers/testing.md). There are three kinds of
+tests:
 
-Quick start
------------
+* **Emulator tests.** Most tests run in the QNICE emulator. A Python runner
+  cuts the routines under test out of the sources (or includes the whole
+  file), links them against stubs that print a line for every call into the
+  hardware or into other parts of the Shell, runs the program and compares
+  the output with what an independent Python model expects: the test program
+  prints, the runner decides. Then it applies mutants, small defects in a copy
+  of the code. Every mutant must make the comparison fail.
+* **Simulations.** The emulator has no M2M devices, no video RAM and no menu
+  register. Three tests therefore simulate the real QNICE CPU inside the real
+  `M2M/vhdl/qnice_wrapper.vhd` (or `qnice.vhd`) with GHDL or nvc.
+* **Static checks** of the sources and of the build output.
 
-One-time setup per machine (the QNICE submodule ships prebuilt Linux binaries; on macOS rebuild them — note that a submodule checkout reverts this):
-
-```bash
-cc M2M/QNICE/assembler/qasm.c -o M2M/QNICE/assembler/qasm
-cc M2M/QNICE/assembler/qasm2rom.c -o M2M/QNICE/assembler/qasm2rom -std=c99
-( cd M2M/QNICE/emulator && bash make.bash )
+```text
+   ../*.asm  --cut-->  testbed.asm + stubs  --asm-->  .out  --qnice -b-->  output
+                                                                             |
+   Python model of the intended behavior  ------------>  expected  --compare-+
 ```
 
-Then, from anywhere in the repository:
+## Setup
+
+The binaries of QNICE are not in git, so every clone has to build its own,
+for its own platform. If you built the tool chain with `make-toolchain.sh`
+([doc/developers.md](../../../doc/developers.md)), you are done. Otherwise
+these four parts are all that the tests need (a few seconds; the Monitor has
+to come before the emulator):
 
 ```bash
-python3 M2M/rom/tests/menu_test.py run      # the full menu test suite
-python3 M2M/rom/tests/menu_test.py verify   # cross-check config.vhd/mega65.vhd
-python3 M2M/rom/tests/menu_test.py mutate   # mutation testing of the menu suite
-python3 M2M/rom/tests/strrom_test.py        # string ROM: build and static checks
-python3 M2M/rom/tests/strrom_sim_test.py    # string ROM on simulated hardware (needs ghdl)
-python3 M2M/rom/tests/browser_scroll_test.py  # file browser on simulated hardware (needs nvc or ghdl)
-python3 M2M/rom/tests/bankdepth_test.py     # register bank depth of the firmware (static analysis)
+cd M2M/QNICE
+cc assembler/qasm.c -o assembler/qasm
+cc assembler/qasm2rom.c -o assembler/qasm2rom -std=c99
+( cd monitor && ./compile_and_distribute.sh )
+( cd emulator && bash make.bash )
 ```
 
-`run` and `verify` must pass before you synthesize a bitstream after touching `menu.asm`, `menu_struct.asm`, the menu-related parts of `options.asm`, or the menu definition in `CORE/vhdl/config.vhd`.
+After copying a clone to another computer, check `file M2M/QNICE/assembler/qasm`
+and build again if the platform does not match.
 
-How the menu test suite works
------------------------------
+The simulations need [GHDL](https://github.com/ghdl/ghdl), and
+`browser_scroll_test.py` prefers [nvc](https://github.com/nickg/nvc), which is
+several times faster on that design. Without a simulator these tests print
+`SKIP` and end with exit code 0, so check the output when you rely on them.
 
-The heart of the suite is the **golden model** in `menu_test.py`: instruction-level Python ports of the assembly routines (the structure builder, the boot-time validator, dependency handling, the `%s` summary walk, and a simulator of the whole `OPTM_RUN` navigation state machine). Four testbeds dump traces which `menu_test.py` compares character by character with independently computed output. The focused live-text testbed checks its API and lifecycle invariants in assembly and emits success markers which the same runner verifies.
+The asm wrapper of QNICE copies its output to the clipboard (`pbcopy` or
+`xclip`). Without a desktop, put no-op scripts of these names first in `PATH`.
 
-`run` executes five testbeds:
+## Running the tests
 
-* **`menu_struct_test.asm`** — feeds synthetic `OPTM_GROUPS` arrays (including the complete current menu from `config.vhd`, nested and adjacent regions, empty regions, a 10-level-deep chain, and every authoring-error fatal) to the pure routines `OPTM_STRUCT_BUILD`, `OPTM_STRUCT_VAL` and `OPTM_SUMM_SCAN` and dumps the resulting structure arrays at **every** menu level, the validation verdicts and the summary-scan results.
-* **`menu_equiv_test.asm`** — the **no-breaking-changes regression gate**: it contains a verbatim copy of the pre-V2.1.0 toggle parser (`_OLDSTR`) and runs it side by side with the new bracket parser over 157 legacy-shaped fixtures (the real pre-V6 C64 menu plus 150 seeded-random legacy configs) at every level. The structure arrays must match **word for word** — this mechanically proves that existing M2M cores keep working unchanged.
-* **`menu_nav_test.asm`** — drives the real `OPTM_RUN` of `../menu.asm` with scripted key sequences in four scenarios: the full C64 V6 menu with the dependency feature off (scenario 1), two synthetic menus for enter-scan and live-dependency corner cases (scenarios 2 and 3, the latter with a verbatim copy of the Model submenu), and the full C64 V6 menu with the dependency feature on and a screen trace (scenario 4). It covers nested submenu entry and exit, cursor wrap-around, the jumps to the first and last item (Cursor left/right, including a dependency-hidden first item), radio/single-select semantics, simulated background redraws, dependency-driven redraws, and menu-level persistence across close/reopen. A scripted `OPTM_FP_GETKEY` prints one state line per keypress, the selection callback one line per selection, and the diff against the simulator trace catches any divergence. The testbed also feeds the real `OPTM_ITEMS` strings (with the `\n` stored as two characters, exactly like a VHDL string) and traces every `%s` callback as a `W I=<line>` line: this pins the `%s` scanner of `OPTM_SHOW` to the correct line indices and guards against the percent-terminated-label desync bug found during V6 hardware bring-up (labels like ` 100%` used to swallow the backslash of their newline and shift every later `%s` onto the wrong menu line). In scenarios 1 to 3 the other screen functions of the init record print nothing and the lines array is empty. In scenario 4 every screen function prints what it is asked to draw: `OPTM_FP_CLEAR` a `C` line, `OPTM_FP_FRAME` its position and size (`FR X=<x> Y=<y> W=<dx> H=<dy>`), `OPTM_FP_PRINT` the flat index of every line it draws (`D` lines), `OPTM_FP_PRINTXY` the column, the row and the string (`X X=<column> Y=<row> [<string>]`), `OPTM_FP_LINE` the row of a separator (`L Y=<row>`) and `OPTM_FP_SELECT` the position in the view and the mode (`B P=<position> M=<mode>`: the cursor bar, its removal or a highlighted headline); the selection callback prints the flat index of every selected item behind its own line (`M` lines). The init record draws the marker of a selected radio item as `r` and the marker of a selected single-select item as `s`, two different characters like `M2M$OPT_SEL_MULTI` and `M2M$OPT_SEL_SINGLE` of the firmware, and scenario 4 passes the separator flags of the menu as the lines array and places the menu at column 7 and row 0 (the Shell places it at the right edge of the screen and at row 0), so a path that ignores the column of the menu prints in the wrong column. The simulator emits the same calls in the same order and keeps the screen as these calls leave it: whether a frame was drawn since the last clear, the lines of the last print, the first character of every string printed at a row, the rows of the separators, and the mode of every position that a select call left in another mode than the normal one. It resets this state only where its own trace has a `C` line. After every key it checks this state against what it derives from its own menu state: a frame; exactly the visible lines of the current view; the marker of the right type in the marker column of every visible selected line and in no other row; a separator in the row of every visible separator line and, in a submenu, in the row below its last line, and in no other row; the cursor bar on the cursor position, the highlight on every visible headline and no other position in another mode; and the cursor on a visible line. This check is independent of the order of the calls, and it catches a defect that is in the model, alone or together with the same defect in the firmware (a clear left out by both shows up as a stale screen). A defect of the firmware alone, a missing clear for example, shows up as a difference between the trace of the testbed and the trace of the model. The simulator prints in the marker column only, so the column of the firmware is checked by that comparison of the `X` lines, not by the check of the screen state. The screen state of the model knows that a string printed at a row covers the marker column of that row, but not what else one call overwrites (the lines of `OPTM_FP_PRINT`, for example, begin at the marker column, so a marker drawn before them would be erased): the order of the calls inside `OPTM_SHOW` is protected only as a regression, by the comparison of the trace with the order that the model copies from the firmware. Scenario 4 walks into the Mouse submenu and checks the switches `MEGA+left = right` (hidden while their port is set to C64, shown directly behind the Amiga item of their own port, toggled by Return and Space, each changing only its own menu bit, independent of each other and of the radio groups of the Mouse and Paddles submenus, keeping their bit while hidden), the cursor in all four visibility states, background redraws (keys with bit 15: `OPTM_SHOW` and `OPTM_SELECT`, as when the status of a drive changes while the menu is open) with the cursor on a switch and on the lines above and below it and while a switch is hidden, Back and Run/Stop, and the factory defaults. Scenario 4 cannot see a menu at another row than 0 (the rows that `OPTM_SHOW` computes for the markers and the separators do not add the row of the menu, which matters only for a core that places its menu lower than the Shell does), the condition under which the line below a submenu is left out (every submenu view is far shorter than the frame), the `%s` replacement texts (the callback returns the line unchanged), the live updates `OPTM_SET` and `OPTM_LIVE_TEXT` (not used in scenario 4), what triggers a background redraw in the Shell (the testbed simulates it with the same two calls) or the colors of the real screen functions.
-* **`optm_deps_test.asm`** — exercises dependency resolution, validation, visibility and summary scanning against synthetic fixtures and the independently computed dependency model. One synthetic menu has the maximum size of 512 items, with dependency mothers at the flat indices 255, 256, 400 and 511; besides the testbed comparison, `run` checks its visibility against hand-derived expectations (`WIDE_VISIBLE`), because a limit shared by the golden model and the assembly would otherwise go unnoticed.
-* **`optm_live_test.asm`** — drives the full `OPTM_RUN` loop and verifies `OPTM_LIVE_TEXT`: exact fixed-width replacement, register preservation, direct-paint coordinates, hidden-line and closed-menu backing updates, invalid-input no-ops, plus suppression and restoration of direct painting around selection callbacks.
-
-The fixture files (`*_fixtures.asm`), the expected outputs (`*.exp`) and the assembler artifacts (`*.lis/*.out/*.rom/*.def`) are generated; they are gitignored and regenerated by every `run`.
-
-`verify` checks more than the parsed constants: the intended layout of the C64 menu on the golden model (no two separators in a row in any state of the dependency mothers, the Model submenu per turbo mode, the Input Devices section, and for the switches `MEGA+left = right` of the Mouse submenu their flags, groups, positions and dependencies, the Mouse view in all 16 states of the two ports and the two switches, and the walk of scenario 4), the drivers of the ports of the Input Devices section in `mega65.vhd` (each bit driven exactly once, from its own constant, out of the menu vector of its clock domain), the menu heap of `CORE/m2m-rom/m2m-rom.asm` together with the numbers in its comments, the invisible settings of `config.vhd` (issue #213: `OPTM_FLAGS` flags `OPTM_FLAG_*`, numbered 0 to `OPTM_FLAGS` - 1 without a gap, `OPTM_SIZE + OPTM_FLAGS` at most 512) and the size of the file that `M2M/tools/make_config.sh <file> auto` makes (`OPTM_SIZE + OPTM_FLAGS` bytes `0xFF`), every `C_MENU_*` constant of `mega65.vhd` (a constant that the golden model does not know is an error, so `C_MENU_RRNET_OFF` of the warning windows is in `C_MENU`), and, if ghdl is installed, the decoders of the real `config.vhd` in a generated testbench (`config_deps_tb.vhd`) that reads every menu line through `SEL_OPTM_DEPS`, `SEL_OPTM_GROUPS`, `SEL_OPTM_STDSEL` (the factory default that the Shell uses without a config file) and `SEL_OPTM_SINGLESEL`. `python3 M2M/rom/tests/menu_test.py ghdl` runs only this testbench.
-
-`mutate` proves that the suite can fail. It applies each mutant of the table `MUTANTS` (a deliberate defect in `../menu.asm`, `../menu_struct.asm`, `../optm_deps.asm`, `CORE/vhdl/config.vhd`, `CORE/vhdl/mega65.vhd`, `CORE/m2m-rom/m2m-rom.asm` or the golden model itself), runs the gates that must catch it and restores the files. A gate is `run` (in the same process), `verify` (in a fresh process, so that it also sees a mutated `menu_test.py`; only a reported `VERIFY FAIL` counts, not a crash) or `ghdl` (the decoder testbench in a fresh process). A mutant can edit several files at once: a defect that is consistent across `config.vhd`, `mega65.vhd` and the golden model passes every comparison and can only be caught by the checks of the intended layout. Every mutant must be killed: the run ends with `ALL <n> MUTANTS KILLED`. It assembles in this folder, so do not run it at the same time as another test that does.
-
-Testing your own core (framework users)
----------------------------------------
-
-If you build your own M2M core, you define your menu in `CORE/vhdl/config.vhd` (`OPTM_ITEMS`/`OPTM_GROUPS`) and mirror the flat line indices as `C_MENU_*` constants in `CORE/vhdl/mega65.vhd`. Keeping the three in sync by hand is the classic source of "the menu toggles the wrong feature" bugs — `menu_test.py` automates exactly this:
-
-1. **Describe your menu once in the golden model.** At the top of `menu_test.py`, replace the contents of `V6_MENU` with your menu: one `(label, group name or None, [flags])` tuple per `OPTM_ITEMS` line, and put your group ids into the `G` dict. The flag names (`STDSEL`, `LINE`, `HEADLINE`, `SINGLESEL`, `MOUNT_DRV`, `HELP`, `LOAD_ROM`, `START`) and the submenu markers (`OPEN`, `CLOSE`) map 1:1 to the `OPTM_G_*` constants of `config.vhd`. Nesting works the way you would write it in `config.vhd`: place a complete `OPEN` … `CLOSE` block inside another one.
-2. **Describe your `C_MENU_*` constants.** Replace the `C_MENU` table with your constant names, each referencing a group name and the ordinal of the member within that group — the model derives the flat index itself, so you never type an index manually. Adjust `osm_scaling_range()`/`volume_indices()` (or remove them) to match the subtypes your `mega65.vhd` uses.
-3. **Run `python3 M2M/rom/tests/menu_test.py verify`.** It parses your `CORE/vhdl/config.vhd` and `CORE/vhdl/mega65.vhd` (the standard M2M directory layout) and reports every mismatch: wrong `OPTM_SIZE` or `OPTM_DY` (it computes the height of the largest menu view for you), a label/group word at the wrong index, unbalanced submenu brackets, or a `C_MENU_*` constant pointing at the wrong line. `vhdl` prints the derived constants if you prefer to paste instead of check.
-4. **Run `python3 M2M/rom/tests/menu_test.py run`.** Your menu from step 1 automatically becomes a fixture of the structure testbed (it is built and checked at every submenu level) and the menu navigated by the first and the fourth nav scenario. If your menu structure trips any of the firmware validations, you will see it here — at emulator speed, not after a 30-minute synthesis. Note that the navigation key script is written against the C64 V6 menu; if your menu differs structurally, either adapt `nav_script()` and `nav4_script()` (the `until(...)` helper makes this mostly declarative) or rely on the structure/equivalence testbeds plus `verify`, which are menu-agnostic.
-
-The other testbeds
-------------------
-
-* **`cfm_test.asm`** plus its runner **`cfm_test.py`** and testbench **`cfm_tb.vhd`** — regression gate for the 512-bit menu state register `M2M$CFM_ADDR`/`M2M$CFM_DATA` (one bit per menu item, 32 banks of 16 bits). The QNICE emulator has no M2M registers, so this test runs on simulated hardware instead: the runner builds the testbed as a self-contained ROM (QNICE Monitor at `0x0000`, like the release Shell), simulates the real QNICE CPU inside the real `M2M/vhdl/QNICE/qnice.vhd` with ghdl and checks the 5-bit bank selector, 32 distinct banks, `M2M$SET_SETTING`/`M2M$GET_SETTING` for all items from 0 to 511, and `ROSM_REM_OLD`/`ROSM_CHANGES` including the size of `OLD_SETTINGS`. The routines under test are copied verbatim from `tools.asm` and `options.asm` on every run, and the variables are the real ones from `shell_vars.asm`. Run it with `python3 cfm_test.py` (about 20 seconds; needs ghdl, skips without it).
-* **`rosm_save_test.asm`** plus its runner **`rosm_save_test.py`** — regression gate for the write-cache loop of `ROSM_SAVE` (`../options.asm`), which walks all virtual drives before the on-screen-menu settings are saved. `VD_DRV_READ` returns its result in R8, the very register that carries the virtual drive number into it, so using R8 as the loop counter froze QNICE the moment the menu was closed on a core with two or more virtual drives (upstream M2M issue #58). The testbed replays the loop against a stub that reproduces that destructive R8 behavior and is built in two variants: the current loop must terminate for 1 to 15 drives and must still detect a dirty write cache, while the pre-fix loop must terminate for one drive and hang for two. Run it with `python3 rosm_save_test.py`.
-* **`summary_test.asm`** plus its runner **`summary_test.py`** — C64-specific: the custom `SUBMENU_SUMMARY` callback of `CORE/m2m-rom/m2m-rom.asm`, which renders the main-menu lines `Model: %s` (turbo), `Kernal: %s` (JiffyDOS drive ROMs) and `Volume: %s` (Stereo Mix tag while a stereo SID is selected, issue #247). Nothing is mirrored by hand: the runner copies the real callback, `M2M$RPL_S` and the summary data out of the sources into `summary_test_gen.asm`, assembles them with the real `../menu.asm` and feeds the menu of `menu_test.py` (`V6_MENU`) and the `C_MENU_*` constants of `mega65.vhd`. Over 200 cases (every SID setup x Stereo Mix x several volumes, every volume label, every Model and Kernal combination, every other `%s` opener) are compared with an independent Python model, and every call checks the register contract. `python3 summary_test.py mutants` runs broken copies of `m2m-rom.asm` that must all be rejected. Do not run it at the same time as `menu_test.py`: both assemble in this folder, and the assembler wrapper uses one fixed temporary file. Run both after touching `SUBMENU_SUMMARY`, the Volume, SID, Model or Kernal submenus, or their `C_MENU_*` constants (`menu_test.py verify` first).
-* **`crt_unload_test.py`** — test of unloading a `.crt` with `Space` on the `CRT:` line (GitHub issue #153). The script cuts the real routines out of the sources (the heads of `HANDLE_MOUNTING` and `LOAD_IMAGE` in `../shell.asm`, `CRTROM_M_UNLD` and `CRTROM_G_ID` in `../crts-and-roms.asm`, `UNLOAD_CRTROM` and `OSM_SEL_PRE` in `CORE/m2m-rom/m2m-rom.asm`), links them against stubs that print every access to the hardware (CSR registers of the CRT/ROM devices, `M2M$CSR`, virtual drives, settings) and to the menu, runs 893 cases in the emulator and compares the trace with an independent model: which key on which line unloads, the order "hold the C64 in reset, check the drives for unsaved data, set the CSR status to idle, wait for the parser of the same device, release the reset", the dirty-cache and "Use hardware slot" rules, the time limit of the wait, register preservation, and that `LOAD_IMAGE` sets a device to "loading" only after the core accepted the file. `OSM_SEL_PRE` first calls `WARN_PRE` (the warning windows of issue #213, tested by `warnings_test.py`), which is a stub here: it prints its inputs and lets the selection go on or cancels it, and a cancelled selection must return `OSM_SEL_CANCEL` with `R9` = 0 and do nothing else. Then it applies 25 mutants to the extracted code, each of which must be caught. Run it with `python3 crt_unload_test.py`.
-* **`mount_reject_test.py`** — test of what a file that the core rejects leaves behind, and of `HM_KEYREAD`. `PREP_LOAD_IMAGE` can reject the file that the user selected (the C64 core rejects a disk image of the wrong size and a `.crt` that is too large); then neither the mounted image nor its menu line may change. `LOAD_IMAGE` checks a disk image with the scratch file handle `_DIRBR_FH` before it opens the file with the file handle of the drive (`HNDL_VD_FILES`), because `FLUSH_CACHE` writes the drive back through that handle, and `HANDLE_MOUNTING` writes the name into the menu line (the slot in `OPTM_HEAP` and its "%s is replaced" flag) only after `LOAD_IMAGE` succeeded. `HM_KEYREAD` tells `HELP_MENU` whether an invisible session of a keyboard shortcut read a key of the user: `HANDLE_MOUNTING` sets it before the file browser, before the error window of a failed SD card mount (wait for Return) and before the error window of a failed `LOAD_IMAGE` (wait for Space), and nowhere else. The script cuts all of `HANDLE_MOUNTING` and `LOAD_IMAGE` without the copy loop out of `../shell.asm`, links them against stubs that print every `f32_fopen` with its file handle, `f32_mnt_sd`, every call of `PREP_LOAD_IMAGE` and `UNLOAD_CRTROM`, the CSR writes, `VD_STROBE_IM` and the menu calls, among them `_OPTM_GK_MNT` with the value of `OPTM_DIRECT`, which must be called after every successful CRT/ROM load, in the visible menu and in direct mode, and nowhere else, because a load can unmount drives and `_OPTM_GK_MNT` brings their lines and menu bits in line with the mount status (the stubs of the file browser and of the wait for Space also print `HM_KEYREAD`; the keyboard register of the wait for Return is a variable of the testbed), runs a session of 23 cases in the emulator (mounted, empty and preselected drives, direct mode, loaded and empty CRT/ROM lines, rejected files followed by Run/Stop or by an accepted file, names that fit into the menu line or get an ellipsis, files that cannot be opened, a drive that is still saving, unmounting and unloading with Space, each path without a key read with `HM_KEYREAD` clear and set at the start, and a failed SD card mount followed by a preselected file) and compares the trace and a dump of the file handles, the mount and load status, `HM_KEYREAD`, `VD_NXT_INFO` and every menu line slot with an independent model. Then it applies 18 mutants, among them the reversal of each half of the fix, a missing `HM_KEYREAD` at each of the three key reads, an `HM_KEYREAD` on the preselected path, a missing call of `_OPTM_GK_MNT` after a CRT/ROM load and that call skipped in direct mode; each must be caught. Run it with `python3 mount_reject_test.py`.
-* **`saving_text_test.py`** — test of the menu line of a virtual drive while its write cache is dirty. The line shows `<Saving>` (`OPTM_S_SAVING`): `OPTM_CB_SHOW` in `../options.asm` parks the text of the line in the parking slot of the drive behind the `%s` slots of `OPTM_HEAP` (the slot of drive n is at `@OPTM_HEAP_LAST + n x @SCR$OSM_O_DX`) and copies it back when the cache is clean, and `HELP_MENU` reserves one parking slot per drive in its check of the heap budget. The last word of a parking slot keeps the "%s is replaced" flag of the parked text: a keyboard shortcut can mount a disk image while the menu is invisible, so the line can still hold the bare file name that `HANDLE_MOUNTING` stored, and such a name comes back as the complete line with its label. The script cuts `OPTM_CB_SHOW` with `_OPTM_CBS_REPL`, the budget check of `HELP_MENU`, `M2M$RPL_S` from `../tools.asm` and the block of `HANDLE_MOUNTING` in `../shell.asm` that stores the file name in the slot out of the sources and links them against stubs for the virtual drives, the CRT/ROM items, the submenu summary, `LOG_HEAP2`, `FATAL` and the string windows of `config.vhd` (the texts come from `CORE/vhdl/config.vhd`). The device selection is modelled: the selectors `M2M$RAMROM_DEV` and `M2M$RAMROM_4KWIN` become RAM variables, every stub leaves the selection as its real routine does (the virtual drive routines select the device of the virtual drives, `VD_DRVNO` and `CRTROM_M_NO` other windows of `config.vhd`), `SAVE_DEVSEL` and `RESTORE_DEVSEL` are the real ones, and a string read returns the string of `config.vhd` only when `M2M$CONFIG` and the right window are selected, otherwise a marker. The menu groups stay readable whatever is selected, because the emulator cannot switch the window; a probe in front of each read of the groups reports a wrong selection instead. It runs two configurations in the emulator, two drives with the menu width 27 of this core and three drives with width 20: budget cases with a heap that is large enough, exactly large enough or one word too small, then sessions with drives that save at the same time and finish in every order, one drive alone, redraws while dirty, names that fit, get an ellipsis or have the longest form that `HANDLE_MOUNTING` stores, empty drives, loaded and empty CRT/ROM lines, submenu lines and parked bare file names, also on two drives at once. After every step the testbed dumps all slots, the parking slots and a guard area around them word by word; the complete trace, with the registers, the stack pointer and the register bank after every call, is compared with an independent model. Then it applies 22 mutants (the single buffer of all drives in either path, a wrong base or multiplier of the parking slot, one parking slot too few or too many in the budget, a parked flag that is not kept or not used, a missing or wrong device or window selection before a read, among others); each must be caught. The mutants that cannot be caught because the firmware behaves the same with them are listed as a comment in the script. Run it with `python3 saving_text_test.py`; `--keep` keeps the work folder with the testbed and both traces.
-* **`hidden_redraw_test.py`** — test of the redraw at the end of `_OPTM_GK_MNT` and `_OPTM_GK_CRTROM` in `../options.asm`. Both bring the menu items and `M2M$CFM_DATA` in line with the mount status of the virtual drives or with the load status of the CRT/ROM items. `_OPTM_GK_CRTROM` ends at `_OPTM_GK_MNT_S`, which redraws the menu (`OPTM_SHOW`) and shows the selection again (`OPTM_SELECT`), and so does `_OPTM_GK_MNT` on a core with virtual drives; on a core without virtual drives `_OPTM_GK_MNT` returns at once (at `_OPTM_GK_MNT_R`), without updates and without a redraw. The key loop of the visible menu calls both, and `HANDLE_MOUNTING` calls `_OPTM_GK_MNT` after a CRT/ROM load, also in the invisible menu session of a keyboard shortcut (`OPTM_DIRECT` not zero): there the on-screen menu is off, so the redraw is skipped, but not the updates. The script cuts both routines out of the source and links them against stubs that print a trace line for `VD_ACTIVE`, `VD_MNT_ST_GET`, `VD_MENGRP`, `OPTM_SET`, `CRTROM_M_GI`, `M2M$SET_SETTING`, `CRTROM_MLST_GET`, `OPTM_SHOW`, `OPTM_SELECT` and `FATAL`. `M2M$CFM_ADDR` and `M2M$CFM_DATA` become variables that behave like the hardware (32 banks of 16 bits), and the script inserts a call of a trace routine behind every instruction of the extracted code that writes to memory through a register (`@R0` to `@R7`), so every such write is in the trace, among them the three writes to `M2M$CFM_ADDR` and `M2M$CFM_DATA`; reads are not traced. If the extracted code writes through a register in a form that the trace routines do not know (`@--Rn` or `@Rn++`), the run stops with a failure that says so and names the line. It runs 63 cases in the emulator: `OPTM_DIRECT` 0, 1 and `0x8000`, entry through either routine, no virtual drive at all, one and two drives in every combination of mounted and unmounted on two contents of the banks, one and several changed CRT/ROM statuses, and a drive or CRT/ROM item without a menu line (fatal); after every case it dumps the registers, the change of the stack pointer and of the register bank, all banks of `M2M$CFM_DATA` and `OPTM_DIRECT`. An independent model computes the trace of the routines without the skip; the expected trace is the same without the lines of `OPTM_SHOW` and `OPTM_SELECT` in the cases with `OPTM_DIRECT` not zero. The code without the skip (the code as it was before the skip) must produce the trace of the model without the skip, and the real code must produce exactly the trace of the code without the skip in every case with `OPTM_DIRECT` zero. Then it applies 8 mutants (the skip removed, the redraw skipped in the visible menu too, the condition inverted, a skip only for the value 1, the updates of either routine skipped together with the redraw, only `OPTM_SHOW` or only `OPTM_SELECT` skipped); each must be caught. The mutants that cannot be caught because the firmware behaves the same with them are listed as a comment in the script. Run it with `python3 hidden_redraw_test.py`; `--keep` keeps the work folder with the testbed, the traces and the expected traces.
-* **`next_disk_test.asm`** plus its runner **`next_disk_test.py`** — tests the selection logic of the "Next disk" feature (`VD_NEXT_DISK` in `../vdrives.asm`), which mounts the image that follows the mounted one in its folder: the start cluster that `DIRBROWSE_READ` (`../dirbrowse.asm`) stores in every list element and the ring walk of `DIRBROWSE_NEXT`. The runner builds an MBR plus FAT32 image with long file names, hidden files, number-like names, folders named like disk images, a directory that spans several clusters and lower case 8.3 names, attaches it to the emulator as the SD card (`-a`) and compares the output with an independent Python model of the file browser: the C64 file filter, the sort order (folders first, case insensitive, numbers by length), the current image, the next image with wrap-around and the complete ring, including a mounted image that is not part of the folder and folders with one or no image. Run it with `python3 next_disk_test.py`.
-* **`shortcuts_test.asm`** plus its runner **`shortcuts_test.py`** — tests the keyboard shortcuts F9 to F14 (GitHub issue #142): `../shortcuts.asm` and `CORE/m2m-rom/shortcuts_c64.asm`. The runner generates copies of both in which the hardware registers (cycle counter, keyboard, `M2M$CSR`, the window of the on-screen menu) are variables of the testbed, generates the menu constants from `../menu.asm`, `mega65.vhd` and `config.vhd`, and cuts the tail of `HELP_MENU` out of `../options.asm` (from `_HLP_HEAP2_OK` to its `RET`: the invisible session, the visible menu, the waiting time of 333 ms and the reconnect of keyboard and joysticks), which runs behind a stub of the head of `HELP_MENU`. The menu engine, the settings, the screen, the mount code and the drives are stubs that print a trace: the function keys and their Shift layer, volume, flipping the joysticks, mounting, hidden menu lines, every status of Next disk, Load PRG and Load CRT, the messages and their timeout, the deferred saving, the key repeat, sessions in which the mount code reads a key of the user (`HM_KEYREAD`) or not, two of them in a row in both orders, the visible menu with `HM_KEYREAD` clear and set, and sessions without a key read after a visible menu in which the mount code read a key and after a session that read one. The trace is compared with an independent Python model: an invisible session waits only if the mount code read a key in that session, the visible menu always waits, and both reconnect keyboard and joysticks. Then it applies 6 mutants to the generated code (a session that never or always waits, a reconnect that is skipped together with the wait, a visible exit that looks at `HM_KEYREAD`, an `SC$SESSION` that does not clear it or clears it only at the end of the session); each must be caught. It assembles in this folder, so do not run it at the same time as another test that does. Run it with `python3 shortcuts_test.py`.
-* **`keyrepeat_test.py`** — tests the key repeat of cursor up and cursor down (GitHub issue #273, specification `doc/dev-scroll/SPEC.md`, section 2): `KEYB$SCAN` and `KEYB$SCAN_ACC` in `../keyboard.asm` measure the repeat with the cycle counter `IO$CYC_MID` and follow a repeat profile, `KEYB_REP_STD` or `KEYB_REP_ACC`. The script reads both profiles from the source and checks their structure, the shape that section 2.2 states, that the generator formula of section 2.2 reproduces the acceleration phase exactly and the table of section 2.2 (lines after 1.5 to 5 seconds, 1000 entries in 15 seconds); a static check over the firmware sources makes sure that only the file browser (`_S_INPUT_LOOP` in `../selectfile.asm`) calls `KEYB$SCAN_ACC` and the other callers of section 2.5 call `KEYB$SCAN`. Then it generates a copy of `../keyboard.asm` in which the keyboard register `M2M$KEYBOARD` and the cycle counter become variables of the testbed (the generation stops with an error if one of them is not found or if the code reads any other register), runs the real `KEYB$INIT`, `KEYB$SCAN`, `KEYB$SCAN_ACC` and `KEYB$GETKEY` with the real variables of `../keyboard_vars.asm` in the emulator and prints a trace line after every call: the inputs, `KEYB_PRESSED`, `KEYB_NEWKEYS`, the four state words, the keys that `KEYB$GETKEY` returned and the register contract (R0 to R12 of the caller, the stack pointer, the register bank and the bank two above the caller). An independent Python model, written from the numbered steps of section 2.4, must produce the same trace for more than 50,000 calls: taps, holds with a scan on every tick through both profiles, scans at irregular distances of up to 65535 ticks, both keys, release and press again, all other keys, the wrap of the 16-bit counter at several phases, holds of more than 65536 ticks, changes of the entry point in the middle of a hold, keys held at `KEYB$INIT`, repeats that nobody fetches, the order of `KEYB$GETKEY` and three seeded random scripts of 2000 calls; every scenario also has checks of its own that state the specification in numbers on the trace of the real code (step times against the profile, no burst after a busy caller, one bit and no queue). Then it applies 28 mutants to the copy (the interval test inverted, one tick early or late or signed, the time stamp not updated, advanced by the interval or updated on every scan, the interval number not advanced, past the end or not cleared, the clamp skipped or wrong, the wrong key or state, the profiles swapped, the register contract broken, among others); each must be caught. The mutants that cannot be caught because the code behaves the same with them are listed as a comment in the script. It assembles in a temporary folder of its own; run it with `python3 keyrepeat_test.py` (about 15 seconds), `--no-mutants` skips the mutants, `--keep` keeps the work folder with the testbed and the traces.
-* **`warnings_test.py`** — test of the warning windows (GitHub issue #213, specification `doc/dev-warnings/SPEC.md`). The script cuts the real code out of the sources on every run: all of `../warnings.asm` and `CORE/m2m-rom/warnings_c64.asm` (its `RELEASE` branch; the testbed defines `RELEASE`), `OPTM_CB_SEL` of `../options.asm` with the path that cancels a selection, `OSM_SEL_PRE` and `OSM_SEL_POST` of `CORE/m2m-rom/m2m-rom.asm`, `M2M$GET_SETTING`, `M2M$SET_SETTING`, `M2M$FORCE_MENU`, `SAVE_DEVSEL` and `RESTORE_DEVSEL` of `../tools.asm`, `VD_ANY_DIRTY` of `../vdrives.asm`, `CRTROM_G_ID`, all of `../screen.asm` and `../keyboard.asm`, `FRAME_FULLSCR` and `STRROM$OPEN`/`STRROM$CLOSE`. Every selection runs through the real `OPTM_RUN` of `../menu.asm` with the menu of `config.vhd` (dependency feature off; the menu starts at the level and on the line of the selection), so `menu.asm` changes the selected states on the heap before the callback, as in the Shell. The hardware is modelled in RAM: the register addresses of `M2M$CSR`, `M2M$OSM_XY`, `M2M$OSM_DXDY`, `M2M$KEYBOARD`, `M2M$CFM_ADDR`, `M2M$CFM_DATA`, `M2M$RAMROM_DEV`, `M2M$RAMROM_4KWIN`, the 4k window and `IO$CYC_MID` move into copies of the two `sysdef.asm` files, and behind every instruction of the extracted code that writes to memory through a register the script inserts a call of a trap routine that acts like the hardware and keeps all registers and flags: the 32 banks of 16 bits of the menu state, the character and attribute RAM of the screen, the name of the board in the window `SYS_INFO`/`SYS_BOARD`, and a trace line for every write to `M2M$CSR`. `HANDLE_IO` is a stub that advances the cycle counter by a given number of ticks per call, sets the keyboard word from a script of the case and prints a hash of the screen if it changed; `VD_DRV_READ` reports unsaved data of a drive up to a given call of `HANDLE_IO`; `RESET_CORE`, `HANDLE_MOUNTING`, `LOAD_HDMI_FILTER`, `FATAL` and the screen functions of the menu are stubs that print a line. Wrappers around `WARN_PRE`, `WARN$ASK`, `WARN$WAIT`, `WARN_INIT` and `OPTM_CB_SEL` check the register contract (R0 to R12, stack pointer, register bank) and print the result; `KEYB$GETKEY` in the windows, `OPTM_SHOW` and `OSM_SEL_POST` print a line per call. An independent Python model of the specification (rules 1 to 3, the notes, the keys, the box, cancelling) and of section 2.4 of `doc/dev-scroll/SPEC.md` (the key scanner) computes the complete trace of every case, including the screen, which it renders from the texts of the sources and compares as a hash after every change and in 21 cases as a complete dump of the characters and attributes. The default run has 5313 cases: rule 1 on the product of the settings that the warnings and notes of each group read (every selection in the groups Expansion Port, REU, RR-Net, Kernal, SID setup, SID port, both HDMI Frame Sync groups, PAL/NTSC and IEC, with the box of the warning clear and set, with Return and Space, in the visible menu and in the invisible session), rule 2 on all 512 combinations of REU, mode, loaded `.crt`, key, confirmation, box, invisible session, unsaved data and board, rule 3 in both directions with up to three drives, data saved after some calls, cancelled with every key and with two keys at once, unrelated keys and a tick that a cancel in the second window voids, the keys of `WARN$ASK` (every key at every position of the sequence, repeats, held keys, several keys at once, Shift, F13 and Enter, keys from before the window, the minimum time of 0.3 s with a wrap-around of `IO$CYC_MID`, 400 random scripts), every window with every note on the screen, other selections and `WARN_INIT`. Static checks: `START_FIRMWARE` calls `WARN_INIT`, the flags are numbered without a gap and exported correctly by `make_rom.sh` (the part that writes `osm_const.asm` and `globals.asm` runs in the work folder), `WARN_NUM` equals `OPTM_FLAGS`, the warnings and titles are those of the table of the specification, every text line has at most 42 characters, the text ends in line 17 at the latest, the title is in line 2, and on the complete screen of every window with every note the text touches neither the frame nor the separator. Without `RELEASE`: the stubs of `warnings_c64.asm` return Carry 0 and change nothing else, and the firmware assembles and leaves room for its heap and stack below `0xFEE0`. Then it applies 76 mutants to the extracted code (in the keys, the keys that are held when a window closes, the screen, the rules, the notes, the box, cancelling, the redraw, the register contract, among others); each must be caught. The mutants that cannot be caught because the firmware behaves the same with them are listed as a comment in the script. Run it with `python3 warnings_test.py` (about one minute with the default of `JOBS=4` parallel emulator runs, at most 6; every script ends with Run/Stop, Space and Enter, so that no mutant can hang the emulator); `--no-mutants` skips the mutants, `--full` runs rule 1 on the product of all its settings with one item of each class of items that are the same for every warning and note (about 62,000 cases, about one and a half minutes with 6 jobs), `--keep` keeps the work folder with the testbed and the tables, `-v` lists the mutants.
-* **`config_file_test.py`** — test of the invisible settings in the config file (issue #213, `doc/dev-warnings/SPEC.md` section 4): the flags follow the menu items in `M2M$CFM_DATA` and in the file, which has `OPTM_SIZE + OPTM_FLAGS` bytes. The script cuts the load path of `HELP_MENU_INIT` (the config file and the factory defaults), `ROSM_REM_OLD`, `ROSM_CHANGES` and `ROSM_SAVE` out of `../options.asm` and `M2M$GET_SETTING`/`M2M$SET_SETTING` out of `../tools.asm` and runs them in the emulator with the real FAT32 library of the Monitor on a FAT32 image (`-a`) with the config file `/c64/c64mega65-<version>.cfg`, against the hardware model of `warnings_test.py` and a model of the config device of `config.vhd` (behind the last menu item every table holds 1, so a read beyond the last item changes the result). Before every start the banks hold a pattern. An independent model computes the banks after every start, the result of `ROSM_CHANGES` and the bytes of the file after every save, which the script reads back from the image. 7 scenarios: a new file made by `M2M/tools/make_config.sh auto` (factory defaults, all flags 0), a change of a flag alone leads to a save, the flags come back after a restart, a change of a mount line alone does not lead to a save, files of the old size `OPTM_SIZE` and one byte too long (corrupt: factory defaults, nothing is saved), no file, a file with set flags, `SAVE_SETTINGS` off, a flag byte 2 (fatal, as every other byte). Then 11 mutants (the size check, the load, the comparison and the saving without the flags or reading the tables behind the last item, `ROSM_REM_OLD` with fewer banks, the index limit of the settings, among others); each must be caught. That a selection in the menu does not change the flags is checked by `warnings_test.py`. Run it with `python3 config_file_test.py` (a few seconds).
-* **`bankdepth_test.py`** — static regression gate for the register bank nesting depth of the firmware. Every `INCRB` takes one register bank and every `SYSCALL(enter, 1)` takes two, but the hardware has only `SHADOW_REGFILE_SIZE` banks (`M2M/vhdl/QNICE/qnice_globals.vhd`): one level too many silently overwrites the registers of a routine further up the call chain. The QNICE emulator has 256 banks, so no testbed can notice this. The test preprocesses `CORE/m2m-rom/m2m-rom.asm`, follows every path of every routine and prints the worst case per scenario (boot, main loop, visible menu, debug Monitor, each keyboard shortcut). It fails if the deepest level leaves fewer than `MIN_MARGIN` banks free, if a routine returns at the wrong level, or if a new indirect call is missing from its table `INDIRECT`. Run `python3 bankdepth_test.py` (needs only `cc`, a few seconds) after changing Shell or Monitor code; every `FAIL` line says what to do, `--report` shows the deepest chains hop by hop and `--selftest` checks the test itself.
-* **`llist_test.asm`** — testbed for the sorted doubly-linked list (`../llist.asm`) used by the file browser: inserts 500 fixed test strings, prints them unsorted, ascending and descending. Runs headlessly.
-* **`dirbrowse_test.asm`** — development testbed for the directory browser (`../dirbrowse.asm`). Needs SD-card/FAT32 hardware devices, so it is meant for the MEGA65 hardware or a full-system simulation, not for the plain emulator.
-* **`keyboard_test.asm`** — development testbed for the MEGA65 keyboard driver (`../keyboard.asm`). Hardware-bound like `dirbrowse_test.asm`.
-
-String ROM tests
-----------------
-
-In a release build, `CORE/m2m-rom/make_rom.sh` assembles the firmware with `M2M/tools/asm_strrom.sh`: the strings between the marker comments `;STRROM_BEGIN` and `;STRROM_END` go into the string ROM (`CORE/m2m-rom/m2m-strings.rom`), and their labels become handles (see `../strrom.asm`). Two tests guard this build:
+All of them, one after the other, with one line per test:
 
 ```bash
-python3 M2M/rom/tests/strrom_test.py               # build + verify (about 10 s)
-python3 M2M/rom/tests/strrom_test.py --no-build    # verify the last build only
-python3 M2M/rom/tests/strrom_test.py --report      # also list the strings that are still in the firmware ROM
-python3 M2M/rom/tests/strrom_tool_test.py          # fixtures for asm_strrom.sh itself (about 6 s)
+python3 CORE/vhdl/test/suites.py all-fw fw
 ```
 
-**`strrom_test.py`** runs `make_rom.sh` and then verifies the artifacts without reusing anything of `asm_strrom.sh`, so it also proves on the Linux build machine (with another awk and another C preprocessor) that the build produced the right files. It assembles a reference firmware itself, with all strings in place, and runs four checks:
+`all-fw` names the folder of the logs (in the temporary folder of the
+system), `JOBS=4` in front gives the simulations four processes. This takes
+about ten minutes, most of it `browser_scroll_test.py`.
 
-* **strings** — every table entry between `STRROM$TAB` and `STRROM$TAB_END` leads to the same zero-terminated string in `m2m-strings.rom` as its label in the reference firmware; every label and every word of every marked section is covered.
-* **transform** — the listings of both builds contain the same source lines, except for the lines between the markers (removed) and the table lines behind `;STRROM_TABLE` (added). This proves that no other line was dropped or changed.
-* **layout** — `m2m-strings.rom` has `2**C_STRROM_ADDR_WIDTH` lines of two hexadecimal digits (`M2M/vhdl/qnice_wrapper.vhd`), no string crosses a 4k window, everything outside of the strings is zero, and strings only overlap where labels point into the same string in the sources.
-* **handles** — a lint over the firmware source as the assembler sees it: every use of a handle must reach a handle-aware routine (`SYSCALL(puts, 1)`, `LOG_STR`, `SCR$PRINTSTR`, `SCR$PRINTSTRXY`, `FATAL`, `FATAL_IDX`). The simple pattern (`MOVE <label>, R8`, then only instructions that leave R8 alone, then an unconditional call of a handle-aware routine) is accepted automatically. Every other use needs an entry in `ALLOWLIST` inside the test, which records the code around the use and the code it flows through (`PINS`); both were proven safe by hand. The lint also checks that the handle-aware routines still call `STRROM$OPEN` and `STRROM$CLOSE` and that the fatal callback of the menu is still `FATAL`.
+A single test runs from anywhere in the repository, for example
+`python3 M2M/rom/tests/keyrepeat_test.py`. A runner that passes ends with exit
+code 0 and says `RESULT: PASS`, `PASS` or `OK` in its last lines. Many have
+`--keep` (keep the work folder with the testbed and the traces) and
+`--no-mutants`; the header of each script lists its options.
 
-If the handle lint fails after you changed the firmware, read the message: either you passed a handle to code that needs a pointer (for example `strlen`, `strcpy`, `M2M$RPL_S`, `OPTM_LIVE_TEXT` or a direct `@Rx` read) — then move the string above the `;STRROM_BEGIN` marker — or you wrote a new, safe use that the lint cannot prove by itself — then check every consumer and add an `ALLOWLIST` entry. A failing pin means that code which carries handles changed; check the entries that name the pin in `via` again and update the pin.
+Many tests assemble in this folder, and the asm wrapper of QNICE uses a fixed
+temporary file. Do not run two of them at the same time in the same clone.
+`menu_test.py mutate` changes source files of the Shell while it runs and
+restores them at the end: do not edit anything while it runs.
 
-`--report` lists the strings that are still part of the firmware ROM, largest first, together with the reason why they stay there. Strings marked `CANDIDATE` only reach handle-aware routines and could move into the string ROM (a move saves the size of the string minus one table word).
+Which tests to run after which change:
+[firmware.md](../../../doc/developers/firmware.md), section "How to test a
+change". The whole group is cheap enough to run before every commit to the
+firmware.
 
-**`strrom_tool_test.py`** feeds `asm_strrom.sh` with about 50 small fixture programs: correct and broken marker structures, every kind of line between the markers, strings that fill, overflow and pad the 4k windows, CRLF line endings, special characters, wrong arguments, and a directory with a space in its name. Every broken fixture must end with exit code 1, an error that names the problem, and neither `<firmware>.rom` nor `<strings>.rom`; for every correct fixture the string ROM must match what the assembler produces with the strings in place. Run it after every change of `asm_strrom.sh`.
+## The tests
 
-Both tests write their temporary files into the system temporary directory; `strrom_test.py` regenerates the usual build artifacts in `CORE/m2m-rom`.
+Times are from an Apple M5 Max with the default number of jobs.
 
-The string ROM test (simulated hardware)
-----------------------------------------
+| Test | What it checks | Time | Needs |
+|---|---|---|---|
+| `menu_test.py run` | the menu engine of `menu.asm`, `menu_struct.asm` and `optm_deps.asm`: structure, submenus, dependencies, navigation, live texts, against the golden model (five testbeds) | 15 s | emulator |
+| `menu_test.py verify` | `config.vhd` and `mega65.vhd` against the golden model: `OPTM_SIZE`, `OPTM_DY`, every line, every `C_MENU_*` constant, the invisible settings, the menu heap, the size of the config file | 2 s | GHDL for the decoder bench of `config.vhd` (optional) |
+| `menu_test.py mutate` | that `run` and `verify` catch defects in the menu code, in `config.vhd`, `mega65.vhd` and the model | 18 min | emulator, GHDL |
+| `summary_test.py` | the `%s` summaries of the C64 menu (`Model:`, `Kernal:`, `Volume:`) | 1 s | emulator |
+| `cfm_test.py` | the register of the menu state (`M2M$CFM_ADDR`, `M2M$CFM_DATA`), the settings and their change detection | 10 s | GHDL |
+| `rosm_save_test.py` | the loop over the virtual drives in `ROSM_SAVE` | 10 s | emulator |
+| `config_file_test.py` | the invisible settings in the config file | 2 s | emulator |
+| `warnings_test.py` | the warning windows in front of settings with side effects | 1.5 min | emulator |
+| `shortcuts_test.py` | the keyboard shortcuts F9 to F14 | 1 s | emulator |
+| `next_disk_test.py` | "Next disk": which image of the folder comes next | 1 s | emulator |
+| `mount_reject_test.py` | a file that the core rejects changes neither the drive nor its menu line; `HM_KEYREAD` | 2 s | emulator |
+| `saving_text_test.py` | the menu line of a drive while it shows `<Saving>` | 10 s | emulator |
+| `hidden_redraw_test.py` | no redraw of the menu in an invisible shortcut session | 1 s | emulator |
+| `crt_unload_test.py` | unloading a `.crt` with Space | 30 s | emulator |
+| `jiffy_test.py` | the JiffyDOS report and the Kernal summary | 1 s | emulator |
+| `keyrepeat_test.py` | the key repeat of cursor up and cursor down | 10 s | emulator |
+| `browser_scroll_test.py` | how the file browser draws and scrolls its list | 4 to 6 min | nvc or GHDL |
+| `strrom_test.py` | the string ROM build of `make_rom.sh`: every handle, the layout, every use of a handle | 13 s | assembler |
+| `strrom_tool_test.py` | `M2M/tools/asm_strrom.sh` with 55 small programs, broken ones included | 5 s | assembler |
+| `strrom_sim_test.py` | the string ROM device, `STRROM$OPEN`, `STRROM$CLOSE` and the routines that print a handle | 20 s | GHDL |
+| `bankdepth_test.py` | the register bank depth of the Shell: the deepest call chain against the 64 banks of the hardware | 1 s | `cc` |
 
-**`strrom_sim_test.py`** is the regression gate for the string ROM: the firmware side in `../strrom.asm`, the build tool `M2M/tools/asm_strrom.sh` and the QNICE device `M2M$STRROM` in `M2M/vhdl/qnice_wrapper.vhd`. The QNICE emulator has no M2M devices, so this is the one test of this folder that does not run in the emulator. It runs on **simulated hardware** instead: [ghdl](https://github.com/ghdl/ghdl) simulates the real QNICE CPU inside the real `qnice_wrapper.vhd`, with the real device decoding and the real string ROM block RAM, preloaded from the very file that `asm_strrom.sh` has written. Still no MEGA65, no JTAG cable and no Vivado; if ghdl is not installed, the test says so and skips.
+Every runner explains in its header what it checks, how it works and what a
+failure means. Three testbeds have no runner:
 
-```bash
-python3 M2M/rom/tests/strrom_sim_test.py            # four simulations in parallel: one to two minutes
-python3 M2M/rom/tests/strrom_sim_test.py --jobs 1   # one simulation: about 2.5 minutes on an idle computer
-python3 M2M/rom/tests/strrom_sim_test.py --full     # every string through every output routine: 2.5 times the work
-```
+* `llist_test.asm` sorts 500 strings with `llist.asm` and prints them
+  unsorted, ascending and descending (see "Running a testbed by hand").
+* `dirbrowse_test.asm` reads a directory with `dirbrowse.asm`. It runs in the
+  emulator with an SD card image (option `-a`, see below) and asks for a path.
+* `keyboard_test.asm` needs the MEGA65: the emulator has no M2M keyboard and
+  no screen of the on-screen menu.
 
-Run it before you synthesize a bitstream after touching `strrom.asm`, `asm_strrom.sh`, the string ROM in `qnice_wrapper.vhd` or one of the routines that accept the handle of a string ROM string: `IO$PUTS` in `../monitor/io_library_m2m.asm`, `LOG_STR` in `../tools.asm` and `SCR$PRINTSTR` in `../screen.asm`.
+The folder `fullsystem/` runs the whole firmware on the simulated QNICE system,
+with scripted key presses and an SD card image. A scenario takes minutes, but it
+sees the whole menu, the SD card, the stack and the register banks of the real
+CPU: [fullsystem/README.md](fullsystem/README.md).
 
-The test consists of three files:
-
-* **`strrom_sim_test.asm`** — the firmware of the test. It is built exactly like the real firmware: as a release-style ROM with the QNICE Monitor at 0x0000, by `asm_strrom.sh` and with the address width that `qnice_wrapper.vhd` defines. It contains the real `../tools.asm` and `../screen.asm` and it does not check anything by itself: it reports what it reads from the string ROM and what the routines under test do, and the runner compares that with its own expectations.
-* **`strrom_sim_tb.vhd`** — the testbench around `qnice_wrapper`, with the video RAM of the on-screen menu instantiated and wired like in `av_pipeline.vhd` and `framework.vhd` and with a RAM as an example of a device of the core. It also contains a second architecture of the UART of QNICE that wraps the real one: this is how the firmware reports to the testbench (three write-only ports in the address range of the UART that the real UART ignores) and how the test gets around the 115,200 baud of the real UART, which costs 4,752 simulated clock cycles per character. A few strings are transmitted by the real UART and decoded from its pin; after that the firmware switches the wrapper to a turbo mode that takes the characters from the transmit register.
-* **`strrom_sim_test.py`** — the runner. It contains the **model**: a parser of its own for the string ROM sections of the preprocessed sources, a placement of its own (no string crosses a 4k window) and instruction-level models of `STRROM$OPEN`, `IO$PUTS`, `LOG_STR` and `SCR$PRINTSTR`. Every expected value is derived from the sources and compared twice: with the outputs of `asm_strrom.sh` before the simulation starts, and line by line with the output of the simulation while it runs.
-
-The string ROM of the test contains **every string ROM string of the Shell** — the runner collects the marked sections of all Shell sources, including the ones of the core in `CORE/m2m-rom/` — plus strings for the edge cases: the empty string, a single character, CR/LF, the special characters of `SCR$PRINTSTR`, labels in the middle of a string, characters above 0x7F, a string that ends at the last address of a 4k window, a string that is one character too long for the rest of its window and a string of 4095 characters that fills a whole window. The edge cases that depend on positions are created by filler strings whose lengths are computed on every run from the current lengths of the real strings (`strrom_sim_fixtures.asm`), so the test does not break when messages are added or changed. The runner prints the resulting layout and fails if an edge case got lost.
-
-What is checked:
-
-* **Build** — the string ROM image and the table of handles that `asm_strrom.sh` produces are equal to what the model derives from the sources, and the file names that the hardware opens are the outputs of `make_rom.sh`.
-* **Device** — every word of all 4k windows of the string ROM as QNICE reads it, the windows behind the end of the string ROM, and that write accesses are ignored.
-* **`STRROM$OPEN` and `STRROM$CLOSE`** — for every handle and for values at and around the limits of the table that are no handles: R8, the selected device and window, the stack pointer, the registers of the caller and the Carry and the Overflow flag, which neither routine may change (every value is tested with both flags set and with both flags clear), with twelve different devices and windows selected before the call, one of them a device that never answers in the testbench, so that an access to the 4k window at the wrong time gets stuck and is reported; nested calls; and every handle is read through `STRROM$OPEN` up to its terminator.
-* **`IO$PUTS`, `LOG_STR` and `SCR$PRINTSTR`** — the characters at the UART and in the video RAM (each write access and the content as the video output would read it), R8, the selected device and window and the stack pointer after the call; for `IO$PUTS` also the Carry and the Overflow flag, which it preserves (`LOG_STR` and `SCR$PRINTSTR` never did, so nothing is pinned there). Every handle runs through one of the three routines, the strings for the edge cases and the ordinary strings (in ROM, in RAM, in the window of a device of the core and in the window of `config.vhd`) through all of them. `--full` runs every handle through all three.
-
-The simulation is slow: about 20,000 clock cycles per second on an idle computer and a third of that when all cores are busy, and the test needs 2.9 million of them. Therefore the runner splits the work into simulations that run in parallel (`--jobs`, 1 to 5; the default is four on a computer with at least eight logical processors); the split is balanced by measured costs and each simulation gets its share of the test via a table in the firmware.
-
-When the test fails, it names the string, the routine and the first line that differs. For a closer look, `strrom_sim_job<N>.exp` and `strrom_sim_job<N>.got` contain the expected and the actual output of each simulation and can be compared with `diff`; `--keep` keeps the work directory of ghdl. All these files, the assembler outputs and `strrom_sim_fixtures.asm` are generated on every run.
-
-The strings of the test contain characters above 0x7F on purpose, so that all eight data bits of the string ROM are exercised. That only works because the build processes the sources byte by byte in the C locale (`LC_ALL=C`); the runner sets it for everything it starts.
-
-The file browser test (simulated hardware)
-------------------------------------------
-
-**`browser_scroll_test.py`** is the regression gate for the way the file browser draws and scrolls its list: `SELECT_FILE`, `SHOW_DIR` and `SELECT_LINE` in `../selectfile.asm` and `SCR$SCROLLINNER` and the other routines of `../screen.asm` (issue #273, specification: `doc/dev-scroll/SPEC.md`, section 3). A scroll by exactly one line goes through `_SCROLL_1LN`: `SCR$SCROLLINNER` moves the characters of the page by one line in the video RAM and clears the row that becomes free, and `SHOW_DIR` prints the one entry that appears; every other scroll clears the page and prints all entries again. The claim under test is that after any sequence of keys the screen and the state of the browser are exactly what a complete redraw gives. `SCR$SCROLLINNER` is the first code of the firmware that reads the video RAM, and the QNICE emulator has no video RAM, so this test runs on simulated hardware like `strrom_sim_test.py`: the real QNICE CPU inside the real `qnice_wrapper.vhd`, with the video RAM of the on-screen menu wired like in `framework.vhd` and `av_pipeline.vhd`. It uses [nvc](https://github.com/nickg/nvc) if it is installed, because nvc simulates this design about three times faster than ghdl (same results), and ghdl otherwise; without either it says so and skips.
-
-```bash
-python3 M2M/rom/tests/browser_scroll_test.py               # five simulations in parallel, then the mutants
-python3 M2M/rom/tests/browser_scroll_test.py --more        # longer random walks: about twice the work
-python3 M2M/rom/tests/browser_scroll_test.py --job 0 --keep  # only the job of the mutants; keep the work directory
-```
-
-Run it after touching `../selectfile.asm`, `../screen.asm`, `../llist.asm` or the video RAM path in `qnice_wrapper.vhd`, `framework.vhd` or `av_pipeline.vhd`.
-
-The test consists of three files:
-
-* **`browser_scroll_test.asm`** — the firmware of the test, built as a release-style ROM with the QNICE Monitor at 0x0000. It contains the real `../selectfile.asm`, `../screen.asm` and `../llist.asm`, `SAVE_DEVSEL` and `RESTORE_DEVSEL` of `../tools.asm`, `FRAME_FULLSCR` of `../shell.asm` and the strings of `../strings.asm` that the browser uses; the runner copies them into `browser_scroll_code.asm` for every build. Everything else that `SELECT_FILE` needs is a stub: `DIRBROWSE_READ` builds the list of the session on the heap with the layout of `_DIRBR_NEWELM` in `../dirbrowse.asm`, `KEYB$GETKEY` hands out the keys of a script, and `HANDLE_IO`, which the browser calls at the start of every round of its input loop, reports the state of the browser and asks the testbench for a dump of the video RAM. A session draws the frame like the Shell does before the browser runs, starts afresh at a given position or continues where the last session left the browser, and ends with Return on a file or with Run/Stop.
-* **`browser_scroll_tb.vhd`** — the testbench around `qnice_wrapper`. Like `strrom_sim_tb.vhd` it contains a second architecture of the UART with two write-only report ports; the UART reports itself always ready, so `SYSCALL(puts, 1)` costs no transmission time. A change of the second word of `M2M$CFD_DATA` makes it read the whole video RAM through port B, the port of the video output, and write the chunks that changed since the last dump.
-* **`browser_scroll_test.py`** — the runner: it generates the code, the lists and the key scripts, builds the firmware, runs the simulations in parallel (`--jobs`, at most 5) and compares.
-
-What is checked:
-
-* **Differential** — every job runs in two builds of the same sources: as they are, and as a reference in which the two branches to `_SCROLL_1LN` are removed, so that every scroll ends at the complete redraw (the runner stops if the pattern is not found exactly twice). After every key, at the moment the browser is back in its input loop, both builds must agree on both planes of the complete video RAM (2048 words, the frame and the words behind the screen included), `SCR$CUR_X` and `SCR$CUR_Y`, the selected device and 4k window, the registers `R1` to `R7` of the browser (count, rows, visible head, cursor row, shown count, absolute index, case), its stack pointer and register bank, and at the end of a session on what `SELECT_FILE` returns, the file name, the absolute index that it leaves on its stack, `FB_HEAD` and the stack pointer of the caller.
-* **Model** — the runner computes the same values independently from the list, the geometry and the keys: the frame, the names with the directory characters of the font, the ellipsis of names that are longer than a row, empty rows, the inverted selected row, the words behind the screen, and the movement of the cursor and the list as the code of `SELECT_FILE` defines it: the four cursor keys, Return on a file, Run/Stop, keys that the browser ignores, and the start in the middle of a list (`_S_BROWSE_START` case 2). Both builds are compared with it, so two builds that are wrong in the same way do not pass. The scripts contain no Return on a directory and no change of the SD card.
-* **Direct test of `SCR$SCROLLINNER`** — twelve calls with the complete video RAM filled with a pattern in which every cell differs: the geometry of the core in both directions (R8 = 1, -1, 0 and 2), windows with one and two inner rows, a narrow window and one of a single column. Every word of both planes is compared with the contract of section 3.2 of the specification (only the characters of the inner part move, the freed row is 0, the frame columns and the attributes stay), and so are all registers, two more register banks, the words below the stack pointer, the internal cursor and the selected device and window.
-* **Mutants** — 30 deliberate defects in `SCR$SCROLLINNER` and `_SCROLL_1LN` (lines, columns, direction, the freed row, the frame columns, the plane, the device and window, the register bank, the entry, row and column of the new line, the internal cursor, the reselection, the one-line path taken for a page scroll). Each mutant runs the job of the mutants until its first difference to the real build; all must be caught. The mutants that cannot be caught because the behavior stays the same are listed with their reason in the runner.
-* **Cost** — in a run of all jobs the real build must need less than 75 % of the clock cycles of the reference build (it needs 42 % in the default run and 56 % with `--more`): being cheaper than a complete redraw is what the one-line path is for, and a change that keeps the screen right but makes the scroll slow would otherwise pass.
-
-The lists use the geometry of the core (45 x 33 characters, 31 rows in the window of the browser): 30, 31, 32, 33, 62, 63 and 100 entries, with names of 1 and 2 characters, typical names, names of exactly the row width, one more, two more and far longer, short and long directories, and neighbors that differ in length. The scripts walk down from the first entry to the last and up again (every one-line scroll in both directions, and the keys that are ignored at the ends), page through every list in both directions (including the page scrolls by exactly one entry, which take the one-line path as well, and by other remainders), start in the middle of a list, press keys that the browser ignores, and walk randomly over all four cursor keys. A few sessions use windows of 1, 2 and 3 rows, with lists of 5, 6 and 8 entries, to reach the branches for small screens.
-
-The simulation costs time: a complete redraw of the page is 100,000 to 270,000 clock cycles, depending on the lengths of the names, and every scroll of the reference build is one, while a one-line scroll of the real build costs 20,000 to 30,000. nvc simulates this design at about 130,000 clock cycles per second and process, ghdl at about a third of that. The default run (1,813 keys) simulates about 117 million clock cycles (34 million in the real build, 82 million in the reference build) in five processes, plus the mutants, which stop at their first difference and take about a minute together. At 130,000 clock cycles per second and process the simulations take about three minutes; with all cores of the computer busy with other simulations the whole run took nine minutes. `--more` adds random walks of about 2,000 keys and roughly doubles the work. When a run fails, it names the session, the key and the first value or cell of the video RAM that differs; `--keep` keeps the work directory with the output of every simulation (`stdout.txt`). All generated files live in that work directory.
-
-Running a testbed manually
---------------------------
+## Running a testbed by hand
 
 ```bash
 ( cd M2M/rom/tests && ../../QNICE/assembler/asm llist_test.asm )
@@ -178,4 +132,122 @@ M2M/QNICE/emulator/qnice -b 0x8000 \
     M2M/QNICE/monitor/monitor.out M2M/rom/tests/llist_test.out < /dev/null
 ```
 
-`-b` loads the listed `.out` files, sets up SP/PC like the Monitor cold start and runs until `HALT` or stdin EOF. Programs that use `SYSCALL`s need `monitor.out` loaded alongside, as shown. A runaway program that never reads stdin spins forever, so wrap emulator calls in a timeout when scripting (`menu_test.py` does this for you).
+`-b` loads the `.out` files, sets the stack pointer like the cold start of the
+Monitor does, starts at the given address and runs until `HALT`, an error,
+CTRL-C or the end of the input (exit codes 0, 1, 130). A program that uses
+`SYSCALL` needs `monitor.out`. A program that runs away and never reads the
+input spins forever, so a script needs a timeout. `-a` followed by a file name
+attaches an SD card image; if the environment variable `QNICE_SD_LOG` names a
+file, the emulator writes one line per block access into it
+(`M2M/QNICE/test_programs/fat32_chain.py` builds card images in Python and
+judges a run by that log). If `qnice -h` does not mention `-b`, the emulator
+is older than the tests: build it again. The emulator has 256 register banks, the hardware
+64: only `bankdepth_test.py` notices when the firmware nests too deep.
+
+## Writing a new test
+
+A testbed starts at `0x8000`, includes the code under test, feeds it fixed
+data, prints the results with `SYSCALL(puthex, 1)` or `SYSCALL(puts, 1)` and
+ends with `SYSCALL(exit, 1)`. This one checks `M2M$CHK_EXT` of `../tools.asm`:
+
+```text
+#include "../../QNICE/dist_kit/sysdef.asm"
+#include "../../QNICE/dist_kit/monitor.def"
+
+                .ORG    0x8000
+
+                MOVE    NAME, R8                ; "GAME.D64" ends with ".D64"..
+                MOVE    EXT_D64, R9
+                RSUB    CHECK, 1
+                MOVE    NAME, R8                ; ..but not with ".CRT"
+                MOVE    EXT_CRT, R9
+                RSUB    CHECK, 1
+                SYSCALL(exit, 1)                ; back to the Monitor: the run ends
+
+CHECK           RSUB    M2M$CHK_EXT, 1          ; the routine under test
+                MOVE    SR, R8                  ; print the Carry flag (bit 2)
+                AND     0x0004, R8
+                SYSCALL(puthex, 1)
+                SYSCALL(crlf, 1)
+                RET
+
+NAME            .ASCII_W "GAME.D64"
+EXT_D64         .ASCII_W ".D64"
+EXT_CRT         .ASCII_W ".CRT"
+
+#include "chk_ext_code.asm"                     ; cut out of ../tools.asm
+```
+
+`tools.asm` needs many symbols of the Shell, so the runner cuts the routine
+out of it on every run, and the test always checks the code of today:
+
+```python
+#!/usr/bin/env python3
+import os, subprocess
+HERE = os.path.dirname(os.path.abspath(__file__))
+QNICE = os.path.join(HERE, "..", "..", "QNICE")
+
+src = open(os.path.join(HERE, "..", "tools.asm")).read()
+code = src[src.index("M2M$CHK_EXT     INCRB"):src.index("; M2M$RPL_S")]
+open(os.path.join(HERE, "chk_ext_code.asm"), "w").write(code)
+
+subprocess.run([os.path.join(QNICE, "assembler", "asm"), "chk_ext_test.asm"],
+               cwd=HERE, check=True, capture_output=True)
+r = subprocess.run([os.path.join(QNICE, "emulator", "qnice"), "-b", "0x8000",
+                    os.path.join(QNICE, "monitor", "monitor.out"),
+                    os.path.join(HERE, "chk_ext_test.out")],
+                   stdin=subprocess.DEVNULL, capture_output=True, text=True,
+                   timeout=30)
+got = r.stdout.split("QMON>")[0].split()
+print("RESULT: PASS" if got == ["0004", "0000"] else "RESULT: FAIL %s" % got)
+```
+
+The Monitor prints its prompt `QMON>` after the exit, so the runner cuts it
+off. A real test computes the expected output with a model of its own instead
+of a constant, checks that the registers of the caller survive, and applies
+mutants. Some rules that save time:
+
+* No apostrophes and no unpaired double quotes in comments: the asm wrapper
+  runs the C preprocessor, which takes them for character constants.
+* Generated files (`.out`, `.lis`, cut code, fixtures) belong into
+  `.gitignore` or into a temporary folder; a test that may run next to
+  another one should assemble in a folder of its own.
+* Add the new test to `CORE/vhdl/test/suites.py`, to the table above and to
+  [testing.md](../../../doc/developers/testing.md).
+
+## When the menu changes
+
+The golden model in `menu_test.py` describes the C64 menu a second time, in
+Python, and the tests compare `config.vhd`, `mega65.vhd` and the firmware with
+it. So every change of the menu is made twice.
+
+1. Change `OPTM_ITEMS` and `OPTM_GROUPS` in `CORE/vhdl/config.vhd`.
+2. Make the same change in `V6_MENU` at the top of `menu_test.py`: one tuple
+   `(label, group name or None, [flags])` per line of the menu, in the same
+   order. The flags are the `OPTM_G_*` names without the prefix (`STDSEL`,
+   `LINE`, `HEADLINE`, `SINGLESEL`, ...); a submenu starts with a line that
+   has `OPEN` instead of the flag list and ends with a line with `CLOSE`.
+   A new group gets its number in the dict `G`.
+3. A menu bit that `mega65.vhd` reads gets an entry in the table `C_MENU`:
+   name of the constant, group and position within the group. The model
+   computes the index, you never type it.
+4. `python3 M2M/rom/tests/menu_test.py vhdl` prints the size and the height of
+   the menu and every `C_MENU_*` constant. A new line moves the bits of all
+   lines behind it: take over `OPTM_SIZE`, `OPTM_DY` and the constants.
+5. `python3 M2M/rom/tests/menu_test.py verify` has to pass. It also checks
+   the menu heap, `MENU_HEAP_SIZE` in `CORE/m2m-rom/m2m-rom.asm`, and the
+   numbers in the comments above it and at the stack there: update them.
+   Enlarge the heap only when `verify` asks for it, every word of it is taken
+   from the file browser.
+6. `python3 M2M/rom/tests/menu_test.py run`. The key scripts `nav_script()`
+   and `nav4_script()` walk through the C64 menu. If a walk ends on another
+   line now, adapt the script; `until(key, line)` presses a key until the
+   cursor is on the given line.
+7. Run the tests that read the menu as well: `summary_test.py`,
+   `warnings_test.py`, `config_file_test.py`, and the bench
+   `CORE/vhdl/test/tb_hdmi_raw_menu`. `volume_indices()`,
+   `osm_scaling_range()` and `rrnet_range()` in `menu_test.py` read groups of
+   the model; adapt them when you change these groups.
+
+How the menu is defined and what the flags mean:
+[doc/developers/menu.md](../../../doc/developers/menu.md).

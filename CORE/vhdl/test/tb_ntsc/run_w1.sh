@@ -1,10 +1,12 @@
 #!/usr/bin/env bash
-# Runner for the NTSC clock benches (issue #181, doc/dev-ntsc/NTSC-SPEC.md 10.1).
+# Runner for the NTSC clock benches (GitHub issue #181). Background:
+# doc/developers/clocks-and-resets.md, sections "Four MMCMs and a clock multiplexer"
+# and "Who selects the clock".
 #
 #   CORE/vhdl/test/tb_ntsc/run_w1.sh [generics|speed|clk|all]
 #
 #   generics  the MMCM generics in CORE/vhdl/clk.vhd equal the table printed by
-#             doc/dev-ntsc/tools/ntsc_clocks.py --final
+#             CORE/vhdl/test/common/ntsc_clocks.py --final
 #   speed     tb_core_speed: the hr_core_speed process of CORE/vhdl/mega65.vhd
 #             (the copy in the bench must equal the process in mega65.vhd), plus
 #             a mutant with the PAL polarity in NTSC that the bench must reject
@@ -14,10 +16,12 @@
 # Environment: GHDL (default /usr/local/bin/ghdl).
 # Prints every bench output and a final "RESULT: PASS" or "RESULT: FAIL ..."
 # line; exit status 0 only on PASS. Build products go to a temporary directory.
+#
+# done by sy2002 in 2026 and licensed under GPL v3
 set -u
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 REPO="$(cd "$HERE/../../../.." && pwd -P)"
-STUBS="$REPO/doc/dev-ntsc/tools/stubs"
+STUBS="$REPO/CORE/vhdl/test/common/stubs"
 GHDL="${GHDL:-/usr/local/bin/ghdl}"
 WHAT="${1:-all}"
 FLAGS=(--std=08 -frelaxed)
@@ -38,7 +42,7 @@ if [ "$WHAT" = "generics" ] || [ "$WHAT" = "all" ]; then
    python3 - "$REPO" <<'EOF' || note_fail generics
 import re, subprocess, sys
 repo = sys.argv[1]
-tbl = subprocess.run([sys.executable, repo + "/doc/dev-ntsc/tools/ntsc_clocks.py", "--final"],
+tbl = subprocess.run([sys.executable, repo + "/CORE/vhdl/test/common/ntsc_clocks.py", "--final"],
                      capture_output=True, text=True, check=True).stdout
 want = {m.group(1): (m.group(2), m.group(3), m.group(4))
         for m in re.finditer(r"\((i_clk_c64_\w+)\)\s+([\d.]+)\s+(\d+)\s+([\d.]+)", tbl)}

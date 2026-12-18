@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Runner of tb_hdmi_raw_wiring: the genlock wiring of digital_pipeline.vhd
-# (issue #184, doc/dev-hdmi-raw/SPEC.md section 5.1; README.md in this folder).
+# (GitHub issue #184), see README.md
 #
 #   CORE/vhdl/test/tb_hdmi_raw_wiring/run.sh [all|SCENARIO ...|mutants]
 #
@@ -15,13 +15,15 @@
 # default 2), KEEP (keep the build directory). Prints the checker output and a
 # final "RESULT: PASS" or "RESULT: FAIL ..." line; exit status 0 only on PASS.
 # About 10 minutes for "all" and 20 minutes for "mutants" with two jobs.
+#
+# done by sy2002 in 2026 and licensed under GPL v3
 set -u
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 REPO="$(cd "$HERE/../../../.." && pwd -P)"
 GHDL="${GHDL:-/usr/local/bin/ghdl}"
 JOBS="${JOBS:-2}"
 FLAGS=(--std=08 -frelaxed -fsynopsys)
-TOOLS="$REPO/doc/dev-ntsc/tools"
+TOOLS="$REPO/CORE/vhdl/test/common"
 AV="$REPO/M2M/vhdl/av_pipeline"
 HDMI="$REPO/M2M/vhdl/controllers/HDMI"
 FONT="$REPO/M2M/font/Anikki-16x16-m2m.rom"

@@ -1,50 +1,29 @@
 -------------------------------------------------------------------------------
--- tb_physical_1581_rdahead.vhd
+-- tb_physical_1581_rdahead.vhd: unit test of the read-ahead engine
 --
--- Unit test of physical_1581_rdahead, the read-ahead buffer of the physical
--- internal 1581 (issue #257). The engine is driven with a synthetic record
--- stream (the decoder's strobes, no flux), with short timeouts
--- (G_DAM_TIMEOUT_CYC = 40, G_DATA_WD_CYC = 3000), and every rule of the
--- engine has a check that fails when the rule is broken:
---   * off after reset; records are ignored while off; arm_i starts the hunt
---     and is ignored in every other state,
---   * an ID becomes the candidate only with a good CRC and N = 2, and the
---     candidate is latched at id_valid_i,
---   * the DAM timeout to the clock; a second candidate replaces the first and
---     reloads the timer; any other ID drops the candidate,
---   * a data mark while busy_i is high is skipped and leaves the held sector
---     alone; busy_i has no other effect,
---   * the held sector falls with the data mark of the next capture, not with
---     its ID; a capture that fails after that leaves nothing held,
---   * 512 bytes and a good CRC are held with the candidate's C/H/R/N and the
---     deleted flag of the data_end_i clock; 511 bytes, 513 bytes, a bad CRC,
---     an ID inside the field, a second data mark and the data watchdog (to
---     the clock) are not,
---   * a held sector is released G_DATA_WD_CYC after its own data mark, to
---     the clock: the data mark of the next capture starts that time anew, a
---     skipped data mark and a candidate ID do not; the release leaves the
---     candidate, the engine and the bytes of the buffer alone, and busy_i
---     keeps protecting the buffer when nothing is held any more,
---   * consume_i releases the held sector, the engine keeps running, and it
---     wins over a capture that completes in the same clock,
---   * kill_i and rst_i in every state, as a level, together with arm_i and
---     together with a completing capture,
---   * the read port: registered, returns the captured bytes, and keeps them
---     across kill_i (the controller finishes a copy it has started).
--- The data bus and the ID bus carry other values outside their strobes, so an
--- engine that samples them at the wrong time fails as well.
+-- physical_1581_rdahead (real RTL) on a synthetic record stream (the strobes
+-- of the decoder, no flux), with G_DAM_TIMEOUT_CYC = 40, G_DATA_WD_CYC = 3000:
+--   * off after reset, records ignored while off, arm_i only starts a hunt
+--   * candidate: an ID with a good CRC and N = 2, latched at id_valid_i
+--   * DAM timeout to the clock; a second candidate replaces the first
+--   * a data mark while busy_i is high is skipped and leaves the buffer alone
+--   * the held sector falls with the data mark of the next capture
+--   * held: 512 bytes, good CRC, with C, H, R, N and the deleted flag; not:
+--     511 or 513 bytes, bad CRC, an ID or a mark in the field, the watchdog
+--   * release G_DATA_WD_CYC after its own data mark, to the clock
+--   * consume_i releases, also against a capture that ends in the same clock
+--   * kill_i and rst_i in every state, as a level, with arm_i, with a capture
+--   * the read port is registered and keeps its bytes across kill_i
+-- The buses carry other values outside their strobes. A failed check reports
+-- "FAIL <tag>" and the run goes on; the last line is the verdict.
+-- Details: doc/developers/the-1581-book.md, section "The read-ahead buffer"
 --
--- A failed check reports "FAIL <tag>" and the run goes on, so one run names
--- every check a broken engine violates; the last line is the verdict.
---
--- Run (B = absolute scratch workdir, from a scratch directory):
---   ghdl -a --std=08 --workdir=B \
---     CORE/vhdl/physical_1581/physical_1581_pkg.vhd \
---     CORE/vhdl/physical_1581/physical_1581_rdahead.vhd \
+-- Run (B = absolute work folder, from the root of the repository):
+--   ghdl -a --std=08 --workdir=B CORE/vhdl/physical_1581/physical_1581_{pkg,rdahead}.vhd \
 --     CORE/vhdl/test/tb_physical_1581_controller/tb_physical_1581_rdahead.vhd
 --   ghdl --elab-run --std=08 --workdir=B tb_physical_1581_rdahead
 --
--- C64MEGA65 project, GPLv3.
+-- done by sy2002 in 2026 and licensed under GPL v3
 -------------------------------------------------------------------------------
 library ieee;
 use ieee.std_logic_1164.all;
@@ -450,7 +429,7 @@ begin
     chk(held(5, 0, 4, 2, '0'), "P9 held C_WD clocks after its own data mark");
     step;                                          -- clock C_WD + 1 of sector 4
     chk(hold_v = '0', "P10 released in the next clock (the skipped data mark did not start the time anew)");
-    -- busy_i protects the buffer also when nothing is held any more: the time
+    -- busy_i protects the buffer also when nothing is held: the time
     -- of a sector can run out while the controller copies it
     busy <= '1';
     send_id(5, 0, 7, 2, '1');

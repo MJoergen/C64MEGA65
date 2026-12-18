@@ -1,36 +1,27 @@
 -------------------------------------------------------------------------------
--- tb_window_av: av_pipeline with the 16-entry video mode vector (issues #181, #184)
+-- tb_window_av: av_pipeline with the 16-entry video mode vector (GitHub issues #181, #184)
 --
--- Elaborates and runs the real M2M/vhdl/av_pipeline/av_pipeline.vhd (and with
--- it digital_pipeline, analog_pipeline, crop, vga_to_hdmi, ...) with the
--- VIDEO_MODE_VECTOR of framework.vhd. The concurrent assertions of
--- digital_pipeline run at time 0, so a vector that violates them is reported.
+-- Runs the real M2M/vhdl/av_pipeline/av_pipeline.vhd (and with it digital_pipeline,
+-- analog_pipeline, crop, vga_to_hdmi, ...) with the VIDEO_MODE_VECTOR of
+-- framework.vhd. The concurrent assertions of digital_pipeline run at time 0, so a
+-- vector that violates them is reported.
 --
--- Stimulus: every member of video_mode_type, zoom-in off and on, and with
--- zoom-in off the OSM scaling indices 0 .. 8 (one-hot, as the Shell drives
--- them). Each step holds for 2 us, long enough for the QNICE inputs to cross
--- into the video and HDMI clock domains, and is marked on tb_phase:
+-- Stimulus: every member of video_mode_type, zoom-in off and on, and with zoom-in off
+-- the OSM scaling indices 0 to 8 (one-hot, as the Shell drives them). Each step holds
+-- for 2 us, long enough for the QNICE inputs to cross into the video and HDMI clock
+-- domains, and is marked on tb_phase = 1000 + 100 * mode + 10 * zoom + scaling index.
+-- run_w2.sh dumps the signals of interest into a VCD (GHDL 5.1 resolves no external
+-- names at run time), and common/w2_checks.py --window-vcd compares them at the end
+-- of every step with its own model: picture rectangle, mode record, line length,
+-- OSM shift and scaling, crop window.
 --
---   tb_phase = 1000 + 100 * mode + 10 * zoom + scaling index
+-- ascal, video_overlay and serialiser_10to1_selectio are stand-ins with their real
+-- entity declarations (common/w2_standin.py), csync is an XOR of the two syncs.
+-- tb_osm_place.vhd simulates the real video_overlay. The genlock is real, but the
+-- scaler stand-in gives it no syncs, so it never stretches a line here (it has
+-- benches of its own). Prints "SIMULATION DONE" at the end.
 --
--- run_w2.sh dumps the internal signals of interest into a VCD file and
--- doc/dev-ntsc/tools/w2_checks.py (option --window-vcd) compares them at the
--- end of every step with doc/dev-ntsc/NTSC-SPEC.md sections 6.3, 6.5, 6.7,
--- 6.8 and 7.4. (ghdl 5.1 resolves no VHDL-2008 external names at run time,
--- hence the VCD.)
---
--- ghdl cannot elaborate three sub-entities that are not under test here
--- (ascal, video_overlay, serialiser_10to1_selectio, see
--- doc/dev-ntsc/tools/w2_standin.py); run_w2.sh replaces them with generated
--- stand-ins that keep their entity declarations, and csync (SystemVerilog)
--- with an XOR of the two syncs. The real video_overlay and vga_osm are
--- simulated by tb_osm_place.vhd. The genlock of the raw modes is the real
--- hdmi_genlock.vhd; the scaler stand-in gives it no syncs, so it never
--- stretches a line and the line length that reaches the scaler is the one of
--- the mode record in every mode (the genlock has benches of its own, and
--- tb_hdmi_raw_wiring runs it with a model of the scaler's output timing).
---
--- Prints "SIMULATION DONE" at the end.
+-- done by sy2002 in 2026 and licensed under GPL v3
 -------------------------------------------------------------------------------
 
 library ieee;

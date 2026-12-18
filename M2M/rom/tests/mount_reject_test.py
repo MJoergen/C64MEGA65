@@ -1,57 +1,38 @@
 #!/usr/bin/env python3
 """
-Headless test: a file that the core rejects changes neither the mounted image
-nor its menu line (HANDLE_MOUNTING and LOAD_IMAGE in M2M/rom/shell.asm).
+Emulator test: a file that the core rejects changes neither the mounted image
+nor its menu line (HANDLE_MOUNTING and LOAD_IMAGE in M2M/rom/shell.asm), and
+HM_KEYREAD is set where the user is asked for a key and nowhere else.
 
-When the user selects a file, LOAD_IMAGE asks the core callback
-PREP_LOAD_IMAGE whether it accepts the file (the C64 core rejects a disk
-image of the wrong size and a .crt that is too large). As long as the core
-has not accepted the file, nothing may change:
+LOAD_IMAGE asks the core (PREP_LOAD_IMAGE) whether it accepts the file; the
+C64 core rejects a disk image of the wrong size and a .crt that is too large.
+As long as the core has not accepted the file, nothing may change:
 
-  * The file handle of a virtual drive (HNDL_VD_FILES) must not be opened
-    with the file. FLUSH_CACHE writes the drive back through this handle: if
-    a rejected file were opened with it, the drive would keep its old image,
-    but the next save of the core would overwrite the rejected file, in the
-    size of the rejected file. So LOAD_IMAGE checks a disk image with the
-    scratch file handle _DIRBR_FH first.
-  * The menu line (the slot of the drive or CRT/ROM in OPTM_HEAP and its
-    "%s is replaced" flag) must keep the name of what is really mounted or
-    loaded, so HANDLE_MOUNTING writes it only after LOAD_IMAGE succeeded.
+  * The file handle of the drive (HNDL_VD_FILES) is not opened with the file.
+    FLUSH_CACHE writes the drive back through this handle, so with a rejected
+    file in it the next save would overwrite that file. That is why
+    LOAD_IMAGE checks a disk image with the scratch handle _DIRBR_FH first.
+  * The menu line (the slot in OPTM_HEAP and its "%s is replaced" flag) keeps
+    the name of what is really mounted or loaded: HANDLE_MOUNTING writes it
+    only after LOAD_IMAGE succeeded.
 
-The test also checks HM_KEYREAD, the flag that tells HELP_MENU whether an
-invisible session of a keyboard shortcut read a key of the user: HANDLE_MOUNTING
-sets it before the file browser, before the error window of a failed SD card
-mount and before the error window of a failed LOAD_IMAGE, and nowhere else.
+HM_KEYREAD tells HELP_MENU whether an invisible session of a keyboard
+shortcut read a key: HANDLE_MOUNTING sets it before the file browser and
+before the error windows of a failed SD card mount and of a failed
+LOAD_IMAGE.
 
-The script cuts the real code out of the sources on every run: all of
-HANDLE_MOUNTING and LOAD_IMAGE without the progress bar and the copy loop
-(its head up to the progress bar and its end from _LI_FREAD_EOF on). It links
-the code against stubs that print every access to the file system (f32_fopen
-with the file handle it gets, f32_mnt_sd), to the core (PREP_LOAD_IMAGE with
-handle, context and menu group, UNLOAD_CRTROM), to the hardware (CSR of the
-CRT/ROM devices, VD_STROBE_IM) and to the menu (OPTM_SET, OPTM_SHOW, the error
-message on the screen, and _OPTM_GK_MNT with the value of OPTM_DIRECT: after a
-CRT/ROM load it brings the lines and menu bits of the drives in line with
-their mount status, also in direct mode); the two stubs that read a key of
-the user (the file browser and the wait for Space) print HM_KEYREAD. The
-keyboard register of the wait for Return is a variable of the testbed. The
-script runs one session
-of cases in the QNICE emulator: a mounted, an empty and a preselected drive
-(VD_NEXT_DISK, direct mode), a loaded and an empty CRT/ROM line, rejected
-files with and without a message followed by Run/Stop or by an accepted file,
-names that fit into the menu line exactly or that are cut with an ellipsis,
-files that cannot be opened, and the paths that read no key: a drive that is
-still saving, unmounting a drive and unloading a CRT/ROM with Space, each
-with HM_KEYREAD clear and set at the start, and a failed SD card mount
-followed by a preselected file. After every case the testbed prints the
-registers, the file size in every file handle (which file it holds), the
-mount status, the CRT/ROM load flags, HM_KEYREAD, the folder of VD_NEXT_DISK
-(VD_NXT_INFO) and every menu line slot word by word. An independent model of
-the intended behavior computes the expected output. Then the script applies
-mutants to the extracted code, among them the reversal of each of the two
-halves of the fix, a missing or misplaced HM_KEYREAD, and a call of
-_OPTM_GK_MNT that is missing or skipped in direct mode; each mutant must make
-the comparison fail.
+The script cuts HANDLE_MOUNTING and LOAD_IMAGE (without the progress bar and
+the copy loop) out of the sources on every run and links them against stubs
+that print every access to the file system, the core, the hardware and the
+menu. CASES runs mounted, empty and preselected drives (Next disk, direct
+mode), CRT/ROM lines, rejected files with and without a message, names that
+fit exactly or get an ellipsis, files that cannot be opened, and the paths
+that read no key. After every case the testbed prints the registers, the file
+in every handle, mount status, load flags, HM_KEYREAD, VD_NXT_INFO and every
+menu line slot; an independent model computes the expected output. Then the
+MUTANTS (the scratch handle check removed, the menu line written too early,
+HM_KEYREAD missing or misplaced, _OPTM_GK_MNT missing or skipped in direct
+mode) must each make the comparison fail.
 
 Usage:  python3 mount_reject_test.py        (ends with "RESULT: PASS")
 Needs:  the QNICE assembler, emulator and monitor.out, see README.md.
@@ -1222,7 +1203,7 @@ def replace(part, *pairs):
 I = "\n" + " " * 16      # a new line of code, indented like shell.asm
 
 MUTANTS = [
-    # the reversal of the two halves of the fix and of both together
+    # the scratch handle check removed, the menu line written too early, both
     ("unfixed_load_image", unfix_load_image),
     ("unfixed_handle_mounting", unfix_handle_mounting),
     ("unfixed_both", unfix_both),

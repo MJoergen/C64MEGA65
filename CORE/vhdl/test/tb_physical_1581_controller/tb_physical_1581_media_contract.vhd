@@ -1,90 +1,41 @@
 -------------------------------------------------------------------------------
--- Focused media-state/Read-Address compatibility regression (issues #90, #257).
+-- tb_physical_1581_media_contract.vhd: READY, disk change latch, Read Address
 --
--- Proves the media-state contract of the controller and one Read Address rule:
---   * READY (media_ready) asserts with the first index edge of a motor-on
---     interval, for every medium: cold, restarted, changed, re-enabled. The
---     stock 1581 ROM examines READY 0.80 to 0.83 s after it switched the motor
---     on, and the mechanism can take more than 0.6 s to its first index pulse
---     (0.63 to 0.67 s on an R6, issue #257); a second edge 0.2 s later can
---     come after the exam. An edge that arrives while the motor is off does
---     not count; an edge that arrives while the head steps does;
---   * READY does not depend on the disk-change latch: on the mechanism they
---     are separate lines, and the ROM reads them separately;
---   * READY stays up without a gap while index edges keep coming, and it
---     falls with the motor request, when the drive is disabled, and when no
---     edge arrived for two maximum periods of settled time: the time in which
---     the step engine works or the head has not settled does not count, and
---     the interval starts anew when the head has settled. A mechanism that
---     withholds its index pulses while it steps (and for a hold time after
---     the last step) therefore keeps READY up;
---   * the disk-change latch is set by the raw line, by reset and by disable,
---     and only a step with the line released clears it;
---   * while READY is still up after a disk was taken out during a train,
---     nothing reaches the drive: a Read Sector ends at once with "disk
---     changed" and without a byte, a Write Sector opens no gate and ends when
---     READY falls;
---   * physical Read Address ignores the F011 formatter's CRC-valid sector-11
---     ID and returns the following stock-compatible sector 1.
+-- Checks the media state of physical_1581_controller (real RTL) clock by clock:
+--   * READY rises with the first index edge of a motor-on interval (also one
+--     that comes during a step), for every disk: cold, restarted, changed,
+--     re-enabled; an edge while the motor is off does not count
+--   * READY falls with the motor request, on disable, and after two maximum
+--     index periods of settled time without an edge; time in which the head
+--     steps or settles does not count, so a mechanism that hides its index
+--     pulses while it steps keeps READY up
+--   * READY does not look at the disk change latch; the latch is set by the
+--     line, by reset and by disable, and only a step without the line clears it
+--   * a disk pulled during a train: while READY is still up, a Read Sector ends
+--     at once with "disk changed", a Write Sector opens no write gate
+--   * Read Address skips the CRC-valid sector 11 ID of the F011 formatter
+-- Part 1 (dut) drives INDEX and RDATA directly with short times. Part 2 (dut2)
+-- runs at 1/K2 of the production times with mech_model_1581 and G_IDX_HIDE
+-- (comments and C_TRAINS give production times, p2() scales them). ready_ref
+-- checks the rule from the controller's own inputs; pins1_p and its twin check
+-- head_settled and READY against the pins and the generics.
+-- Run: run_tb_media_contract.sh. Result: "ALL TESTS PASSED"; the first failed
+-- check ends the run.
+-- Details: doc/developers/the-1581-book.md, section "READY and its traps"
 --
--- Two controllers run side by side, each on a clock of its own that stops
--- when its part is done:
---   * part 1, dut: the small cases with INDEX and RDATA driven directly and
---     short times. Its step recovery (0.5 ms) is longer than its settle time
---     (2 clocks), so at the end of every step only the step engine holds the
---     interval.
---   * part 2, dut2: every time of the controller at 1/K2 of production (the
---     settle time longer than the step recovery, as in production), with the
---     mechanism model mech_model_1581 and its option G_IDX_HIDE. A motor
---     restart and a disable with a cleared change latch come first, then the
---     disk taken out during a train (with the read and the write above) and
---     at rest, steps without a disk, the first index edge of a motor-on
---     interval during a train, and at the end the table of step trains
---     (C_TRAINS). The comments and the table give
---     times at production scale; p2() converts them. The index pulse of the
---     model is 400 us wide at every scale, because the controller accepts an
---     index pulse only after 200 us.
---   * ready_ref: the READY rule in clocked form, checked in every clock of
---     both controllers (see the entity below). It takes the controller's own
---     enable, motor request, index edge, step phase and head_settled as its
---     inputs, so it checks the logic of the rule in every clock, but a defect
---     in what feeds those inputs (the settle timer, the step engine, the
---     reset branch) would be repeated by it. The checks below do not take
---     them from the controller:
---   * anchored to the pins and the generics, in both parts: head_settled is
---     low at every leading edge of a STEP pulse and rises exactly
---     G_SETTLE_CYC clocks after the trailing edge of the last one (a rise in
---     reset or disable excepted); READY rises only in the clock after a
---     clock in which the controller took an index edge; and wherever READY
---     has to fall by staleness, it falls in the very clock that the rule
---     gives from the last index edge, from the trailing edge of the last
---     STEP pulse plus the step recovery or the settle time, or from a
---     re-enable without a step (part 1: after an edge, after a step, after
---     a re-enable with a side change in between; part 2: a disk taken out
---     during a train and at rest). The windows of expect_ready and
---     expect_idle check the rest of the cases at the level of the stimulus.
---
--- The first failed check ends the run with a failure, so the last line
--- "ALL TESTS PASSED" is only reached when every check held.
--- run_tb_media_contract.sh runs the bench and the mutants of the controller
--- that it has to reject.
+-- done by sy2002 in 2026 and licensed under GPL v3
 -------------------------------------------------------------------------------
 
 -------------------------------------------------------------------------------
--- ready_ref: the READY rule of physical_1581_controller in clocked form. Its
--- inputs are what the controller sees in the same clock: reset, its enable,
--- the synchronized motor request (f_motora_o low), the filtered index edge,
--- the phase of the step engine and head_settled. It compares media_ready in
--- every clock with the rule:
---   * READY rises in the clock after a clock with the motor request on and
---     an index edge since the motor request rose (an edge is counted from the
---     clock after it, and the edge itself may come during a step);
---   * READY falls in the clock after: reset, disable, the motor request off,
---     or the clock in which the settled time without an index edge has
---     reached G_LIM clocks; it falls in no other case;
---   * the settled time counts the clocks with the motor request on, the step
---     engine idle and the head settled; an index edge, a step or the settle
---     time after it, and the motor request off start it anew from zero.
+-- ready_ref: the READY rule in clocked form, with the inputs the controller
+-- sees in the same clock (reset, enable, motor request, filtered index edge,
+-- step phase, head_settled). Compared with media_ready in every clock:
+--   * rises in the clock after a clock with the motor on and an index edge
+--     since the motor request rose
+--   * falls in the clock after reset, disable, motor off, or G_LIM settled
+--     clocks without an index edge, and in no other case
+--   * settled clocks: motor on, step engine idle, head settled; an index edge,
+--     a step, its settle time and motor off restart the count at zero
 -------------------------------------------------------------------------------
 library ieee;
 use ieee.std_logic_1164.all;
@@ -352,12 +303,11 @@ begin
     end if;
   end process;
 
-  -- Checks anchored to the pins and the generics, independent of the rule's
-  -- inputs that ready_ref takes from the controller: head_settled is low at
-  -- every leading edge of a STEP pulse and rises exactly G_SETTLE_CYC clocks
-  -- after the trailing edge of the last one (a rise in reset or disable
-  -- excepted), and READY rises only in the clock after a clock with an index
-  -- edge.
+  -- Checks against the pins and the generics, not against the inputs that
+  -- ready_ref takes from the controller: head_settled is low at every leading
+  -- edge of a STEP pulse and rises G_SETTLE_CYC clocks after the trailing edge
+  -- of the last one (except in reset or disable), and READY rises only in the
+  -- clock after a clock with an index edge.
   pins1_p : process (f_step, head_settled, media_ready)
   begin
     if rising_edge(f_step) then
@@ -476,12 +426,11 @@ begin
     do_step;
     check(change_latched = '0', "power-up change latch did not clear");
 
-    -- The staleness interval counts settled time only: a step 10 ms after
-    -- the last edge starts it anew when the step engine has finished (here
-    -- the recovery of 0.5 ms outlasts the settle time). Taken from the pin
-    -- and the generics: the engine acknowledges G_STEP_REC_CYC + 1 clocks
-    -- after the trailing edge of the STEP pulse, the count runs from the
-    -- clock after that, and ready falls when it has reached the limit.
+    -- Only settled time counts: a step 10 ms after the last edge restarts the
+    -- interval when the step engine is done (here the recovery of 0.5 ms is
+    -- longer than the settle time). From the pin: the acknowledge comes
+    -- G_STEP_REC_CYC + 1 clocks after the end of the STEP pulse, the count
+    -- runs from the clock after it.
     pulse_index;
     wait for 10 ms;
     do_step;
@@ -525,10 +474,9 @@ begin
     pulse_index;
     check(media_ready = '1', "medium not ready again after the pulses returned");
 
-    -- Motor restart: ready falls with the motor request. An index edge that
-    -- arrives while the motor is off does not count, the restart alone does
-    -- not make the drive ready, and the first fresh edge does, even if
-    -- spindle acceleration delays that edge beyond the staleness interval.
+    -- Motor restart: ready falls with the motor request. An edge while the
+    -- motor is off does not count, the first edge after the restart does,
+    -- even if it comes later than the staleness interval.
     cia_motor_on <= '0'; wait for 2 us;
     check(media_ready = '0', "ready remained set with motor off");
     expect_idle <= '1';
@@ -539,11 +487,9 @@ begin
     pulse_index;
     check(media_ready = '1', "restarted medium not ready after its delayed first index");
 
-    -- Disk change with the motor off (the case of issue #257: a disk is
-    -- inserted while the drive is idle). The raw line sets the latch and
-    -- holds it; the replacement medium is ready with its first index edge
-    -- while the latch is still set, and only the step with the line released
-    -- clears the latch.
+    -- Disk change with the motor off (GitHub issue #257). The line sets the
+    -- latch; the new disk is ready with its first index edge while the latch
+    -- is still set, and only a step with the line released clears it.
     cia_motor_on <= '0';
     f_change <= '0'; wait for 2 us;
     check(change_latched = '1', "disk change did not latch");
@@ -571,9 +517,9 @@ begin
     wait for 2 us;
     expect_ready <= '0';
 
-    -- Disabling the physical path re-arms the latch (an image/internal source
-    -- switch presents as a disk change) and drops ready; after the re-enable
-    -- the first index edge makes the drive ready again.
+    -- Disable sets the latch (a switch between image and internal drive is a
+    -- disk change for the DOS) and drops ready; after the re-enable the first
+    -- index edge makes the drive ready again.
     phys_active <= '0'; wait for 2 us;
     check(media_ready = '0', "ready remained set while disabled");
     check(change_latched = '1', "disable did not re-arm disk change");
@@ -595,8 +541,8 @@ begin
     do_step;
     check(change_latched = '0', "step did not clear re-enable change latch");
 
-    -- Issue Read Address, then put a valid F011 sector-11 ID followed by a
-    -- normal sector-1 ID on the wire.  Production must ignore 11 and return 1.
+    -- Read Address with a valid sector 11 ID of the F011 formatter, then a
+    -- normal ID of sector 1 on the wire: the controller returns sector 1
     prev_done := rd_done;
     wait until rising_edge(clk);
     rd_req <= not rd_req;
@@ -664,7 +610,7 @@ begin
   mech2 : entity work.mech_model_1581
     generic map (
       G_INDEX_PERIOD => 200 ms / K2,
-      G_INDEX_LOW    => 400 us,
+      G_INDEX_LOW    => 400 us,           -- not scaled: the inputs accept INDEX after 200 us
       G_IDX_HIDE     => true
     )
     port map (
@@ -827,9 +773,8 @@ begin
     expect_ready2 <= '1';
 
     -- A disk taken out during a train (100 ms after the last index edge, 10
-    -- of 39 steps at 6 ms done): READY stays up until 500 ms after the head
-    -- has settled (18 ms after the trailing edge of the last step pulse) and
-    -- falls then, not earlier and not later.
+    -- of 39 steps at 6 ms done): READY falls 500 ms after the head has
+    -- settled (18 ms after the end of the last step pulse), to the clock.
     wait_idx2(p2(450 ms), "before the pull during a train");
     wait for p2(100 ms);
     cfg_hide2 <= p2(6 ms + 18 ms);
@@ -844,9 +789,9 @@ begin
     -- clocks after the trailing edge (the step engine is idle long before)
     t_exp := last_step_end + (C2_SETTLE + 1 + C2_LIM) * C_CLK;
     -- While READY is still up, nothing reaches the drive: a Read Sector ends
-    -- at once with "disk changed" and without a byte (the read engine aborts
-    -- on the level of the change line), and a Write Sector opens no gate (no
-    -- sector header without a disk) and ends when READY falls.
+    -- at once with "disk changed" and no byte (on the level of the change
+    -- line), a Write Sector finds no header, opens no gate and ends when
+    -- READY falls.
     wait for last_step_end + (C2_SETTLE + 10) * C_CLK - now;
     check(media_ready2 = '1' and head_settled2 = '1', "READY not up after the head settled (pull during a train)");
     prev_done := rd_done2;
@@ -894,10 +839,9 @@ begin
     wait for p2(18 ms + 600 ms);
     expect_idle2 <= '0';
 
-    -- The disk comes back; then, on a mechanism that delivers its index
-    -- pulses while it steps, the first index edge after a motor restart
-    -- comes during a train of 80 steps at 12 ms and makes the drive ready at
-    -- once.
+    -- The disk comes back. On a mechanism that does not hide its index
+    -- pulses, the first edge after a motor restart comes during a train of
+    -- 80 steps at 12 ms and makes the drive ready at once.
     cfg_present2 <= '1'; cfg_change2 <= '0';
     wait_idx2(p2(450 ms), "after the second return of the disk");
     motor2 <= '0';

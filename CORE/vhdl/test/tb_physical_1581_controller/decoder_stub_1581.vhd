@@ -1,30 +1,24 @@
 -------------------------------------------------------------------------------
--- decoder_stub_1581.vhd
+-- decoder_stub_1581.vhd: stand-in for physical_1581_mfm_decoder (simulation only)
 --
--- Test-only stand-in for physical_1581_mfm_decoder: the same entity name, the
--- same generics and the same ports, but no flux path. The record stream that
--- the decoder would deliver (ID fields, data marks, payload bytes, data ends)
--- comes from the signals of the package decoder_stub_1581_pkg, which a
--- testbench drives; the stub only passes them on. The controller is analyzed
--- against this entity unchanged, so a bench can place every record to the
--- clock and run the controller's read FSM without simulating the flux path.
+-- Same entity name, generics and ports as the real decoder, but no flux path:
+-- the bench drives the record stream through the signals of
+-- decoder_stub_1581_pkg and the stub passes it on. So a bench can place every
+-- record to the clock and run the read state machine of the unchanged
+-- controller without simulating flux.
 --
--- The bench that drives the package has to keep the timing of the real
--- decoder where the controller depends on it: every output is a register
--- (assign it right after a clock edge), id_valid_o, data_start_o,
--- data_byte_valid_o and data_end_o are one-clock pulses that never coincide,
--- the ID fields are valid in the id_valid_o clock, data_crc_ok_o and
--- data_deleted_o in the data_end_o clock (data_deleted_o keeps its value
--- until the next data_end_o, also across a reset), and a reset (rst_i, the
--- controller's dec_rst) ends the record under way without a data_end_o. The
--- stub reports rst_i back through the package (ds_rst) for that purpose.
+-- The bench has to keep the timing of the real decoder: all outputs are
+-- registers, id_valid_o, data_start_o, data_byte_valid_o and data_end_o are
+-- one-clock pulses that never coincide, data_crc_ok_o and data_deleted_o are
+-- valid with data_end_o (data_deleted_o holds until the next one, also across
+-- a reset), and a reset ends the record under way without data_end_o. The stub
+-- reports rst_i (the controller's dec_rst) back as ds_rst.
 --
--- NEVER analyze this file into a library together with the real
--- physical_1581_mfm_decoder.vhd: both declare the entity
--- physical_1581_mfm_decoder, and whichever is analyzed last silently
--- replaces the other. Use a library of its own (run_tb_rdahead_ctl.sh does).
+-- CAUTION: Never analyze this file into the same library as the real
+-- physical_1581_mfm_decoder.vhd: the one analyzed last silently replaces the
+-- other. run_tb_rdahead_ctl.sh uses a library of its own.
 --
--- C64MEGA65 project, GPLv3.
+-- done by sy2002 in 2026 and licensed under GPL v3
 -------------------------------------------------------------------------------
 library ieee;
 use ieee.std_logic_1164.all;

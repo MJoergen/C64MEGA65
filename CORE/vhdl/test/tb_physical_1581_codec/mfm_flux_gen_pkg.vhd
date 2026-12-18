@@ -1,18 +1,17 @@
 -------------------------------------------------------------------------------
--- mfm_flux_gen_pkg.vhd   (simulation only)
+-- mfm_flux_gen_pkg.vhd: DD-MFM flux generator for the benches (simulation only)
 --
--- Synthetic DD-MFM flux generator for physical_1581 codec testbenches. Drives an
--- active-low RDATA signal: one ~0.4 us low pulse at every MFM channel-bit "1"
--- (flux transition), channel half-cells 2 us apart, so leading-edge-to-leading-
--- edge gaps come out as the valid 4/6/8 us intervals.
+-- Drives an active-low RDATA signal like a floppy drive: a 0.4 us low pulse
+-- for every MFM channel bit "1", half-cells 2 us apart, so the gaps between
+-- the falling edges are 4, 6 and 8 us.
 --
--- Encoding: standard IBM MFM. For an ordinary data byte, each data bit d (MSB
--- first) is preceded by clock bit c = NOT(prev_data OR d); transitions occur at
--- half-cells whose channel bit is '1'. Address-mark A1 uses the fixed raw word
--- 0x4489 (missing clock) whose gap sequence is long,med,long,med = the sync
--- pattern the decoder locks onto; after A1, prev_data = 1 (A1 data = 0xA1).
+-- Encoding: standard IBM MFM. Each data bit d (MSB first) is preceded by the
+-- clock bit c = NOT(prev_data OR d). The sync byte A1 is the raw word 0x4489
+-- with its missing clock: gaps long, medium, long, medium. After it,
+-- prev_data = 1 (A1 data = 0xA1).
+-- Details: doc/developers/the-1581-book.md, section "MFM"
 --
--- Verified analytically against the decoder's "10011001" sync detection.
+-- done by sy2002 in 2026 and licensed under GPL v3
 -------------------------------------------------------------------------------
 library ieee;
 use ieee.std_logic_1164.all;
@@ -37,23 +36,21 @@ package mfm_flux_gen_pkg is
 
   -- Emit a missing-clock A1 whose five flux transitions (half-cells 1, 5, 8,
   -- 12 and 15 of raw 0x4489) are displaced by d(1) .. d(5) (positive = later):
-  -- the peak shift of one weak recording. A1_WEAK reproduces the first sync
-  -- byte of the ID of sector 7, cylinder 77, H=1 of issue #257 part E: after
-  -- a 00 byte its intervals are 6.47, 6.88, 6.75, 7.80 and 5.60 us, and the
-  -- 6.88 us long interval falls below the midpoint 3.5 * 2 us.
+  -- the peak shift of one weak recording. A1_WEAK is the first sync byte of
+  -- the ID of sector 7, cylinder 77, H=1 of a real disk that stopped a
+  -- format (GitHub issue #257): after a 00 byte its intervals are 6.47, 6.88,
+  -- 6.75, 7.80 and 5.60 us, and the long 6.88 us falls below 3.5 * 2 us.
   type a1_shift_t is array (1 to 5) of time;
   constant A1_WEAK : a1_shift_t := (470 ns, -650 ns, 100 ns, -100 ns, -500 ns);
   procedure mfm_a1_shift(signal rdata : out std_logic; prev_data : inout std_logic;
                          d : in a1_shift_t);
 
-  -- Emit one data byte like mfm_byte, but inject a RUNT double edge right
-  -- after the byte's first flux transition: the legitimate low pulse is split
-  -- by a 60 ns glitchy high spike, so a spurious second falling edge follows
-  -- the legit one after 160 ns = 8 controller cycles -- below C_GAP_GLITCH
-  -- (16, round 11), modeling the GAP_MIN = 0x0001 hardware evidence. The gaps
-  -- stage must merge it (runt_o pulse, no gap emitted), so the decoder sees
-  -- only clean full-length gaps -- WITHOUT the filter the split gap pair falls
-  -- below the shortest valid window and kills the field via a class-11 error.
+  -- Emit one data byte like mfm_byte, but split the low pulse of its first
+  -- flux transition with a 60 ns high spike: a second falling edge follows
+  -- 160 ns (8 controller cycles) later, below C_GAP_GLITCH. Real drives do
+  -- this (GAP_MIN = 0x0001 in a dump). The gaps stage has to merge the runt
+  -- (runt_o, no gap emitted); without the merge the field dies with an
+  -- invalid gap.
   procedure mfm_byte_runt(signal rdata : out std_logic;
                           b            : in  unsigned(7 downto 0);
                           prev_data    : inout std_logic);
@@ -69,42 +66,17 @@ package mfm_flux_gen_pkg is
     return unsigned;
 
   -----------------------------------------------------------------------------
-  -- Write-splice junk model (issue #90 round 13)
-  --
-  -- Models the garbage flux a write splice leaves on the medium (write-gate
-  -- turn-off transient + partially erased residue of earlier writes + AGC/
-  -- read-channel settling): a burst of gaps with junk lengths, including
-  -- fluxless stretches. Three profiles, driven by a deterministic 16-bit
-  -- LFSR (no real randomness):
-  --
-  --   * junk_splice_rand: 28..36 pseudo-random gaps spanning [130..480]
-  --     cycles plus two fluxless stretches. Naive splice garbage; it turned
-  --     out to be TOO TAME to reproduce the round-12 hardware failure (all
-  --     classifiers survive it: enough gaps land outside every acceptance
-  --     profile, so the pipeline keeps re-syncing loudly).
-  --
-  --   * junk_splice_chain: the profile that DOES reproduce the hardware
-  --     failure gap-exact, derived from what the round-12 acceptance uniquely
-  --     swallows: random junk, a fluxless stretch, a run of ~205-cycle
-  --     short-ish gaps (walks the round-12 estimate up a little, exactly what
-  --     coherent splice residue does), then an alternating ~446/~344 chain --
-  --     which the no-dead-band round-12 classifier reads as the A1 sync gap
-  --     pattern long,med,long,med (false syncs every two gaps; three arm the
-  --     decoder) -- and a 224/446 tail whose decoded bits spell the FB data
-  --     mark, opening a bogus 512-byte data field that eats the following
-  --     sector. The OLD fixed windows reject every chain element loudly
-  --     (446..450 is beyond C_GAP_LONG_HI = 445; 344 is inside the 343..354
-  --     dead-band), which is precisely why round 11 read the post-splice
-  --     sector fine and round 12 deterministically lost it.
-  --
-  --   * junk_splice_spaced: three non-overlapping false A1 candidates with
-  --     the correct short separators and a fake FB tail. Candidate spacing
-  --     alone accepts it. Each L,M,L,M candidate totals 1580 cycles rather
-  --     than the 14*est complete-word span of raw A1, so production rejects
-  --     it without narrowing individual adaptive gap windows.
-  --
-  -- The last entry of a profile is the boundary gap to the first real flux
-  -- transition that follows the junk (the caller emits it as the final wait).
+  -- Write-splice junk: gaps of random lengths and stretches without flux, as
+  -- a write splice leaves them on the disk. From a 16-bit LFSR, so every run
+  -- is the same. The last entry is the gap to the first real flux transition.
+  --   rand    28..36 gaps of 130..480 cycles, two stretches without flux:
+  --           plain junk that every decoder survives
+  --   chain   junk, 14 gaps of 205, then 446/344 four times (A1 candidates
+  --           every two gaps) and a tail that decodes to FB: a decoder
+  --           without sync qualification opens a false data field
+  --   spaced  three false candidates exactly five gaps apart and an FB tail:
+  --           the spacing is right, the span is not (1580 instead of 1400)
+  -- Details: doc/developers/the-1581-book.md, section "Qualifying the sync mark"
   -----------------------------------------------------------------------------
   type nat_arr is array (natural range <>) of natural;
   constant JUNK_MAX : natural := 63;
@@ -251,7 +223,7 @@ package body mfm_flux_gen_pkg is
   end function;
 
   -----------------------------------------------------------------------------
-  -- write-splice junk model (round 13) -- see package declaration
+  -- write-splice junk, see the package declaration
   -----------------------------------------------------------------------------
   function lfsr16_step(x : natural) return natural is
     variable v  : unsigned(15 downto 0) := to_unsigned(x mod 65536, 16);
@@ -297,24 +269,22 @@ package body mfm_flux_gen_pkg is
     -- a fluxless stretch (class 11 everywhere -> re-seeds the adaptive est)
     s := lfsr16_step(s);
     r.g(i) := 1100 + (s mod 500);  i := i + 1;
-    -- four medium/long-ish values: deliberately NOT short-class, so the
-    -- round-13 preamble-run gate cannot be banked by what follows
+    -- four medium or long values, no short ones: the zero-run counter of a
+    -- decoder that syncs only after a zero run must not start here
     for k in 1 to 4 loop
       s      := lfsr16_step(s);
       r.g(i) := 251 + (s mod 230);
       i      := i + 1;
     end loop;
-    -- 14 short-ish gaps (~205): coherent residue that walks the round-12
-    -- estimate up by ~1.75 cycles -- and stays BELOW the round-13
-    -- C_QUANT_SYNC_RUN = 16 threshold, so the gate stays closed
+    -- 14 short gaps of 205: residue that walks the estimate up by about
+    -- 1.75 cycles, and fewer than C_QUANT_SYNC_RUN = 16, so no zero run
     for k in 1 to 14 loop
       r.g(i) := 205;  i := i + 1;
     end loop;
-    -- the killer: ~446/~344 alternation = the A1 sync gap pattern
-    -- long,med,long,med under the round-12 no-dead-band acceptance
-    -- (deviations +46/+44 <= est/2), while the OLD windows reject BOTH
-    -- (446 > C_GAP_LONG_HI = 445; 344 inside the 343..354 dead-band).
-    -- Four pairs -> false syncs after gaps 4, 6 and 8 -> decoder armed.
+    -- 446/344 alternating: long, medium, long, medium for the adaptive
+    -- windows (off by +46/+44, within est/2), invalid for the fixed windows
+    -- (446 > C_GAP_LONG_HI = 445, 344 in the dead band 343..354).
+    -- Four pairs: candidates after gaps 4, 6 and 8.
     for k in 1 to 4 loop
       r.g(i) := 446;  i := i + 1;
       r.g(i) := 344;  i := i + 1;
@@ -340,11 +310,9 @@ package body mfm_flux_gen_pkg is
     variable i  : natural := 0;
     variable np : natural;
   begin
-    -- This adversarial profile closes the hole left by checking only coarse
-    -- classes and candidate spacing. It places three L,M,L,M candidates
-    -- exactly five gaps apart, with the real SHORT inter-A1 separators. Each
-    -- candidate is class-valid, but its four gaps total 1580 cycles instead
-    -- of the approximately 14*est = 1400-cycle span of a real raw A1 word.
+    -- Three L,M,L,M candidates exactly five gaps apart, with the short
+    -- separators of a real train. Each gap has a valid class, but the four
+    -- gaps of a candidate sum to 1580 cycles instead of 14 * est = 1400.
     s := lfsr16_step(s);
     np := 8 + (s mod 5);
     for k in 1 to np loop

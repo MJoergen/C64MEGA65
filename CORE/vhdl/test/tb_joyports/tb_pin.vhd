@@ -1,16 +1,13 @@
 ----------------------------------------------------------------------------------
 -- Bi-directional joystick ports (GitHub issue #98): model of one digital line of a joystick socket
 --
--- A line has a pull-up and nothing that drives it high (RESEARCH-board.md section 2). It is low
--- while the board pulls it (board_n = '0', the output enable of the open-drain driver) and while a
--- device pulls it (dev_n = '0'), and for a rise time after the last of them released it; then it is
--- high. The rise time is drawn anew for every release, uniformly from rise_min_i to rise_max_i (both
--- inputs, so that a bench can change them between scenarios); a pull during the rise keeps the line
--- low and starts the next rise at its release. The fall is immediate: the falling edge of the board's
--- driver takes 17 to 39 ns, and an immediate fall is the earliest echo of the board's own pull-down.
+-- A line has a pull-up and nothing that drives it high. It is low while the board (board_n_i, the
+-- output enable of the open-drain driver) or a device (dev_n_i) pulls it, and for a rise time after
+-- the last release. The rise time is drawn anew for every release, uniformly from rise_min_i to
+-- rise_max_i; a pull during the rise starts the next rise at its release. The fall is immediate
+-- (the driver of the board needs 17 to 39 ns), which gives the earliest echo of the own pull-down.
 --
--- releases_o counts the releases that ended with the line high, rise_last_o is the rise time of the
--- last of them (for the coverage checks of the benches).
+-- releases_o and rise_last_o are for the coverage checks of the benches.
 --
 -- done by sy2002 in 2026 and licensed under GPL v3
 ----------------------------------------------------------------------------------

@@ -1,3 +1,10 @@
+# Bench of sw_cartridge_wrapper.vhd and cartridge.vhd: "make sim" assembles snappy.s into snappy.crt
+# (cc65), puts it into the HyperRAM model, lets qnice_sim.vhd start the parser and runs the cartridge on
+# the 65C02 of core_sim.vhd, with GHDL. Another .crt: set CRT_DIR and CRT_FILE. Needs the clone of
+# MJoergen/65c02 next to the repository and fransschreuder/xpm_vhdl (XPM_TOP_DIR).
+#
+# done by MJoergen in 2023 - 2026 and licensed under GPL v3
+
 SRC += ../../crt_parser.vhd
 SRC += ../../crt_cacher.vhd
 SRC += ../../crt_loader.vhd

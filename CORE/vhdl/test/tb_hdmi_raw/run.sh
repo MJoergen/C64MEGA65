@@ -1,19 +1,19 @@
 #!/usr/bin/env bash
 # --------------------------------------------------------------------------------------------------
-# Bench for the "Raw" HDMI modes (issue #184) with the real scaler, see README.md
+# Bench for the "Raw" HDMI modes (GitHub issue #184) with the real scaler, see README.md
 #
 #   CORE/vhdl/test/tb_hdmi_raw/run.sh [quick|full|extra] [--keep]
 #
 # Builds tb_hdmi_raw.vhd with the real M2M/vhdl/av_pipeline/ascal.vhd (two start-up expressions
-# rewritten for GHDL, see README.md), M2M/vhdl/av_pipeline/crop.vhd and
-# M2M/vhdl/av_pipeline/hdmi_genlock.vhd, runs the simulations of the chosen set and evaluates them.
+# rewritten for the simulators, see below), crop.vhd and hdmi_genlock.vhd, runs the simulations of
+# the chosen set and evaluates them.
 #
 # Ends with "RESULT: PASS" (exit status 0) or "RESULT: FAIL ..." (exit status 1).
 # Requirements: GHDL 5.1.1 (/usr/local/bin/ghdl or $GHDL), python3; nvc 1.21 (or $NVC) if present:
 # SIM=nvc (the default when nvc is found) runs the simulations with nvc, about ten times faster,
-# and the full set also runs a reference configuration with both simulators, whose results
-# (a hash over every output of the scaler in every clock) must be equal; SIM=ghdl runs everything
-# with GHDL. JOBS (default 3) sets the number of parallel simulations. Runtimes: see README.md.
+# and the full set also runs one configuration with both simulators, whose hashes over every output
+# of the scaler in every clock must be equal; SIM=ghdl runs everything with GHDL. JOBS (default 3)
+# sets the number of parallel simulations, GENLOCK another file for the genlock entity.
 #
 # done by sy2002 in 2026 and licensed under GPL v3
 # --------------------------------------------------------------------------------------------------
@@ -54,7 +54,7 @@ START=$(date +%s)
 # --------------------------------------------------------------------------------------------------
 # GHDL copy of ascal.vhd: two expressions that are negative for a moment after the start (while the
 # scaler has not yet seen an input picture) are written with the modulo wrap that the hardware
-# performs anyway. GHDL would otherwise stop with a bound check failure. Nothing else changes.
+# performs anyway. GHDL and nvc would otherwise stop with a bound check failure. Nothing else changes.
 # --------------------------------------------------------------------------------------------------
 python3 - "$REPO/M2M/vhdl/av_pipeline/ascal.vhd" "$BUILD/ascal_ghdl.vhd" <<'PYEOF' || { echo "RESULT: FAIL: the GHDL patch of ascal.vhd does not apply"; exit 1; }
 import sys
@@ -113,7 +113,7 @@ def m(std, ht, hss, hse, hd, vt, vss, vse, vd, hmin, hmax, vmin, vmax, clk, khz)
     return dict(std=std, ht=ht, hss=hss, hse=hse, hd=hd, vt=vt, vss=vss, vse=vse, vd=vd,
                 hmin=hmin, hmax=hmax, vmin=vmin, vmax=vmax, half=half(*clk), khz=khz)
 MODES = {
-    # raw modes (SPEC.md section 4)
+    # raw modes (video_modes_pkg.vhd)
     "pal720":    m("PAL", 1980, 1720, 1760, 1280, 750, 725, 730, 720, 160, 1119, 0, 719, (67, 90), 74444),
     "pal576":    m("PAL", 864, 732, 796, 720, 624, 580, 585, 576, 0, 719, 0, 575, (227, 840), 27023),
     "pal576_54": m("PAL", 864, 732, 796, 720, 624, 580, 585, 576, 0, 719, 18, 558, (227, 840), 27023),
@@ -183,7 +183,7 @@ def run(name, expect, mode, frames, d0_ms=2.0, crop=False, raw=True, target=None
     if not raw:
         g += ["-gG_D_STEP=-1"]                    # standard mode: d drifts with the rate difference
     if dcheck and raw:
-        # SPEC 5.3: locked from target - 1024; no stretch up to target + band, band = 1.25 x target
+        # genlock: locked from target - 1024; no stretch up to target + band, band = 1.25 x target
         tg = 2 * md["khz"]
         g += ["-gG_D_LO=%d" % (tg - 1024), "-gG_D_HI=%d" % (tg + tg + tg // 4 - 1)]
     if mem == "slow":

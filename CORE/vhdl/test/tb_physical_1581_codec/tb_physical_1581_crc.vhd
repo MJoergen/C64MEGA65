@@ -1,17 +1,19 @@
 -------------------------------------------------------------------------------
--- tb_physical_1581_crc.vhd
+-- tb_physical_1581_crc.vhd: bench of physical_1581_crc (real RTL)
 --
--- Self-checking GHDL testbench for physical_1581_crc.
--- Verifies CRC-16/CCITT-FALSE known vectors and the zero-residue property:
+-- Known vectors of CRC-16/CCITT-FALSE and the zero residue:
 --   * A1 A1 A1            -> 0xCDB4
 --   * A1 A1 A1 FE         -> 0xB230
 --   * A1 A1 A1 FB         -> 0xE295
 --   * "123456789"         -> 0x29B1   (standard CCITT-FALSE check value)
---   * field + stored CRC  -> 0x0000   (zero residue for ID and data phases)
+--   * ID field + its CRC  -> 0x0000   (zero residue)
 --
 -- Run:  ghdl -a --std=08 physical_1581_pkg.vhd physical_1581_crc.vhd tb_physical_1581_crc.vhd
 --       ghdl -e --std=08 tb_physical_1581_crc
 --       ghdl -r --std=08 tb_physical_1581_crc
+-- Result: "ALL TESTS PASSED" and no error report (a test that fails reports one).
+--
+-- done by sy2002 in 2026 and licensed under GPL v3
 -------------------------------------------------------------------------------
 library ieee;
 use ieee.std_logic_1164.all;

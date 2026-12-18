@@ -1,67 +1,54 @@
 #!/usr/bin/env python3
-"""wr_twin.py - independent twin of the physical 1581 write path (issue #244).
+"""wr_twin.py: second implementation of the write path of the internal 1581
 
-A second implementation of the write serialization rules of WRITE-SPEC
-5.5/5.6, written from the rules and not from the HDL, used to check the flux
-that tb_physical_1581_write.vhd leaves in the writable mechanism model
-(mech_model_1581, G_WRITABLE):
+Written from the rules and not from the HDL. It checks the flux that
+tb_physical_1581_write.vhd leaves in mech_model_1581 (G_WRITABLE). The rules:
 
   * MFM: channel word c7 d7 c6 d6 ... c0 d0 per byte, c_i = not d_(i+1) and
-    not d_i with d_8 the last data bit of the previous byte, carried across
-    every byte boundary (sync words and CRC bytes included) and 0 at the
-    start of a session; A1 sync = 0x4489 (carried bit afterwards 1), C2 sync
-    = 0x5224 (carried bit afterwards 0); channel bits leave MSB first.
-  * CRC-16/CCITT-FALSE (poly 0x1021, init 0xFFFF). Write Sector: preset at
-    the first A1, fed A1 A1 A1 DAM data[512], emitted high byte first, then
-    one FF. Write Track tokens: F5 = A1 sync (preset when the previous token
-    was not F5), F6 = C2 sync (fed), F7 = CRC high + low (two words), any
-    other token a plain byte (fed).
-  * Cell 100 cycles at 50 MHz, the falling WDATA edge of a '1' channel bit
-    at cycle 50 of its cell, +/-7 cycles of precompensation: the direction
-    comes from the wall-clock table of the MEGA65 core's floppy writer
-    (AExp .research/RESEARCH-write-mega65-core.md section 4; written bit in
-    the middle of a 7-bit neighbourhood, old -> new left -> right):
+    not d_i, with d_8 the last data bit of the byte before, carried across
+    every byte (also sync and CRC) and 0 at the start of a session. A1 sync =
+    0x4489 (carried bit 1 afterwards), C2 sync = 0x5224 (carried bit 0).
+  * CRC-16/CCITT (poly 0x1021, init 0xFFFF). Write Sector: preset at the first
+    A1, fed A1 A1 A1 DAM data[512], high byte first, then one FF. Write Track
+    tokens: F5 = A1 sync (preset if the token before was not F5), F6 = C2 sync
+    (fed), F7 = the two CRC bytes, every other token a byte (fed).
+  * A cell is 100 cycles at 50 MHz, the WDATA fall of a '1' at cycle 50 of its
+    cell, +/-7 cycles of precompensation, by the table of the floppy writer of
+    the MEGA65 core (bit in the middle of 7, older bits left):
         0101000 early   1001000 early   0001000 none
         0101010 none    1001010 late    0001010 late
         0101001 early   1001001 none    0001001 late    others none
-    A bit whose 7-bit neighbourhood reaches outside its session is not
-    shifted (the boundary rule).
-  * Edge k of a window sits at (wstart + 100*c + launch) mod t_rev, where
-    wstart is the model's WGATE-fall position (the model samples the gate
-    and WDATA in the same clock, so its one-clock sampling delay cancels).
+    A bit whose 7 bits reach outside its session is not shifted.
+  * Edge k of a window sits at (wstart + 100*c + launch) mod t_rev, wstart =
+    the position of the WGATE fall in the model.
 
 Inputs (written by the bench):
   dump    '# meta t_rev=.. cell=.. slot=.. cyl=.. side=.. seed_key=.. windows=..'
           'G <gen> <open_pos> <len_cycles>'   one per WGATE window of the track
           'E <pos> <gen>'                     final flux (gen 0 = seed)
-          'P <pos>'                           the seed as laid (pre-seed)
+          'P <pos>'                           the seed as laid
   stream  'S gen=<gen> kind=sector|track precomp=0|1 [dam=FB|F8]'
           'D <hex payload, 512 bytes>'  or  'T <hex tokens>'
 
-Verdicts, each failing the run:
-  V1  window length: sector = 531 words x 1600 cycles exactly; track = the
-      window is a prefix of the token stream's words, cut at a cell boundary
-      (+/-1 cycle: the cut closes WGATE in the boundary clock)
-  V2  every expected edge of a window exists in the final flux with that
-      window's generation within +/-1 cycle, and every final edge of that
-      generation is expected (edge for edge)
-  V3  no seed edge survives inside any written span
-  V4  outside the written spans the final flux equals the pre-seed exactly
-  V5  intervals between consecutive edges inside a span are 200/300/400
-      +/- 16 cycles (legal MFM)
-  D   an independent decoder (own quantiser, own sync search, own byte
-      assembly and CRC) over the final flux reports every record (ID C/H/R/N
-      + ID CRC, DAM, data CRC); the data field written in each sector window
-      must decode with a good CRC and the stream's payload, and every ID on
-      the track must have a good CRC (the splices did not damage an ID)
+Checks, each one fails the run:
+  V1  window length: a sector 531 words x 1600 cycles; a track a prefix of
+      its token stream, cut at a cell boundary (+/-1 cycle)
+  V2  every expected edge of a window is in the final flux with the window's
+      generation (+/-1 cycle), and no other edge of that generation is
+  V3  no seed edge survives inside a written span
+  V4  outside the written spans the flux equals the seed
+  V5  intervals inside a span are 200/300/400 +/- 16 cycles
+  D   a decoder of its own finds every record; each written data field has a
+      good CRC and the payload of the stream, and every ID has a good CRC
 
---flip-precomp predicts with every window's precomp flag inverted; the bench
-runner uses it as a red control (it must fail where the flag mattered).
---selftest runs the twin's own red controls.
+--flip-precomp inverts the precomp flag of every window (run_tb_write.sh uses
+it as a red control: it has to fail). --selftest runs the own red controls.
 
 Usage:
   wr_twin.py --stream S --dump D [--flip-precomp] [--quiet]
   wr_twin.py --selftest
+
+done by sy2002 in 2026 and licensed under GPL v3
 """
 
 import sys
@@ -464,7 +451,7 @@ def selftest():
     payload = [rnd.randrange(256) for _ in range(512)]
     ref_words = sector_words(payload)
     assert len(ref_words) == SECTOR_WORDS
-    # anchors
+    # known values
     e = Enc()
     for i in range(3):
         e.a1(i == 0)
@@ -530,7 +517,7 @@ def selftest():
         print("selftest FAIL: track tokens F5/F7"); ok = False
     toks_bad = [0x4E] * 4 + [0x00] * 12 + [0xF5] * 3 + [0xFE, 1, 0, 3, 2, 0xF7]
     e = Enc()
-    for t in toks_bad:                       # F5 presetting on every token (mutant iv)
+    for t in toks_bad:                       # a twin that presets on every F5 token
         if t == 0xF5:
             e.a1(True)
         elif t == 0xF7:

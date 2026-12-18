@@ -1,31 +1,28 @@
 -------------------------------------------------------------------------------
--- tb_physical_1581_controller.vhd
+-- tb_physical_1581_controller.vhd: read operations of the controller in a loop
 --
--- Closed-loop functional test of physical_1581_controller: controller +
--- physical_1581_rdfifo (read-byte stream) + mech_model_1581 (the mechanism).
--- The controller drives motor/select/side/step to the model; the model spins,
--- moves its head on STEP, and emits real DD-MFM flux for the current cylinder/
--- side. The test issues drive-domain requests over the toggle ABI and checks:
---   * media becomes ready
---   * Read Sector (cyl0,sec1) returns RES_OK and all 512 bytes == golden payload
---   * Read Address returns the current cylinder's C/N and 6 bytes
---   * Verify (cyl0) returns RES_OK
---   * a Type-I Step In moves the head to cyl1; Read Sector (cyl1,sec1) matches
---   * Read Sector for a non-existent sector returns RNF
---   * every completion carries the sequence tag of ITS OWN request on
---     rd_done_seq_o (delivery v2 C3; do_read bumps the tag per request)
---   * a request toggled while the engine is BUSY is latched (pending-request
---     latch, delivery v2 C2) and served afterwards: two back-to-back requests
---     produce two completions with their respective tags and payloads
---   * an abort (persistent disk change) with a pending request latched: both
---     ops complete with their own tags, the two done toggles are spaced by at
---     least 8 controller cycles (round 10 F5, so the fdc-side two-sample
---     synchronizer cannot swallow them), and the engine recovers afterwards
---   * rd_done_seq_o only ever changes on the same cycle as a rd_done toggle
---     (round 10 F4, continuous monitor over the whole run)
+-- Real RTL: physical_1581_controller and physical_1581_rdfifo. Model:
+-- mech_model_1581, which spins, steps and sends DD-MFM flux in real time. The
+-- bench plays fdc1772.v and sends requests over the toggle interface:
+--   * READY comes; Read Sector returns RES_OK and the golden 512 bytes
+--   * Read Address returns C and N of the current cylinder; Verify is RES_OK
+--   * a step in moves the head to cylinder 1; Read Sector there matches
+--   * a sector that does not exist gives RNF
+--   * every done carries the tag of its own request; a request sent while the
+--     controller is busy is latched and served afterwards
+--   * an abort by a disk change with a latched request: both end with their
+--     own tags, the done toggles are at least 8 clocks apart (fdc1772.v
+--     samples them twice), and the controller recovers
+--   * rd_done_seq_o only changes together with a done toggle (monitor)
+-- The controller's timing generics are scaled down where they wait for index
+-- pulses; the flux itself runs at its real 2 us cells. Runs about 34 min.
 --
--- Controller timing generics are scaled so only INDEX-paced behavior costs real
--- sim time (flux is emitted at true 2 us MFM timing and cannot be sped up).
+-- Run: analyze the physical_1581 tree, the test packages, mech_model_1581 and
+--   this file (regression_1581/reg_setup.sh does it), then
+--   ghdl --elab-run --std=08 --workdir=B tb_physical_1581_controller --assert-level=error
+-- Result: "ALL TESTS PASSED", errors are reported as "FAIL: ...".
+--
+-- done by sy2002 in 2026 and licensed under GPL v3
 -------------------------------------------------------------------------------
 library ieee;
 use ieee.std_logic_1164.all;
@@ -80,7 +77,7 @@ architecture sim of tb_physical_1581_controller is
 
   signal cur_cyl : integer;
 
-  -- tb-driven disk-change line into the mech model (F5 abort test)
+  -- disk change line of the model, for the abort test
   signal cfg_change : std_logic := '0';
 
   -- capture
@@ -138,10 +135,9 @@ begin
       f_diskchanged_o => f_change, f_rdata_o => f_rdata, cur_cyl_o => cur_cyl
     );
 
-  -- F4 monitor: the done tag must be stable for the whole inter-done interval;
-  -- it may only change on a clock edge where rd_done toggles as well. (Before
-  -- the round 10 fix it mirrored the internal seq register, which reloads at
-  -- op ACCEPTANCE -- this monitor fails on every accepted request then.)
+  -- The done tag may only change together with a done toggle. A tag that
+  -- follows the request register would change when a request is accepted, and
+  -- fdc1772.v could pair an old result with the new request.
   tag_mon : process (clk)
     variable prev_tag  : std_logic_vector(1 downto 0) := "00";
     variable prev_done : std_logic := '0';
@@ -171,7 +167,7 @@ begin
     variable prev_ack  : std_logic;
     variable base      : integer;
     variable seq_cnt   : unsigned(1 downto 0) := "00";   -- mirrors fdc1772 phys_rd_seq
-    variable t1, t2    : time;                           -- done-toggle spacing (F5)
+    variable t1, t2    : time;                           -- spacing of the done toggles
 
     procedure do_read(op : std_logic_vector(2 downto 0); trk, secn : integer) is
     begin
@@ -179,7 +175,7 @@ begin
       rd_track  <= to_unsigned(trk, 8);
       rd_sector <= to_unsigned(secn, 8);
       rd_side   <= '1';       -- fdc1772 convention: '1' = logical side 0 (~PA0)
-      seq_cnt   := seq_cnt + 1;                    -- a new op bumps the tag (C1)
+      seq_cnt   := seq_cnt + 1;                    -- every new op bumps the tag
       rd_seq    <= std_logic_vector(seq_cnt);
       wait until rising_edge(clk);
       wait until rising_edge(clk);
@@ -217,15 +213,14 @@ begin
     end procedure;
   begin
     rst <= '1'; wait for 500 ns; rst <= '0'; wait for 500 ns;
-    -- cia_side='1' is what fdc1772 really sends for the DOS logical side 0
-    -- (floppy_side = ~PA0); the controller maps it to f_side1='0', the pin
-    -- level whose surface carries the D81 first half (mech model side 0).
+    -- cia_side = '1' is side 0 of the DOS (fdc1772.v sends ~PA0); the
+    -- controller turns it into f_side1 = '0', side 0 of the model
     phys_active <= '1'; cia_motor_on <= '1'; cia_side <= '1';
     wait for 50 us;                                 -- let active/motor synchronize
 
-    -- Restore: one outward STEP clears the conservative power-up disk-change latch
-    -- and anchors the head at track 0. The real 1581 ROM restores at init; the
-    -- controller permits Type-I stepping while media_ready is still false (spec 13.2).
+    -- Restore: one step out clears the disk change latch of the power-up and
+    -- brings the head to track 0, as the 1581 ROM does at its start. Steps
+    -- are allowed while READY is still false.
     do_step('1');
     report "Restore step done (clears power-up disk-change latch); cur_cyl=" & integer'image(cur_cyl);
 
@@ -277,10 +272,9 @@ begin
     assert rd_rnf = '1' report "FAIL: bad-sector rnf not set" severity error;
     report "Read Sector cyl1 sec11 (absent): RNF as expected";
 
-    -- === Pending-request latch (delivery v2 C2) + per-op done tags ==========
-    -- Fire request A (cyl1 sec2); WHILE it is busy, fire request B (cyl1 sec3).
-    -- B must be latched (not lost), served after A completes, and each
-    -- completion must carry its own sequence tag and deliver its own payload.
+    -- === Latched request and the tag of each done ===========================
+    -- Request B (cyl1 sec3) comes while A (cyl1 sec2) is busy: B is latched and
+    -- served after A, each with its own tag and its own payload.
     base := cap_idx;
     rd_op     <= RDOP_READ_SECTOR;
     rd_track  <= to_unsigned(1, 8);
@@ -319,13 +313,11 @@ begin
     check_payload(1, 0, 3);                        -- B's 512 bytes
     report "Pending-request latch: B latched while A busy, both completed with own tags";
 
-    -- === Abort with a pending request: own tags + spaced dones (F4/F5) =====
-    -- Fire request A; while it is busy, fire request B (latched). Then assert
-    -- a PERSISTENT disk change: A aborts with RES_DISK_CHANGED and its own
-    -- tag; the controller must wait at least 8 clk cycles before serving B,
-    -- which then aborts too (change still asserted) with B's tag -- so the
-    -- two done toggles are spaced widely enough for the fdc-side two-sample
-    -- agreement synchronizer and neither edge can be swallowed.
+    -- === Abort with a latched request ======================================
+    -- A is busy, B is latched, then the disk change line goes active and stays.
+    -- A ends with RES_DISK_CHANGED and its tag, B follows at least 8 clocks
+    -- later (else the synchronizer of fdc1772.v could swallow a toggle) and
+    -- ends in the same way with its own tag.
     rd_op     <= RDOP_READ_SECTOR;
     rd_track  <= to_unsigned(1, 8);
     rd_sector <= to_unsigned(2, 8);
@@ -366,13 +358,10 @@ begin
       report "FAIL: done toggles only " & time'image(t2 - t1) & " apart (< 8 clk cycles)" severity error;
     report "Abort with pending: A+B aborted with own tags, dones spaced " & time'image(t2 - t1);
 
-    -- recovery: remove the change condition, revalidate like the DOS does (a
-    -- step with media present clears the latch), then a quick Read Address.
-    -- NOTE: no assertion on the returned C -- the mech model samples its flux
-    -- geometry only at the top of each 200 ms revolution, so an RA issued
-    -- shortly after the step can still (correctly, per the model) decode IDs
-    -- of the pre-step cylinder. The point here is that the engine completes
-    -- cleanly (OK result, 6 reply bytes, own tag) after the abort sequence.
+    -- Recovery: release the change line, step as the DOS does (clears the
+    -- latch), then a Read Address. Its C is not checked: the model changes the
+    -- cylinder of its flux only once per revolution, so the read may still see
+    -- the old one. What counts is a clean completion with 6 bytes and its tag.
     cfg_change <= '0';
     wait for 20 us;
     do_step('1');                                  -- clears the change latch

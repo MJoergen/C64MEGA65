@@ -5,41 +5,24 @@
 #   CORE/vhdl/test/tb_amiga_mouse/run.sh [decoder|buttons|ports|keyb|wiring|synth|all] [--keep]
 #                                        [--jobs N] [--no-mutants]
 #
-#   decoder  M2M/vhdl/amiga_mouse.vhd alone (tb_amiga_mouse.vhd): transitions, double transitions,
-#            pulses shorter and longer than the filter, a model of the mouse with chatter, the rate
-#            limiter, the movement routine of the 1351 manual at PAL and NTSC call rates, enable_i,
-#            the times at the PAL and at the NTSC clock; plus the mutants of the decoder
-#   buttons  the right and the middle button on the paddle pins, the default times at a slow clock;
-#            plus the mutants of the button logic
-#   ports    M2M/vhdl/debouncer.vhd (tb_amiga_ports.vhd) in all combinations of the port switcher,
-#            the Amiga settings and the on/off switches, against the entity of commit 756677a and,
-#            for the sockets in C64 mode and the pin outputs, against a model of
-#            doc/dev-joyports/SPEC.md sections 4.1 and 4.2 with random lines pulled by the core;
-#            the right click with the MEGA key against the entity of commit 756677a, against a model
-#            of SPEC.md section 5.1 under random stimulus around the edges of the debounced fire
-#            line, and in directed cases, with its two properties checked at every event and edge;
-#            plus the mutants of the port conditioning
-#   keyb     the MEGA key output of M2M/vhdl/m2m_keyb.vhd with the keyboard model of tb_capslock
-#            (tb_amiga_keyb.vhd): the delay, no other key, independent of enable_core_i, all other
-#            outputs identical to the entity of commit 756677a; the real m2m_keyb and debouncer
-#            connected as in framework.vhd; plus the mutants of m2m_keyb.vhd
-#   wiring   the settings from MEGA65_Core through the four board files, framework.vhd and
-#            qnice_wrapper.vhd (wiring.py: GHDL analysis and elaboration against the real entity
-#            declarations, differential analysis against 6845596, static check of the clock domain
-#            crossings), the crossing of the paddle values in simulation (tb_amiga_cdc.vhd), the
-#            port switcher of the paddle values copied out of qnice_wrapper.vhd (tb_amiga_flip.vhd.in);
-#            plus the mutants of the wiring
-#   synth    ghdl synth of amiga_mouse, of debouncer and of m2m_keyb (with stubs of its two
-#            sub-entities): no error, no latch, number of flip-flops, compared with 756677a
+#   decoder  M2M/vhdl/amiga_mouse.vhd alone (tb_amiga_mouse.vhd)
+#   buttons  the right and the middle button on the paddle pins (tb_amiga_mouse.vhd)
+#   ports    M2M/vhdl/debouncer.vhd with the right click (tb_amiga_ports.vhd)
+#   keyb     the MEGA key output of M2M/vhdl/m2m_keyb.vhd (tb_amiga_keyb.vhd)
+#   wiring   wiring.py, the crossing of the paddle values (tb_amiga_cdc.vhd), their port switcher
+#            (tb_amiga_flip.vhd.in)
+#   synth    ghdl synth of amiga_mouse, debouncer and m2m_keyb: no latch, flip-flop counts
 #   all      everything (default)
 #
-# Every simulation runs with a timeout of 25 minutes; the runs are spread over --jobs processes
-# (default 4, or $JOBS). A mutant is an exact text replacement in a copy of a source; the bench
-# runs it with G_STOP (end at the first error) and must not report "TB: RESULT PASS".
+#   --keep        keep the build directory
+#   --jobs N      simulations in parallel (default 4, or $JOBS)
+#   --no-mutants  only the runs that have to pass
 #
-# Ends with "RESULT: PASS" (exit status 0) or "RESULT: FAIL ..." (exit status 1).
-# Requirements: GHDL 5.1.1 (/usr/local/bin/ghdl or $GHDL), python3, git. Runtime of "all" about
-# 39 minutes with 3 processes (--jobs 3, Mac Studio with an M5 Max).
+# Each part also runs its mutants: exact text replacements in a copy of a source (mutants.py,
+# wiring.py), run with G_STOP; such a run must not report "TB: RESULT PASS". Every simulation has a
+# timeout of 25 minutes. Ends with "RESULT: PASS" (exit status 0) or "RESULT: FAIL ..." (exit status
+# 1). Requirements: GHDL 5.1.1 (/usr/local/bin/ghdl or $GHDL), python3, git. Runtime of "all" about
+# 39 minutes at 3 jobs.
 #
 # done by sy2002 in 2026 and licensed under GPL v3
 # --------------------------------------------------------------------------------------------------
@@ -49,7 +32,7 @@ HERE=$(cd "$(dirname "$0")" && pwd)
 REPO=$(cd "$HERE/../../../.." && pwd)
 GHDL=${GHDL:-/usr/local/bin/ghdl}
 GF="--std=08 -frelaxed"
-BASE=6845596        # WIP-V6-A25: the last commit before the Amiga mice
+BASE=6845596        # the last commit before the Amiga mice
 PREV=756677a        # the last commit before the right click with the MEGA key
 
 WHAT=all

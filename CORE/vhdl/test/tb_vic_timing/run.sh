@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# VIC-II cycle timing regression (issue #260).
+# VIC-II cycle timing regression (GitHub issue #260), see README.md
 #
 #   CORE/vhdl/test/tb_vic_timing/run.sh                  run the regression
 #   CORE/vhdl/test/tb_vic_timing/run.sh --update-golden  run it, then rewrite golden.sha256
@@ -7,20 +7,21 @@
 #                                                        and for OTHER.vhd, print the differences
 #
 # The regression simulates CORE/C64_MiSTerMEGA65/rtl/video_vicII_656x.vhd alone
-# (tb_vic.vhd) in 30 scenarios, PAL and NTSC: seven sprite masks, extended color
-# mode, sprite DMA across the frame wrap, a late sprite 0 enable swept over the
-# cycles of the sprite DMA checks, and a late sprite 0 enable on a badline. compare.py checks every trace against
-# VICE's cycle tables (vicii-chip-model.c); then the SHA-256 of every trace and
-# pixel dump must match golden.sha256.
+# (tb_vic.vhd) in 30 scenarios, the same 15 in PAL and in NTSC: seven sprite masks,
+# extended color mode, sprite DMA across the frame wrap, a late sprite 0 enable swept
+# over the cycles of the sprite DMA checks, and a late sprite 0 enable on a badline.
+# compare.py checks every trace against VICE's cycle tables (vicii-chip-model.c);
+# then the SHA-256 of every trace and pixel dump must match golden.sha256.
 #
-# Environment: NVC (default: nvc in PATH, else /usr/local/bin/nvc), PYTHON
-#              (python3), JOBS (default 4), VIC (VIC-II file to test instead of
-#              the repo file; used by mutants.py), KEEP (directory that receives
-#              the traces and logs instead of a temporary directory), ONLY
-#              (space-separated scenario names: run only these).
+# Environment: NVC (default: nvc in PATH, else /usr/local/bin/nvc), PYTHON (python3),
+#              JOBS (default 4), VIC (VIC-II file to test instead of the repo file; used
+#              by mutants.py), KEEP (directory that receives the traces and logs instead
+#              of a temporary directory), ONLY (space-separated scenario names).
 # Prints a final "RESULT: PASS" or "RESULT: FAIL ..." line; exit status 0 only
 # on PASS. In diff mode the last line is "RESULT: IDENTICAL" (exit 0) or
 # "RESULT: DIFFERENT ..." (exit 1). Build products go to a temporary directory.
+#
+# done by sy2002 in 2026 and licensed under GPL v3
 set -u
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 REPO="$(cd "$HERE/../../../.." && pwd -P)"

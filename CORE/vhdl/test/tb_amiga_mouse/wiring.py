@@ -5,39 +5,23 @@
 #   wiring.py check   <repo> <build> <ghdl> <base>            the checks below on the working tree
 #   wiring.py mutants <repo> <build> <ghdl> <base> <jobs>     every mutant must fail a check
 #
-# GHDL (with shells: the real entity declarations with empty architectures):
-#   * the four board files analyze and elaborate against the entity declarations of framework,
-#     MEGA65_Core, audio, max10 and pcm_to_pdm of the working tree
-#   * differential analysis against the base commit: framework.vhd, qnice_wrapper.vhd and the four
-#     board files, each in a library with what it instantiates (real entities where they analyze
-#     on their own, shells otherwise: qnice_wrapper and m2m_keyb for framework.vhd, so that the port
-#     maps of i_qnice_wrapper and i_m2m_keyb are checked) and with a stub of the Xilinx library xpm
-#     that declares the component xpm_cdc_array_single, so that GHDL checks the port maps of
-#     i_sys2main, i_main2qnice and i_qnice2main, the widths of the actuals included; the working
-#     tree must not show a diagnostic that the base does not show, and only "not found" for
-#     entities outside the library
+# GHDL (shells are the real entity declarations with empty architectures):
+#   * the four board files analyze and elaborate against shells of the entities they instantiate
+#   * differential analysis against the base commit of framework.vhd, qnice_wrapper.vhd and the board
+#     files, with a stub of the Xilinx library xpm that declares xpm_cdc_array_single, so that GHDL
+#     checks the port maps of the clock domain crossings including the widths of the actuals: no
+#     diagnostic that the base does not show, apart from "not found" for missing entities
 # Static checks (what GHDL cannot see):
-#   * i_qnice2main: every src_in slice has a dest_out slice with the identical range; the slices
-#     are contiguous from 0, do not overlap and add up to WIDTH; each source is paired with the
-#     destination it had in the base commit, except the four paddle values, which are gone
-#   * i_qnice2main_paddles: cdc_stable with 32 bits and a source register, from qnice_clk to
-#     main_clk_i, the four paddle values in the order and with the pairing of the base commit:
-#     source slice k carries the source of the k-th paddle pair, destination slice k feeds the
-#     debouncer input whose output is the destination of that pair
-#   * i_joy_debouncer gets main_mouse_amiga_i, and as flip_joys_i the destination of
-#     qnice_flip_joyports_i in i_qnice2main; main_pot1_x_o .. main_pot2_y_o have no other source
-#   * the right click with the MEGA key: framework has the port main_mouse_rclick_i :
-#     in std_logic_vector(1 downto 0), i_joy_debouncer gets amiga_rclick_i => main_mouse_rclick_i
-#     (whole, no slices), and mega_key_n_o of i_m2m_keyb reaches mega_key_n_i of i_joy_debouncer
-#     through a signal of framework that is declared as std_logic and used nowhere else (not exported)
-#   * i_qnice_wrapper gets qnice_paddle_atari_i; qnice_wrapper.vhd passes bit 0 to atari_paddles_a
-#     and bit 1 to atari_paddles_b
-#   * each board file connects qnice_paddle_atari_o, main_mouse_amiga_o and main_mouse_rclick_o of
-#     MEGA65_Core to qnice_paddle_atari_i, main_mouse_amiga_i and main_mouse_rclick_i of framework,
-#     through three distinct signals of std_logic_vector(1 downto 0), each used exactly twice
-#   * every entity that framework.vhd, qnice_wrapper.vhd, debouncer.vhd, amiga_mouse.vhd,
-#     mega65.vhd and the board file instantiate is declared in a source file of each Vivado project
-#     CORE/CORE-R{3,4,5,6}.xpr
+#   * i_qnice2main: src_in and dest_out slices match, are contiguous from 0 and add up to WIDTH; each
+#     source keeps the destination of the base commit, except the paddle values, which are gone
+#   * i_qnice2main_paddles: cdc_stable, 32 bits, qnice_clk to main_clk_i; byte k carries the k-th
+#     paddle value of the base commit to the debouncer input that leads to its old destination
+#   * i_joy_debouncer gets both settings, flip_joys_i in the core clock domain, and the MEGA key of
+#     i_m2m_keyb through a signal that is used nowhere else; main_pot*_o have no other source
+#   * qnice_wrapper.vhd passes bit 0 of qnice_paddle_atari_i to atari_paddles_a, bit 1 to _b; each
+#     board file connects the three settings of MEGA65_Core to framework through three
+#     signals of std_logic_vector(1 downto 0), each used exactly twice
+#   * every instantiated entity is in each of CORE/CORE-R{3,4,5,6}.xpr
 #
 # done by sy2002 in 2026 and licensed under GPL v3
 # --------------------------------------------------------------------------------------------------

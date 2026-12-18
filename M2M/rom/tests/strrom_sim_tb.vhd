@@ -1,51 +1,41 @@
 ----------------------------------------------------------------------------------
 -- MiSTer2MEGA65 Framework
 --
--- Testbench for the string ROM: runs the firmware built from strrom_sim_test.asm
--- on the real QNICE CPU inside the real qnice_wrapper.vhd, i.e. with the real
--- device decoding and the real string ROM instance i_strrom, and writes
--- everything that the firmware does to the standard output. strrom_sim_test.py
--- compares these lines with the values that it expects.
--- Run with: python3 strrom_sim_test.py
+-- Testbench for the string ROM: runs the firmware of strrom_sim_test.asm on the
+-- real QNICE CPU in the real qnice_wrapper.vhd (real device decoding, real string
+-- ROM i_strrom) and writes everything that the firmware does to the standard
+-- output. strrom_sim_test.py starts it and compares the lines with what it expects.
 --
--- This file contains two design units:
---
--- 1. An additional architecture of the UART of QNICE (entity bus_uart). It
---    wraps the real UART and is the one that is elaborated, because it is the
---    architecture of bus_uart that is analyzed last. It leaves the UART as it
---    is and adds what the firmware needs to report to the testbench:
+-- 1. A second architecture of the UART of QNICE (bus_uart). It is analyzed last,
+--    so it is the one that is elaborated. It wraps the real UART and adds the
+--    ports through which the firmware reports:
 --
 --       write to 0xFF10   bit 0 switches the turbo mode on or off     T <value>
 --       write to 0xFF11   log port for data                           L <value>
 --       write to 0xFF12   log port for markers                        M <value>
 --       write to 0xFF13   the transmit register of the UART           U <value>
 --
---    The real UART ignores write accesses to its first three registers. In
---    turbo mode the transmitter is reported as ready at once and the
---    character is only written to the standard output, so that the firmware
---    does not need to wait 4752 clock cycles per character. Without turbo
---    mode the real UART transmits the character and the testbench decodes it
---    from the pin.
+--    The real UART ignores writes to its first three registers. In turbo mode a
+--    character only goes to the standard output and the transmitter is ready at
+--    once, which saves 4752 clock cycles per character. Without turbo mode the
+--    real UART sends it and the testbench decodes it from the pin.
 --
--- 2. The testbench strrom_sim_tb. Next to qnice_wrapper it contains the video
---    RAM of the on-screen menu, instantiated like i_osm_vram_vga in
---    av_pipeline.vhd and wired like in framework.vhd, and a RAM as an example
---    of a device of the core (device 0x0100, window 0xFFFF). It writes these
---    lines:
+-- 2. The testbench strrom_sim_tb: qnice_wrapper, the video RAM of the on-screen
+--    menu (like i_osm_vram_vga in av_pipeline.vhd, wired like in framework.vhd)
+--    and a RAM as a device of the core (device 0x0100, window 0xFFFF). Output:
 --
 --       V <address> <value>   write access to the video RAM: characters
 --       A <address> <value>   write access to the video RAM: attributes
---       R <address> <value>   word of the video RAM that changed since the
---                             last dump, read via the port of the video side;
---                             the firmware requests a dump by changing the
---                             second word of M2M$CFD_DATA
+--       R <address> <value>   word of the video RAM that changed since the last
+--                             dump, read via the port of the video output; a
+--                             change of the second word of M2M$CFD_DATA
+--                             requests a dump
 --       E <amount>            end of a dump: amount of changed words
 --       S <value>             character decoded from the pin of the UART
 --       X <result> <cycles>   end of the simulation: END, FATAL or TIMEOUT
 --
--- The markers and the characters that the real UART transmits are flushed, so
--- that strrom_sim_test.py can follow the simulation and stop it as soon as it
--- goes wrong.
+-- Markers and UART characters are flushed at once, so that the runner can stop
+-- the simulation as soon as it goes wrong.
 --
 -- done by sy2002 in 2026 and licensed under GPL v3
 ----------------------------------------------------------------------------------

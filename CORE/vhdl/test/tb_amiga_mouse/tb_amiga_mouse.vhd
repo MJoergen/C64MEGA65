@@ -1,32 +1,27 @@
 ----------------------------------------------------------------------------------------------------
 -- Amiga mouse bench (GitHub issue #190), part 1: M2M/vhdl/amiga_mouse.vhd alone
 --
--- The bench sees the DUT only through its ports. G_PART selects what runs (see README.md):
+-- The bench sees the DUT only through its ports. G_PART selects what runs:
 --
---   dir          start value 64, every legal transition of both sequences counts exactly +1 / -1,
---                the POT value (full units only) after every count, wrap-around within 64 to 190
---   double       a change of both lines of a pair counts nothing, the decoder stays in step
---   pulse        pulses shorter than the filter never change an output; pulses one clock period
---                longer than the filter always pass (the filter time in clock periods)
---   model        a model of the mouse, asynchronous to the clock, with a speed profile, a phase of
---                60 to 120 degrees between the lines, chatter and slow edges on every edge: the
---                output follows the true position at every clock cycle and ends exactly on it
---   rate_follow  constant speeds up to the rate limit: the delay of every count
---   rate_sat     constant speeds above the rate limit, then stop: one step per tick at most, never
---                against the direction, at most G_BACKLOG steps after the stop, dropped counts
+--   dir          start value 64, every transition counts +1 / -1, the POT value (full units only)
+--                after every count, wrap-around within 64 to 190
+--   double       a change of both lines of a pair counts nothing
+--   pulse        pulses shorter than the filter change nothing, one clock period longer always pass
+--   model        a mouse model with speed profiles, 60 to 120 degrees between the lines, chatter
+--                and slow edges: the output follows the true position and ends exactly on it
+--   rate_follow  speeds up to the rate limit: the delay of every count
+--   rate_sat     speeds above the rate limit, then stop: one step per tick, never backwards, at
+--                most G_BACKLOG steps after the stop
 --   rate_tick    a count of the decoder and a step of the rate limiter in the same clock cycle
---   driver       the movement routine of the 1351 manual, called once per frame (G_FRAME_NS)
---                with a jitter of +-1 ms, while the mouse moves up to and above the rate limit:
---                it neither loses nor invents a unit
---   enable       enable_i: nothing counted while '0', no count when it turns '1' in any of the
---                16 line states, the backlog is emptied, the position is kept
+--   driver       the movement routine of the 1351 manual, once per frame (G_FRAME_NS) with a
+--                jitter of +-1 ms: it neither loses nor invents a unit
+--   enable       enable_i: nothing counted while '0', no count on enabling, backlog emptied
 --   times        step time and confirmation time at the clock G_CLK_HZ (PAL or NTSC)
 --   buttons      the right and middle button on the paddle pins (small time generics)
---   powerup      all outputs right after power-up, with enable_i at '1' or '0' from the first clock
+--   powerup      all outputs right after power-up, with enable_i at '1' or '0'
 --   defaults     the default times of the buttons at a slow clock (5 s stuck time)
 --
--- Every error is reported as "TB_ERROR: ..."; the last line is "TB: RESULT PASS" or
--- "TB: RESULT FAIL ...". With G_STOP the bench ends at the first error (mutants).
+-- Errors: "TB_ERROR: ...". Last line "TB: RESULT PASS" or "TB: RESULT FAIL"; G_STOP ends at the first.
 --
 -- done by sy2002 in 2026 and licensed under GPL v3
 ----------------------------------------------------------------------------------------------------
@@ -74,7 +69,7 @@ architecture sim of tb_amiga_mouse is
       return n;
    end function max1;
 
-   -- the numbers of the specification for the generics of the DUT
+   -- what the generics of the DUT mean in clock cycles and ticks, derived independently of the DUT
    constant C_FILTER   : natural  := (G_FREQ / 1000) * G_FILTER_NS / 1_000_000;  -- clock cycles
    constant C_STEP     : positive := max1((G_FREQ / 1000) * G_STEP_US / 1000);    -- clock cycles per tick
    constant C_TICK     : time     := C_STEP * C_PERIOD;
@@ -84,7 +79,7 @@ architecture sim of tb_amiga_mouse is
    constant C_LAT      : time     := 6 us + (C_FILTER + 5) * C_PERIOD;
 
    -- the lines: index 0 up (V), 1 down (H), 2 left (VQ), 3 right (HQ); per axis (0 is X, 1 is Y)
-   -- the first and the second line of the pair of SPEC.md section 4.2
+   -- the first and the second line of the quadrature pair (X: right, down; Y: left, up)
    type nat2_t is array (0 to 1) of natural;
    constant C_FIRST    : nat2_t := (3, 2);
    constant C_SECOND   : nat2_t := (1, 0);
@@ -705,7 +700,6 @@ begin
          changed := pos(a) /= p0;
       end procedure wait_pos;
 
-      -- a clean transition must move the output by exactly d, and only axis a
       -- a clean transition moves the position by dir: the POT value of axis a changes by one unit
       -- if that crosses a unit boundary (upwards from odd to even, downwards from even to odd) and
       -- stays otherwise; the other axis does not change
@@ -960,9 +954,8 @@ begin
       end procedure part_double;
 
       --------------------------------------------------------------------------------------------
-      -- the count of a change of the four lines from s0 to s1 for axis a, as SPEC.md section 4.2
-      -- defines it: +1 / -1 for a step of the sequence of the pair, 0 for no change or a change of
-      -- both lines
+      -- the count of a change of the four lines from s0 to s1 for axis a: +1 / -1 for a step of the
+      -- quadrature sequence of the pair, 0 for no change or a change of both lines
       impure function count_of(a : natural; s0, s1 : std_logic_vector(3 downto 0)) return integer is
          variable p0 : std_logic_vector(1 downto 0);
          variable p1 : std_logic_vector(1 downto 0);
@@ -1271,10 +1264,6 @@ begin
       -- A count that becomes effective in the clock cycle of a step: the tick grid is learned
       -- from a saturated movement; then, with one count waiting in the backlog, a second count
       -- in the same direction is placed around the predicted cycle of a step (17 positions, one
-      -- clock period apart). Both counts must reach the output.
-      -- A count that becomes effective in the clock cycle of a step: the tick grid is learned
-      -- from a saturated movement; then, with one count waiting in the backlog, a second count
-      -- in the same direction is placed around the predicted cycle of a step (17 positions, one
       -- clock period apart). Both counts must reach the output, which then moves by exactly one
       -- unit. Each sweep runs at both parities of the position, because a lost count is visible
       -- only at one of them.
@@ -1551,7 +1540,7 @@ begin
       end procedure part_times;
 
       --------------------------------------------------------------------------------------------
-      -- the scenarios of SPEC.md section 4.5 for button b; the other button keeps a constant
+      -- the scenarios of the button rules for button b; the other button keeps a constant
       -- value (released with pull-up for b = 0, no pull-up for b = 1) and must not change
       procedure part_buttons_one(b : natural) is
          constant C_EDGE : integer_vector(0 to 3) := (127, 128, 191, 192);

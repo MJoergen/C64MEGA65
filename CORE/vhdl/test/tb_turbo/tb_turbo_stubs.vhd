@@ -1,5 +1,5 @@
 ----------------------------------------------------------------------------------------------------
--- Turbo-mode benches (issue #87): VHDL stand-ins for the Verilog/SystemVerilog components that
+-- Turbo mode benches (GitHub issue #87): VHDL stand-ins for the Verilog/SystemVerilog components that
 -- fpga64_sid_iec.vhd declares (mos6526, sid_top), so that the C64 core can be simulated with a
 -- pure-VHDL simulator.
 --
@@ -11,6 +11,8 @@
 --
 -- These stubs only have to give the CPU deterministic bus behavior; the benches check WHEN the
 -- CPU accesses I/O, not what the chips do with the access.
+--
+-- done by sy2002 in 2026 and licensed under GPL v3
 ----------------------------------------------------------------------------------------------------
 
 library ieee;

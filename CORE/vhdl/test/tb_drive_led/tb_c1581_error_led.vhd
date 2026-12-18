@@ -3,7 +3,7 @@
 --
 -- Bench of c1581_error_led (GitHub issue #257), see README.md
 --
--- The window is scaled to C_WIN cycles; the DOS's half period of the blink is
+-- The window is scaled to C_WIN cycles; the half period of the blink of the DOS is
 -- half of it (the real ratio: 100 ms against 200 ms).
 --
 -- done by sy2002 in 2026 and licensed under GPL v3

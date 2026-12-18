@@ -1,41 +1,29 @@
 -------------------------------------------------------------------------------
--- tb_hdmi_raw_cts: the CTS value of the HDMI audio clock regeneration packets
--- (issue #184, doc/dev-hdmi-raw/SPEC.md section 6)
+-- tb_hdmi_raw_cts: the CTS of the HDMI audio clock regeneration (ACR) packets
+-- (GitHub issue #184)
 --
--- Runs the real M2M/vhdl/av_pipeline/digital_pipeline.vhd with the VIDEO_MODE_VECTOR
--- of framework.vhd. Only the audio clock runs (12.288 MHz): the process p_pcm_acr
--- (1 kHz packet strobe and CTS accumulator) and the 48 kHz enable live in that clock
--- domain, the mode record is combinational from hdmi_video_mode_i, and with the
--- HDMI, video and memory clocks stopped a run of a second of audio time is cheap.
+-- The real M2M/vhdl/av_pipeline/digital_pipeline.vhd with the VIDEO_MODE_VECTOR of
+-- framework.vhd. Only the audio clock runs (12.288 MHz): the CTS accumulator in
+-- p_pcm_acr lives there and the mode record is combinational, so a second of audio
+-- time is cheap. ascal, video_overlay and the serializer are stand-ins
+-- (common/w2_standin.py), the genlock is real.
 --
--- Stimulus: the modes of C_STEPS one after the other, each for the number of
--- packets given there (the raw modes 252 packets = 2 x the least common multiple
--- of their CTS_FRAC_D 9, 21 and 2; the others 20), marked on tb_phase (position of
--- the member in video_mode_type). The raw modes alternate with the modes they are
--- derived from, so every change between a raw mode and a standard mode is covered;
--- at the end the raw modes follow each other (an accumulator value above the
--- CTS_FRAC_D of the next mode is cleared).
+-- The modes of C_STEPS follow each other: the raw modes with a fractional CTS for 252
+-- packets (2 x the least common multiple of their CTS_FRAC_D 9, 21 and 2), all others
+-- for 20. Each raw mode alternates with its standard twin; at the end the raw modes
+-- follow each other, so an accumulator value above the CTS_FRAC_D of the next mode has
+-- to be cleared.
+-- run.sh dumps the strobe audio_pcm_acr, audio_pcm_cts and tb_phase into a VCD
+-- (GHDL 5.1 resolves no external names at run time) and check_cts.py checks the CTS
+-- of every packet.
 --
--- run.sh dumps audio_pcm_acr, audio_pcm_cts and tb_phase into a VCD file and
--- check_cts.py takes the CTS of every packet at the rising edge of the strobe.
--- (ghdl 5.1 resolves no VHDL-2008 external names at run time, hence the VCD.)
+-- G_PACKET = true: the CTS inside the packet. The HDMI clock runs, the stimulus is raw
+-- 576p (CTS_FRAC 17/21) for 63 packets, then 576p for 5. run.sh uses the output timing
+-- of tb_hdmi_raw_wiring/ascal_timing.vhd and video_overlay_passthrough.vhd, so the real
+-- vga_to_hdmi sends its data islands; check_cts.py --packet reads pcm_cts_s, the
+-- register that vga_to_hdmi copies into the packet. Prints "SIMULATION DONE" at the end.
 --
--- ghdl cannot elaborate some sub-entities that are not under test (ascal,
--- video_overlay, serialiser_10to1_selectio, see doc/dev-ntsc/tools/w2_standin.py);
--- run.sh replaces them with stand-ins. The genlock is the real hdmi_genlock.vhd.
---
--- G_PACKET = true: the CTS inside the regeneration packet. The HDMI clock runs
--- (the period of raw 576p), the HDMI domain leaves its reset after 2 us, and the
--- stimulus is raw 576p (CTS_FRAC 17 / 21) for 63 packets, then 576p for 5. run.sh
--- builds this variant with the output timing generator of the scaler
--- (CORE/vhdl/test/tb_hdmi_raw_wiring/ascal_timing.vhd) and a video_overlay that
--- passes the syncs through (video_overlay_passthrough.vhd), so that the real
--- vga_to_hdmi gets syncs and sends its data islands;
--- check_cts.py --packet takes the CTS of every ACR packet from pcm_cts_s of
--- vga_to_hdmi, the register whose bytes are copied into the packet when it is
--- sent (data_ack(1)).
---
--- Prints "SIMULATION DONE" at the end.
+-- done by sy2002 in 2026 and licensed under GPL v3
 -------------------------------------------------------------------------------
 
 library ieee;

@@ -1,9 +1,8 @@
 -------------------------------------------------------------------------------
--- tb_hdmi_raw_wiring_pkg: signals that the stand-in of the scaler
--- (ascal_timing.vhd) exports to the bench (issue #184)
+-- tb_hdmi_raw_wiring_pkg: the stand-in of the scaler (ascal_timing.vhd) shows its
+-- output syncs to the bench, which times the start of its core model by them
 --
--- The bench times the start of its core model relative to the start of an HDMI
--- picture; it sees the output syncs of the scaler through these two signals.
+-- done by sy2002 in 2026 and licensed under GPL v3
 -------------------------------------------------------------------------------
 
 library ieee;

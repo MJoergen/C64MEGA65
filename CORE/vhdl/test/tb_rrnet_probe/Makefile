@@ -1,5 +1,7 @@
 # Makefile for verifying the RR-NET emulator
 # Simply type 'make' to run the test.
+#
+# done by MJoergen in 2026 and licensed under GPL v3
 
 DUT ?= rrnet_probe
 

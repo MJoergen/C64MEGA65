@@ -2,17 +2,15 @@
 -- tb_clk_models: behavioral models of the Xilinx primitives used by
 -- CORE/vhdl/clk.vhd, for tb_clk only
 --
--- The shared analysis stub doc/dev-ntsc/tools/stubs/unisim_vcomponents.vhd
--- declares the components but has no entities behind them. run_w1.sh compiles
--- that stub package and this file into a bench-local library "unisim", so the
--- component instances in clk.vhd bind to the entities below. The stub itself
--- stays unchanged.
+-- The analysis stub common/stubs/unisim_vcomponents.vhd declares the components
+-- without entities. run_w1.sh compiles the stub and this file into a library
+-- "unisim" of the bench, so the instances in clk.vhd bind to the entities below.
 --
 --   MMCME2_ADV    CLKOUT0 free-runs at
 --                 CLKIN1_PERIOD x DIVCLK_DIVIDE x CLKOUT0_DIVIDE_F / CLKFBOUT_MULT_F
 --                 once CLKIN1 toggles. LOCKED rises after C_LOCK_EDGES rising
 --                 edges of CLKIN1. The model asserts the Artix-7 limits used
---                 by doc/dev-ntsc/tools/ntsc_clocks.py (VCO 600 to 1200 MHz,
+--                 by CORE/vhdl/test/common/ntsc_clocks.py (VCO 600 to 1200 MHz,
 --                 PFD 10 to 450 MHz, M and O0 in steps of 0.125) and prints its
 --                 configuration. tb_clk_ctrl_pkg.mmcm_hold_unlocked lets the
 --                 bench force LOCKED of one of the four core MMCMs to '0'.
@@ -24,6 +22,8 @@
 --
 -- These are models, not the Xilinx primitives: they check the wiring and the
 -- generics of clk.vhd, not the silicon behavior.
+--
+-- done by sy2002 in 2026 and licensed under GPL v3
 -------------------------------------------------------------------------------
 
 library ieee;

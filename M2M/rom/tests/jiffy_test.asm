@@ -1,9 +1,15 @@
-; Emulator testbed for the JiffyDOS gate / status report (PREP_START) and the
-; on-screen Kernal summary value (_SS_TRY_KERNAL). It mirrors the exact decision
-; flow and string-assembly logic from CORE/m2m-rom/m2m-rom.asm (minus the
-; framework MMIO M2M$GET/SET_SETTING and the _SS_APPEND_LABEL menu lookup, which
-; is functionally a literal "JiffyDOS" copy) and drives every decision-table row.
-; Run headless; a python checker asserts the exact stdout.
+; ****************************************************************************
+; MiSTer2MEGA65 (M2M) QNICE ROM
+;
+; Emulator testbed for the JiffyDOS status report (PREP_START) and the Kernal
+; summary in the menu (_SS_TRY_KERNAL) of CORE/m2m-rom/m2m-rom.asm. The code
+; below is a hand-made copy of both, without M2M$GET_SETTING/M2M$SET_SETTING
+; and with a literal "JiffyDOS" instead of the label from the menu. It runs
+; all rows of the decision table in which JiffyDOS is selected, and
+; jiffy_test.py checks the output.
+;
+; done by sy2002 in 2026 and licensed under GPL v3
+; ****************************************************************************
 
 #include "../../QNICE/dist_kit/sysdef.asm"
 #include "../../QNICE/dist_kit/monitor.def"

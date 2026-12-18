@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
 # Builds inputmon.prg, joylow.prg and joyecho.prg from their .bas sources with petcat of VICE
-# (BASIC V2, load address $0801).
-# The sources are written with uppercase keywords as on a C64 screen; petcat expects lowercase
-# keywords in its ASCII input, so a source is lowercased on the way in (the letters inside
-# the strings then become the uppercase PETSCII letters that the C64 shows).
-# PETCAT can point to another petcat binary (default: the macOS VICE installation).
+# (BASIC V2, load address $0801). PETCAT can point to another petcat (default: the macOS VICE).
+# The sources have uppercase keywords as on a C64 screen; petcat wants lowercase ones, so each
+# source is lowercased on the way in (letters in strings then become the uppercase PETSCII
+# letters that the C64 shows).
+#
+# done by sy2002 in 2026 and licensed under GPL v3
 set -eu
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" >/dev/null && pwd -P)"
 PETCAT="${PETCAT:-/Applications/Vice/bin/petcat}"

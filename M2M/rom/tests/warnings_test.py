@@ -1,14 +1,12 @@
 #!/usr/bin/env python3
 """
-Headless test of the warning windows (C64MEGA65 issue #213).
-
-Specification: doc/dev-warnings/SPEC.md. The script cuts the real code out of
-the sources on every run and runs it in the QNICE emulator:
+Headless test of the warning windows (C64MEGA65 issue #213), see
+doc/developers/menu.md, section "Warning windows". The script cuts the real
+code out of the sources on every run and runs it in the QNICE emulator:
 
   * M2M/rom/warnings.asm             WARN$OPEN, WARN$ASK, WARN$WAIT, texts
   * CORE/m2m-rom/warnings_c64.asm    WARN_INIT, WARN_PRE, the C64 texts
-                                     (the RELEASE branch; the testbed
-                                     defines RELEASE)
+                                     (the testbed defines RELEASE)
   * OPTM_CB_SEL                      (M2M/rom/options.asm)
   * OSM_SEL_PRE, OSM_SEL_POST        (CORE/m2m-rom/m2m-rom.asm)
   * M2M$GET_SETTING, M2M$SET_SETTING, M2M$FORCE_MENU, SAVE_DEVSEL and
@@ -17,55 +15,45 @@ the sources on every run and runs it in the QNICE emulator:
   * CRTROM_G_ID                      (M2M/rom/crts-and-roms.asm)
   * all of screen.asm and keyboard.asm, FRAME_FULLSCR (shell.asm),
     STRROM$OPEN and STRROM$CLOSE (strrom.asm)
-  * all of menu.asm: every selection runs through the real OPTM_RUN, so the
-    selected states on the heap (OPTM_IR_STDSEL) are changed by menu.asm
-    before the callback, as in the Shell. The menu is the menu of
-    config.vhd; its dependency feature is off, and the menu starts at the
-    level and on the line of the selection.
+  * all of menu.asm: every selection runs through the real OPTM_RUN, so
+    menu.asm changes the selected states on the heap before the callback,
+    as in the Shell. The menu is the one of config.vhd with the dependency
+    feature off; it starts at the level and on the line of the selection.
 
-The hardware is modelled in RAM: the register addresses of the M2M devices
-(M2M$CSR, M2M$OSM_XY, M2M$OSM_DXDY, M2M$KEYBOARD, M2M$CFM_ADDR, M2M$CFM_DATA,
-M2M$RAMROM_DEV, M2M$RAMROM_4KWIN, the 4k window) and IO$CYC_MID move into a
-copy of sysdef.asm. Behind every instruction of the extracted code that
-writes to memory through a register the script inserts a call of a trap
-routine, which acts like the hardware: a write to M2M$CFM_ADDR shows the
-selected bank of the 32 banks of 16 bits in M2M$CFM_DATA, a write to
-M2M$CFM_DATA goes into that bank, a write into the 4k window goes into the
-character or attribute RAM of the screen that M2M$RAMROM_DEV selects, the
-selection SYS_INFO/SYS_BOARD shows the name of the board in the window, and
-every write to M2M$CSR is printed. The trap restores all registers and the
-flags. The stubs: HANDLE_IO (advances the cycle counter, sets the keyboard
-word from a script of the case and prints a hash of the screen if it
-changed), VD_DRV_READ (unsaved data of a drive until a given call of
-HANDLE_IO), RESET_CORE, HANDLE_MOUNTING, HANDLE_HELP, the CRT/ROM and virtual
-drive lookups, LOAD_HDMI_FILTER, FATAL and the screen functions of the menu.
-Wrappers around WARN_PRE, WARN$ASK, WARN$WAIT, WARN_INIT and OPTM_CB_SEL
-check the register contract (R0 to R12, stack pointer, register bank) and
-print the result; wrappers around KEYB$GETKEY (in warnings.asm), OPTM_SHOW
-and OSM_SEL_POST print a line per call.
+The hardware is modelled in RAM: a copy of sysdef.asm moves the M2M device
+registers, the 4k window and IO$CYC_MID there. Behind every instruction
+that writes to memory through a register the script inserts a call of a trap
+routine that acts like the hardware (the banks of M2M$CFM_DATA, the character
+and attribute RAM of the screen, the name of the board, a trace line for every
+write to M2M$CSR). Stubs replace HANDLE_IO (cycle counter, keys from the
+script of the case, a hash of the screen when it changed), VD_DRV_READ
+(unsaved data until a given call of HANDLE_IO), RESET_CORE, HANDLE_MOUNTING,
+HANDLE_HELP, the CRT/ROM and drive lookups, LOAD_HDMI_FILTER, FATAL and the
+screen functions of the menu. Wrappers check the register contract of
+WARN_PRE, WARN$ASK, WARN$WAIT, WARN_INIT, OPTM_CB_SEL and trace KEYB$GETKEY,
+OPTM_SHOW, OSM_SEL_POST.
 
-An independent Python model, written from SPEC.md (rules 1 to 3, the notes,
-the keys, the flags, cancelling) and from section 2.4 of
-doc/dev-scroll/SPEC.md (the key scanner), computes the complete trace of
-every case, including the screen: the characters and the attributes of the
-window are rendered from the texts of the sources and compared as a hash,
-and in some cases as a complete dump. Then the script applies mutants to the
-extracted code; each one must make the comparison fail.
+An independent Python model (class Model) computes the complete trace of
+every case: rule 1 (a window when the state of a warning becomes true), rule
+2 (loading a .crt with the REU on), rule 3 (a reset waits for unsaved data),
+the notes, the keys, the flags and cancelling, plus the key scanner of
+keyboard.asm. The screen is rendered from the texts of the sources and
+compared as a hash, in some cases as a complete dump. Then the script applies
+mutants to the extracted code; each one must make the comparison fail.
 
 The static checks: the flags are numbered 0..6 without a gap, make_rom.sh
-exports them correctly, WARN_NUM equals OPTM_FLAGS, every text line has at
-most 42 characters, the text ends in line 17 at the latest, the title is in
-line 2 and is the one of the table in SPEC.md, and on the complete screen of
-every window with every note the text touches neither the frame nor the
-separator. In addition the stubs of the
-firmware without RELEASE are checked, and that this firmware still
-assembles and fits into the RAM.
+exports them, WARN_NUM equals OPTM_FLAGS, every flag has a title in TITLES, a
+text line has at most 42 characters, the title is in line 2, the text ends in
+line 17 at the latest and touches neither the frame nor the separator. The
+firmware without RELEASE: its stubs, and that it assembles and fits into the
+RAM.
 
 Usage:  python3 warnings_test.py [--keep] [--no-mutants] [--full] [-v]
         --keep        keep the work folder with the testbed and the traces
         --no-mutants  skip the mutants
         --full        rule 1 on the product of all its settings, with one
                       item of each class of equivalent items (much longer)
+        -v            print every mutant that was caught
         JOBS=n        parallel emulator runs (default 4, at most 6)
 Needs:  the QNICE assembler, emulator and monitor.out, see README.md.
 
@@ -110,7 +98,6 @@ WARN_C64 = os.path.join(COREDIR, "warnings_c64.asm")
 MAKE_ROM = os.path.join(COREDIR, "make_rom.sh")
 CONFIG = os.path.join(REPO, "CORE", "vhdl", "config.vhd")
 GLOBALS_VHD = os.path.join(REPO, "CORE", "vhdl", "globals.vhd")
-SPEC = os.path.join(REPO, "doc", "dev-warnings", "SPEC.md")
 
 sys.path.insert(0, HERE)
 from menu_test import config_groups, config_items   # noqa: E402  (parsers of config.vhd)
@@ -375,9 +362,7 @@ def build_code(code, strict=True):
 
 
 # ---------------------------------------------------------------------------
-# The testbed
-#
-# A case table is a separate .out file at TABLE_ORG. A record:
+# The testbed. A case table is a separate .out file at TABLE_ORG. A record:
 #   0xCA5E, id, kind (0 = end of the table, 1 = a selection in the menu,
 #   2 = WARN_INIT), and for kind 1:
 #   target line, menu level, menu key, 22 banks of M2M$CFM_DATA (the banks
@@ -1457,7 +1442,7 @@ class Data:
         self.flags = sorted((v, n[len("C64_FLAG_"):]) for n, v in consts.items() if n.startswith("C64_FLAG_"))
 
 
-# the warnings of SPEC.md section 2: name -> title
+# the warnings: name -> title (static_checks() compares them with config.vhd and the texts)
 TITLES = {
     "WARN_REU": "Simulated 1750 REU 512KB",
     "WARN_REU_CRT": "REU and simulated cartridge",
@@ -1469,7 +1454,7 @@ TITLES = {
 }
 # at least 0.3 seconds in counts of IO$CYC_MID (65536 cycles of 50 MHz)
 T_DONE = -(-3 * 50000000 // (10 * 65536))
-# the groups whose selection resets the C64 (SPEC.md section 3)
+# the groups whose selection resets the C64 (OSM_SEL_POST, rule 3)
 RESET_GROUPS = ("KERNAL_MODES", "EXP_PORT", "REU", "SIM_RRNET")
 
 
@@ -1551,8 +1536,8 @@ class Screen:
 
 
 def text_of(d, w, notes):
-    """The labels of the strings of a window: title and text, then the notes
-    (SPEC.md section 2, table of the notes)."""
+    """The labels of the strings of a window: title and text, then the
+    notes."""
     if w == "WARN_IEC":     # the note about the drives is inside of the text;
         # the advice behind it only makes sense if the core has a drive
         return ["WRN_IEC_1"] + notes + ([] if notes == ["WRN_IEC_0"] else ["WRN_IEC_2"])
@@ -1617,7 +1602,8 @@ def render_new(d, lay, kind, labels, k, box, armed):
 
 
 def check_layout(d, lay, labels, title, errors, what):
-    """The rules of SPEC.md for the text of a window."""
+    """The text of a window: lines of at most 42 characters, the title in
+    line 2, the end of the text in line 17 at the latest, the frame intact."""
     sc = Screen(d)
     for lab in labels:
         sc.printstr(d.s[lab])
@@ -1638,8 +1624,8 @@ def check_layout(d, lay, labels, title, errors, what):
 
 
 def check_margins(d, sc, kind, errors, what):
-    """SPEC.md section 5.1: one empty character between the text and the frame
-    on all four sides, and one empty line above and below the separator. sc is
+    """One empty character between the text and the frame on all four
+    sides, and one empty line above and below the separator. sc is
     the complete screen of the window, which the test compares with the screen
     that the firmware draws."""
     def empty(x, y):
@@ -1657,8 +1643,8 @@ def check_margins(d, sc, kind, errors, what):
 
 
 # ---------------------------------------------------------------------------
-# The model, part 3: the key scanner (doc/dev-scroll/SPEC.md section 2.4)
-# and a case
+# The model, part 3: the key scanner (KEYB$SCAN of keyboard.asm) and a
+# case
 # ---------------------------------------------------------------------------
 class Case:
     """The inputs of one selection in the menu."""
@@ -1825,7 +1811,8 @@ class Model:
         raise ValueError(w)
 
     def notes(self, w):
-        """The notes of SPEC.md section 2 (state after the selection)."""
+        """The notes below the text of window w, from the state after the
+        selection."""
         I, s = self.I, lambda n: self.sel(I[n], True)
         stereo = not s("MONO_6581") and not s("MONO_8580")
         if w in ("WARN_REU", "WARN_REU_CRT"):
@@ -1856,7 +1843,9 @@ class Model:
         self.new = 0
 
     def window_ask(self, w):
-        """SPEC.md section 1. Returns (go on, tick)."""
+        """The window of warning w: Cursor left, right, up, down go on,
+        Space, Run/Stop and Enter go back, F13 then Enter ticks the box.
+        Returns (go on, tick)."""
         d, k = self.d, self.d.key
         labels = text_of(d, w, self.notes(w))
         self.windows.append((w, tuple(labels)))
@@ -1914,7 +1903,9 @@ class Model:
         return True, st["box"]
 
     def window_wait(self):
-        """SPEC.md section 3. Returns True if everything was saved."""
+        """The window of rule 3: wait until the drives have saved their
+        data, Space, Run/Stop and Enter cancel. Returns True if everything
+        was saved."""
         d, k = self.d, self.d.key
         self.windows.append(("WAIT", ()))
         self.new = 0
@@ -1942,8 +1933,8 @@ class Model:
         return self.bits[self.d.menu.n + self.F[w]]
 
     def warn_pre(self, group, key):
-        """SPEC.md sections 2 and 3. Returns False if the selection is
-        cancelled."""
+        """Rules 1 to 3 for one selection. Returns False if the selection
+        is cancelled."""
         G = self.G
         w, resets, shown, tick = None, False, False, 0
         if group == G["MOUNT_CRT"]:
@@ -2620,7 +2611,8 @@ class Gen:
 
     # -- other selections ------------------------------------------------------
     def others(self, count):
-        """Selections in groups without a warning: the same code as before."""
+        """Random selections in the groups without a warning: no window may
+        appear, the selection is just applied."""
         G, menu = self.m.G, self.d.menu
         skip = {G["DRV8_MODE"], G["DRV9_MODE"], 0xFF, 0}
         lines = [i for i, w in enumerate(menu.words) if not w & 0x4000 and w & 0xFF not in skip]
@@ -2659,14 +2651,8 @@ def static_checks(d, model, errors):
     wn = re.search(r"^WARN_NUM\s+\.EQU\s+(\S+)", read(WARN_C64), re.M)
     if not wn or int(wn.group(1), 0) != nflags:
         errors.append("warnings_c64.asm: WARN_NUM is %s, OPTM_FLAGS is %s" % (wn and wn.group(1), nflags))
-    # the table of SPEC.md section 2: the flags and the titles
-    sec2 = re.search(r"^## 2\..*?(?=^\*\*Rule 1)", read(SPEC), re.M | re.S)
-    spec = {m.group(1): m.group(2).strip() for m in
-            re.finditer(r"^\|\s*`(WARN_\w+)`\s*\|\s*([^|]+?)\s*\|", sec2.group(0) if sec2 else "", re.M)}
-    if spec != TITLES:
-        errors.append("SPEC.md section 2 has the warnings %s, the test knows %s" % (spec, TITLES))
     if sorted(flags) != sorted(TITLES):
-        errors.append("the flags of config.vhd %s are not the warnings of SPEC.md %s" % (sorted(flags), sorted(TITLES)))
+        errors.append("the flags of config.vhd %s are not the warnings in TITLES %s" % (sorted(flags), sorted(TITLES)))
     # every window with every note: line length, title in line 2, end of the
     # text in line 17, empty characters between the text and the lines
     notes = {"WARN_REU": [[], ["WRN_N_SID_DF00"]],
@@ -3060,7 +3046,7 @@ def main():
         fails += len(errors)
         if not errors:
             print("PASS: static: flags 0..%d without a gap, exported by make_rom.sh, WARN_NUM = OPTM_FLAGS, "
-                  "the warnings and titles of SPEC.md, %d windows: lines of at most %d characters, title in "
+                  "the warnings and titles of TITLES, %d windows: lines of at most %d characters, title in "
                   "line 2, text up to line 17, no text touches the frame or the separator" % (
                       model.nflags - 1, n_layouts, d.dx - 3))
 

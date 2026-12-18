@@ -19,6 +19,8 @@ The repository defaults to the one that contains this file; the cases default
 to all of them. Exit code 0: every case behaves, 1: at least one does not.
 The fixtures are deleted when every case behaves, otherwise they are kept and
 their directory is printed.
+
+done by sy2002 in 2026 and licensed under GPL v3
 """
 
 import os

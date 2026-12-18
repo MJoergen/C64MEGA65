@@ -6,8 +6,8 @@
 #
 # 1. Elaborates the real CORE/vhdl/sw_cartridge_wrapper.vhd, whose vector widths all derive from
 #    the cache size C_CACHE_SIZE, and runs it briefly (tb_wrapper_elab.vhd).
-# 2. Runs CORE/vhdl/crt_cacher.vhd with the cache size that the wrapper ships and with the former
-#    size 3 against a reference model and checks the contents of every selected cache slot
+# 2. Runs CORE/vhdl/crt_cacher.vhd with the cache size that the wrapper ships and with size 3
+#    (8 slots) against a reference model and checks the contents of every selected cache slot
 #    (tb_crt_cacher.vhd). Two mutants of crt_cacher.vhd must fail.
 #
 # Ends with "RESULT: PASS" (exit status 0) or "RESULT: FAIL ..." (exit status 1).

@@ -40,7 +40,9 @@ VICE semantics that the model follows:
     sprite DMA check.
 
 Exit status 0 and "RESULT: PASS" only if there is no difference except the
-one accepted PAL difference class (see accepted_pal_quirk below).
+one accepted PAL difference (see accepted_pal_quirk below).
+
+done by sy2002 in 2026 and licensed under GPL v3
 """
 import re
 import sys
@@ -103,14 +105,13 @@ def parse_args(argv):
     return pos[0], pos[1], opt
 
 
-# The one accepted PAL difference class. It is older than the NTSC fix of
-# issue #260 (the VIC before the fix behaves the same): on a badline on which
+# The one accepted PAL difference (MiSTer has it, too): on a badline on which
 # sprite 0's DMA is active, the VIC keeps the CPU half of cycles 55 to 57 and
 # reads $3FFF there ("I"), while VICE does no access in these half-cycles.
 # The CPU cannot see it: BA has been low since cycle 12 and stays low. The
 # rule applies only where BA has been low for at least four cycles in the
-# model (the CPU is stopped; VICE would allow a CPU-half access there), and BA
-# and the VIC-half access must still match VICE exactly.
+# model (the CPU is stopped), and BA and the VIC-half access must still match
+# VICE exactly.
 def accepted_pal_quirk(std, cyc, badline, spr0_dma, low, got, exp):
     return (std == "pal" and badline and spr0_dma and 55 <= cyc <= 57 and low >= 4 and
             got[0] == exp[0] and got[1] == exp[1] and got[2] == "I" and exp[2] == "-")

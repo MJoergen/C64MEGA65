@@ -1,48 +1,35 @@
 #!/usr/bin/env python3
 """
-Headless test: no redraw of the menu in the invisible menu session of a
+Emulator test: no redraw of the menu in the invisible menu session of a
 keyboard shortcut (_OPTM_GK_MNT and _OPTM_GK_CRTROM in M2M/rom/options.asm).
 
-_OPTM_GK_MNT brings the menu items and the bits in M2M$CFM_DATA of all virtual
-drives in line with their mount status, _OPTM_GK_CRTROM does the same for the
-CRT/ROM items whose load status changed. _OPTM_GK_CRTROM ends at
-_OPTM_GK_MNT_S, which redraws the menu with OPTM_SHOW and shows the selection
-again with OPTM_SELECT, and so does _OPTM_GK_MNT on a core with virtual
-drives; on a core without virtual drives _OPTM_GK_MNT returns at once (at
-_OPTM_GK_MNT_R), without updates and without a redraw. The key loop of the visible menu (OPT_MENU_GETKEY) calls both,
-and HANDLE_MOUNTING calls _OPTM_GK_MNT after it loaded a CRT/ROM, also in the
-invisible session of a keyboard shortcut (OPTM_DIRECT is not zero, see
-SC$SESSION in shortcuts.asm). There the on-screen menu is off, so the redraw
-is skipped; the updates of the menu items and of M2M$CFM_DATA are not.
+_OPTM_GK_MNT brings the menu items and the bits in M2M$CFM_DATA of all
+virtual drives in line with their mount status, _OPTM_GK_CRTROM does the same
+for the CRT/ROM items whose load status changed. Both end at _OPTM_GK_MNT_S,
+which redraws the menu (OPTM_SHOW, OPTM_SELECT); on a core without virtual
+drives _OPTM_GK_MNT returns at once. HANDLE_MOUNTING calls _OPTM_GK_MNT after
+a CRT/ROM load, also in the invisible session of a shortcut (OPTM_DIRECT not
+zero, see SC$SESSION in shortcuts.asm). There the menu is off, so the redraw
+is skipped, but not the updates.
 
 The script cuts both routines out of options.asm on every run and links them
-against stubs that print a trace line for every call (VD_ACTIVE,
-VD_MNT_ST_GET, VD_MENGRP, OPTM_SET, CRTROM_M_GI, M2M$SET_SETTING,
-CRTROM_MLST_GET, OPTM_SHOW, OPTM_SELECT, FATAL). M2M$CFM_ADDR and M2M$CFM_DATA
-become variables of the testbed that behave like the hardware (32 banks of 16
-bits, the data register shows the selected bank). The script inserts a call
-of a trace routine behind every instruction of the extracted code that writes
-to memory through a register (@R0 to @R7), so every such write is in the
-trace, among them the three writes to M2M$CFM_ADDR and M2M$CFM_DATA; reads
-are not traced. If the extracted code writes through a register in a form
-that the trace routines do not know (@--Rn or @Rn++), the run stops with a
-failure that says so and names the line. The cases: OPTM_DIRECT 0, 1 and
-0x8000, entry through _OPTM_GK_MNT and through _OPTM_GK_CRTROM, no virtual
-drive at all, one and two drives in every combination of mounted and
-unmounted (on two different contents of the banks, so that every bit is once
-set and once clear before), one and several changed CRT/ROM statuses, and a
-drive or CRT/ROM without a menu item (fatal). After every case the testbed
-prints all registers, the change of the stack pointer and of the register
-bank, the two registers and all banks of M2M$CFM_DATA and OPTM_DIRECT.
+against stubs that print a trace line for every call. M2M$CFM_ADDR and
+M2M$CFM_DATA become variables that behave like the hardware (32 banks of 16
+bits). Behind every instruction that writes to memory through a register the
+script inserts a call of a trace routine, so every such write is in the
+trace; a form that the trace routines do not know (@--Rn, @Rn++) stops the
+run with a failure. The cases: OPTM_DIRECT 0, 1 and 0x8000, both entries, no
+drive, one and two drives in every mount state, one and several changed
+CRT/ROM statuses, and a drive or CRT/ROM without a menu item (fatal). After
+every case the testbed prints all registers, SP, the bank and all banks of
+M2M$CFM_DATA.
 
-An independent model computes the trace of the routines as they were before
-the redraw was skipped and, from it, the expected trace: the same, without
-the lines of OPTM_SHOW and OPTM_SELECT in the cases with OPTM_DIRECT not
-zero. The code without the skip (the code before the change) must produce
-the trace of the model without the skip, and the real code and the code
-without the skip must produce identical traces in the cases with OPTM_DIRECT
-zero. Then the script applies mutants to the extracted code; each must make
-the comparison fail.
+An independent model computes the trace without the skip, and from it the
+expected trace: the same without OPTM_SHOW and OPTM_SELECT when OPTM_DIRECT is
+not zero. A reference build without the skip has to give the trace of the
+model without the skip, and the real build the same trace as the reference
+build whenever OPTM_DIRECT is zero. Then MUTANTS of the extracted code must
+each make the comparison fail.
 
 Usage:  python3 hidden_redraw_test.py [--keep]   (ends with "RESULT: PASS")
         --keep keeps the work folder with the testbed and the traces
@@ -771,8 +758,9 @@ REDRAW = re.compile(r"^OPTM_(SHOW|SELECT)\b")
 
 
 def model(skip):
-    """skip = False: the routines before the change. skip = True: the same
-    trace without OPTM_SHOW and OPTM_SELECT while OPTM_DIRECT is not zero."""
+    """skip = False: the routines without the skip of the redraw. skip = True:
+    the same trace without OPTM_SHOW and OPTM_SELECT while OPTM_DIRECT is not
+    zero."""
     out = ["== BEGIN =="]
     for n, c in enumerate(CASES):
         lines = model_case(n, c)
@@ -886,7 +874,7 @@ never_skipped = replace((SKIP, NOSKIP))
 #   * the branch target _OPTM_GK_CR_R instead of _OPTM_GK_MNT_R: the code at
 #     both labels is the same (SYSCALL(leave, 1) and RET)
 MUTANTS = [
-    ("never_skipped", never_skipped),                       # the code before the change
+    ("never_skipped", never_skipped),                       # the reference build
     ("skipped_always", replace(("RBRA    _OPTM_GK_MNT_R, !Z      ; yes: no redraw",
                                 "RBRA    _OPTM_GK_MNT_R, 1"))),
     ("condition_inverted", replace(("RBRA    _OPTM_GK_MNT_R, !Z      ; yes: no redraw",

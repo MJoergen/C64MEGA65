@@ -1,86 +1,70 @@
 #!/usr/bin/env python3
 """
-Static regression test: worst-case register bank nesting depth of the QNICE
-firmware (the Shell together with the QNICE Monitor it includes).
+Static test of the register bank depth of the QNICE firmware (the Shell
+together with the QNICE Monitor that it includes).
+
+done by sy2002 in 2026 and licensed under GPL v3
 
 Register banks
 --------------
-The QNICE registers R0..R7 are a window into a register file of
-SHADOW_REGFILE_SIZE banks of eight registers each; R8..R15 are not banked.
-The number of the active bank is held in the upper eight bits of the status
-register SR. INCRB selects the next bank and DECRB the previous one, so a
-routine that starts with INCRB and ends with DECRB gets eight fresh registers
-without saving anything. The Monitor routines behind SYSCALL(enter, 1) and
-SYSCALL(leave, 1) (MISC$ENTER and MISC$LEAVE in misc_library.asm) execute
-INCRB twice and DECRB twice: a routine framed by enter/leave costs two bank
-levels, a routine framed by INCRB/DECRB costs one. The bank level is 0 after
-the cold start ("AND 0x00FF, SR" in INIT_FIRMWARE) and grows with every
-nested frame.
-
-Why this test exists
---------------------
-The hardware register file has SHADOW_REGFILE_SIZE banks
-(M2M/vhdl/QNICE/qnice_globals.vhd) and M2M/QNICE/vhdl/register_file.vhd
-indexes it with "bank * 8 + register". A level at or above the number of
-banks therefore aliases a lower bank and silently overwrites the registers of
-routines further up the call chain. Nothing crashes at that moment; values
-change later. The emulator testbeds cannot notice this: the QNICE emulator
-uses all eight bits of the bank number (256 banks), and the testbeds do not
-run the long call chains of the real firmware anyway. The deepest chains are
-the invisible menu sessions of the keyboard shortcuts, which run the whole
-menu engine, the file browser and the FAT32 library nested inside the main
-loop.
+R0..R7 are a window into a register file of SHADOW_REGFILE_SIZE banks
+(M2M/vhdl/QNICE/qnice_globals.vhd), the number of the bank is the upper byte
+of SR. A routine framed by INCRB/DECRB costs one bank level, one framed by
+SYSCALL(enter, 1)/SYSCALL(leave, 1) costs two (MISC$ENTER and MISC$LEAVE do
+INCRB and DECRB twice). A level beyond the last bank wraps around
+(register_file.vhd indexes with "bank * 8 + register") and silently
+overwrites the registers of a routine further up the call chain; the symptoms
+show up later and elsewhere. The emulator has 256 banks and the testbeds do
+not run the long chains, so only a static analysis finds this. The deepest
+chains are the invisible menu sessions of the keyboard shortcuts, which run
+the menu, the file browser and the FAT32 library inside the main loop.
+More: doc/developers/firmware.md.
 
 How the analysis works
 ----------------------
-The test preprocesses CORE/m2m-rom/m2m-rom.asm with the C preprocessor
-exactly like M2M/QNICE/assembler/asm (RELEASE build, the QNICE Monitor is
-part of the ROM), parses the qasm syntax and computes for every routine a
-summary: the highest bank level reached relative to its entry, including
-everything it calls, and the set of levels at which it returns. Within a
-routine the analysis follows every path separately (conditional branches,
-loops, fall-through into the next label, jumps into other routines as tail
-calls), so the result is a worst case over all paths and not over source
-lines. MISC$ENTER and MISC$LEAVE are analyzed like any other routine (+2/-2).
-Two more things are tracked along each path: constants loaded into the
+The test preprocesses CORE/m2m-rom/m2m-rom.asm like M2M/QNICE/assembler/asm
+(RELEASE build, the Monitor is part of the ROM) and computes for every
+routine the highest level that it reaches relative to its entry, including
+everything that it calls, and the levels at which it returns. It follows
+every path of a routine on its own (branches, loops, fall-through into the
+next label, jumps into other routines as tail calls), so the result is a
+worst case over all paths. Along each path it also tracks constants in the
 registers that select the target of a dispatcher (R7 for _OPTM_CALL, R10 for
-FAT32$CALL_DEV) and copies of SR ("MOVE SR, Rn"), so that restoring such a
-copy ("MOVE Rn, SR", used by STRROM$OPEN to keep the flags of its caller)
-restores exactly the level at which the copy was taken.
+FAT32$CALL_DEV) and copies of SR ("MOVE SR, Rn"), so that "MOVE Rn, SR"
+(STRROM$OPEN keeps the flags of its caller like that) restores the level of
+the copy.
 
-The scenario table
-------------------
-The maximum is reported for the boot, the main loop without a key, the
-visible menu (Help key), the debug Monitor and every action of the keyboard
-shortcut jump table SC_ACTIONS:
+The result is printed per scenario: boot, main loop without a key, visible
+menu (Help key), debug Monitor and every action of the shortcut table
+SC_ACTIONS:
 
     static     worst case of the call graph from this entry
     realistic  static without the key repeat edge _SC_REP_TICK -> SC_KEY for
-               actions that never repeat: the repeat is only armed when an
-               action returns Carry = 1 (Volume) and Help stops it
+               actions that never repeat (only an action that returns
+               Carry = 1, Volume, arms the repeat, and Help stops it)
     clean      realistic, and FAT32$FLUSH finds no dirty sector buffer, i.e.
                no disk image write-back is pending on the same device
 
-The verdict uses the static maximum over everything reachable from the reset
-vector, which includes all scenarios.
+The verdict uses the static maximum over everything that is reachable from
+the reset vector. The test fails if fewer than MIN_MARGIN banks stay free, if
+a routine returns at another level than its entry (except the routines in
+EXPECTED_EXITS), if an indirect call is missing in the table INDIRECT, or if
+an entry of one of the tables matches no code. Every FAIL line says what to
+do.
 
 Known limits
 ------------
-* Indirect calls and jumps are resolved by the hand-made table INDIRECT
-  below. A new indirect site, or an entry that no longer matches the code,
-  makes the test fail until the table is updated.
 * The two debug Monitor commands that run code at an address typed by the
-  user or at the start of a file loaded from the SD card are not followed.
+  user or loaded from the SD card are not followed.
 * Interrupts are not modeled. The Shell does not use them: the interrupt
-  input of the CPU is tied to '1' in M2M/vhdl/QNICE/qnice.vhd and the
-  firmware contains no RTI or INT instruction (one would fail the test).
-* RET is assumed to return to the caller. Non-local exits are modeled as the
-  end of a path: FATAL ends in the warm start of the Monitor ("AND 0x00FF,
-  SR"), CTRL+E and the debug key combination enter the Monitor, which is
-  analyzed as a separate root.
-* Data values are not known beyond the tracked constants, so "static" may
-  contain combinations that cannot happen at run time; the margin below
-  covers that and the depth that the analysis cannot see.
+  input of the CPU is tied to '1' in M2M/vhdl/QNICE/qnice.vhd, and an RTI or
+  INT instruction in the firmware fails the test.
+* RET returns to the caller. Non-local exits end a path: FATAL ends in the
+  warm start of the Monitor ("AND 0x00FF, SR"), CTRL+E and the debug key
+  combination enter the Monitor, which is analyzed as a root of its own.
+* Data values beyond the tracked constants are unknown, so "static" may
+  contain chains that cannot happen. MIN_MARGIN covers that and the depth
+  that the analysis cannot see.
 
 Usage
 -----
@@ -89,12 +73,12 @@ Usage
                               [--all-routines] [--selftest]
 
 TREE defaults to the repository that contains this file. The number of banks
-is read from M2M/vhdl/QNICE/qnice_globals.vhd of TREE unless --limit is
-given. --report prints the deepest chains hop by hop, the top chains and the
-sanity sections. --explain lists every call site of a routine with the level
-reached through it, --via the deepest level reached inside the given routines
-per scenario. --selftest checks that deliberate defects in an in-memory copy
-of the preprocessed source are detected. Needs a C preprocessor "cc" (like
+comes from M2M/vhdl/QNICE/qnice_globals.vhd of TREE unless --limit is given.
+--report prints the deepest chains hop by hop, the top chains (--top) and
+the checks of the tables. --explain lists every call site of a routine with
+the level reached through it, --via the deepest level reached inside the
+given routines per scenario. --selftest checks that defects in an in-memory
+copy of the preprocessed source are found. Needs a C preprocessor "cc" (like
 the assembler). Exit code 0 = pass, 1 = fail.
 """
 
@@ -126,20 +110,17 @@ MIN_MARGIN = 8
 # Kinds:
 #   targets      : list of code labels that can be called/jumped to
 #   table        : name of a .DW table whose words are the possible targets
-#   dispatch     : the routine is a dispatcher: the target depends on the
-#                  value that register 'reg' holds at the ENTRY of the routine
-#                  (tracked as a constant along every path of each caller);
-#                  'map' maps that constant to targets, or 'record' names a
-#                  .DW record whose word #index is the target (index = value
-#                  of an .EQU constant whose name starts with one of
-#                  'prefixes'); 'patch' adds run-time patched targets.
-#                  Tracking: "MOVE <constant>, Rn" sets it; any other write,
-#                  @Rn++/@--Rn and any call reset it; INCRB/DECRB reset R0..R7
-#                  (banked) but not R8..R12 (not banked); a call keeps a
-#                  banked value if the callee never writes that register in
-#                  the bank of the caller (or saves and restores it).
+#   dispatch     : the target depends on the constant in register 'reg' at
+#                  the entry of the routine (tracked along every path of each
+#                  caller); 'map' maps it to targets, or 'record' names a .DW
+#                  record whose word #index is the target (index = an .EQU
+#                  that starts with one of 'prefixes'); 'patch' adds targets
+#                  that are patched in at run time
 #   nop          : ABRA R15, 1 = the NOP macro, falls through
 #   unresolvable : target unknown; the path is not followed
+# A tracked constant is set by "MOVE <constant>, Rn" and lost by any other
+# write, by @Rn++/@--Rn, by INCRB/DECRB (R0..R7 only) and by a call, unless the
+# callee never writes that register in the bank of the caller.
 # ---------------------------------------------------------------------------
 INDIRECT = {
     # menu.asm _OPTM_CALL: "MOVE @R7, R7 / ASUB R7, 1": R7 on entry is an
@@ -1543,7 +1524,7 @@ def print_all_routines(res):
 
 
 # ---------------------------------------------------------------------------
-# Self-test: deliberate defects in a copy of the preprocessed source
+# Self-test: defects in a copy of the preprocessed source
 # ---------------------------------------------------------------------------
 
 def find_label_line(lines, label):

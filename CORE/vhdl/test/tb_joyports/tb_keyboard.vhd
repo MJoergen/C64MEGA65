@@ -1,25 +1,20 @@
 ----------------------------------------------------------------------------------
 -- Bi-directional joystick ports (GitHub issue #98): CORE/vhdl/keyboard.vhd alone
 --
--- DUT: keyboard. Beside it keyboard_ref, the entity of commit 8398d05 (renamed by run.sh), with the
--- same inputs. Checked in the middle of every clock cycle:
---   * cia1_pai_o, cia1_pbi_o, restore_n and freeze_n equal those of keyboard_ref (SPEC.md section 6,
---     "Keyboard")
---   * the ten joystick outputs against a model of SPEC.md section 3: a flag (initial value '0', never
---     cleared) is set at the first rising clock edge at which cia1_pao_i(4 downto 0) and
---     cia1_pbo_i(4 downto 0) are all '1'; an output is '1' while the flag is '0' and its CIA bit
---     otherwise, also while reset_i is '1' (joy_1_*: cia1_pbo_i(0 to 4), joy_2_*: cia1_pao_i(0 to 4))
+-- DUT: keyboard. Beside it keyboard_ref, the entity of the base commit 8398d05 (renamed by run.sh),
+-- with the same inputs. Checked in the middle of every clock cycle:
+--   * cia1_pai_o, cia1_pbi_o, restore_n and freeze_n equal those of keyboard_ref
+--   * the ten joystick outputs against a model of the power-up guard: a flag (initial value '0',
+--     never cleared) is set at the first rising clock edge at which the bits 0 to 4 of cia1_pao_i
+--     and cia1_pbo_i are all '1'. An output is '1' while the flag is '0' and its CIA bit otherwise,
+--     also during a reset (joy_1_*: cia1_pbo_i(0 to 4), joy_2_*: cia1_pao_i(0 to 4))
 --
 -- Parts (G_PART):
---   guard   directed, from time 0 (before the first clock edge): the CIA outputs at 0 for 1000
---           cycles; then each of the ten combinations in which exactly one of the ten bits is 0, for
---           200 cycles each; then all ten bits at '1' for one clock cycle and back to 0 (the outputs
---           pull from the next cycle on); resets of random length while the CIA holds zeros and
---           while it holds random values, through which the outputs keep following the CIA
---           (SPEC.md section 7 item 6, the part without the CIA)
---   ident   random: the CIA outputs, the keys, the joystick inputs, the freezer key setting, reset_i
---           and trigger_run_i; coverage: every bit of both CIA inputs seen at '0' and '1', the
---           freezer and the restore key seen pressed, the outputs seen pulling
+--   guard   directed, from time 0: the CIA outputs at 0 for 1000 cycles, each single bit at 0,
+--           all ten bits at '1' for one clock cycle and back to 0 (the outputs pull from the next
+--           cycle on), resets of random length while the CIA holds zeros or random values
+--   ident   random CIA outputs, keys, joystick inputs, freezer key setting, reset_i and
+--           trigger_run_i, with coverage checks
 --
 -- done by sy2002 in 2026 and licensed under GPL v3
 ----------------------------------------------------------------------------------
@@ -138,7 +133,7 @@ begin
          restore_n => r_restore_n, freeze_n => r_freeze_n
       );
 
-   -- model of SPEC.md section 3
+   -- model of the power-up guard
    model_proc : process (clk)
    begin
       if rising_edge(clk) then

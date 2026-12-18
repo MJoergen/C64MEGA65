@@ -1,7 +1,7 @@
 ----------------------------------------------------------------------------------------------------
--- Bench for the "Raw" HDMI modes (issue #184): the real scaler ascal.vhd in direct mode, the real
--- crop.vhd, the genlock hdmi_genlock.vhd with the wiring of SPEC.md section 5.1, a memory model on
--- the Avalon port and a model of the core's picture. See README.md.
+-- Bench for the "Raw" HDMI modes (GitHub issue #184): the real scaler ascal.vhd in direct mode, the
+-- real crop.vhd, the real genlock hdmi_genlock.vhd wired as in digital_pipeline.vhd, a memory model
+-- on the Avalon port and a model of the picture of the core. See README.md.
 --
 -- Every pixel of the core carries its frame number (red), its visible line (green) and its visible
 -- column (blue), each modulo 256. The checker looks at every pixel of the HDMI picture.
@@ -117,7 +117,7 @@ architecture sim of tb_hdmi_raw is
    signal v_hs, v_vs, v_hblank, v_vblank : std_logic;
    signal v_de        : std_logic;
 
-   -- reference (SPEC 5.1)
+   -- reference of the genlock
    signal ref_level   : std_logic := '0';
    signal ref_sync    : std_logic_vector(1 downto 0) := "00";
    signal ref_sync_d  : std_logic := '0';
@@ -287,11 +287,12 @@ begin
    v_de <= not (v_hblank or v_vblank);
 
    ----------------------------------------------------------------------------------------------
-   -- Reference of the genlock as in digital_pipeline.vhd (SPEC 5.1): a register in the core clock
-   -- domain, cleared by the rising edge of video_vs_i and set by the first visible pixel after it;
-   -- two flip-flops into the HDMI clock domain (xpm_cdc_single with DEST_SYNC_FF = 2); the pulse
-   -- is the synchronized level and not its value one clock earlier.
-   -- G_REF_OLD: the former wiring, the falling edge of video_vblank_i (after the crop).
+   -- Reference of the genlock as in digital_pipeline.vhd: a register in the core clock domain,
+   -- cleared by the rising edge of video_vs_i and set by the first visible pixel after it; two
+   -- flip-flops into the HDMI clock domain (xpm_cdc_single with DEST_SYNC_FF = 2); the pulse is the
+   -- synchronized level and not its value one clock earlier.
+   -- G_REF_OLD (a setup that must fail): the falling edge of video_vblank_i after the crop, which
+   -- comes in every line with zoom-in.
    ----------------------------------------------------------------------------------------------
    p_ref_core : process (core_clk)
       variable vs_d, de_d : std_logic := '0';
@@ -329,7 +330,7 @@ begin
    ref_true  <= t_sync_s and not t_sync_d;
 
    ----------------------------------------------------------------------------------------------
-   -- Genlock and the multiplexer in front of htotal (SPEC 5.1)
+   -- Genlock and the multiplexer in front of htotal, as in digital_pipeline.vhd
    ----------------------------------------------------------------------------------------------
    raw <= '1' when G_RAW else '0';
 

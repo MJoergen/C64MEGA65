@@ -1,30 +1,23 @@
 -- --------------------------------------------------------------------------------------------------
--- Truth table of the two decoders of "HDMI Frame Sync" in CORE/vhdl/mega65.vhd (issue #184)
+-- Truth table of the two decoders of "HDMI Frame Sync" in CORE/vhdl/mega65.vhd (GitHub issue #184)
 --
 -- run.sh copies the decoders main_hdmi_ff and qnice_video_mode_o (with c64_ntsc and the C_MENU_*
--- constants they read) twice into this template: from the working tree into the block b_new and
--- from the base commit into the block b_base. The stimulus addresses the menu vector of b_new with
--- the flat indices of the golden model M2M/rom/tests/menu_test.py (T_*), not with the constants of
--- mega65.vhd, so a constant that points to the wrong line fails, and the menu vector of b_base with
--- the constants of the base commit (B_*).
+-- constants they read) twice into this template: from the working tree into block b_new and from
+-- the base commit into block b_base. b_new is driven with the flat indices of the golden model
+-- M2M/rom/tests/menu_test.py (T_*), not with the constants of mega65.vhd, so a constant that points
+-- to the wrong line fails; b_base with the constants of the base commit (B_*).
 --
--- Every combination of the 13 menu bits involved is applied, with all other bits of the 512-bit
--- menu vectors at '0' and at '1': the machine mode, the six display modes and the six items of the
--- two Frame Sync radio groups (Off, Flicker-free and Raw of PAL and of NTSC), also the combinations
--- that the Shell produces only for a moment while it changes the menu bits one at a time. Pass 0
--- applies each combination to the menu vectors of both clock domains, pass 1 applies another
--- combination with the opposite machine mode to main_osm_control_i than to qnice_osm_control_i,
--- and the expected value of each decoder follows from the vector of its own clock domain.
+-- Every combination of the 13 menu bits involved is applied (machine mode, six display modes, the
+-- six Frame Sync items), with all other menu bits at '0' and at '1'. That includes the states that
+-- the Shell passes through for a moment, because it changes the bits one at a time. Pass 0 gives
+-- both clock domains the same combination, pass 1 gives main_osm_control_i one with the opposite
+-- machine mode; each decoder is judged by the vector of its own clock domain.
 --
--- Checks per combination:
---   (a) no Raw bit set: main_hdmi_ff and qnice_video_mode_o equal the decoders of the base commit
---       (the Flicker-free item of each machine mode in the place of its single-select switch)
---   (b) the Raw bit of the active machine mode set: qnice_video_mode_o is the raw member of the
---       display mode that the base commit selects (table of section 3 of doc/dev-hdmi-raw/SPEC.md)
---       and main_hdmi_ff is '0'; only the Raw bit of the other machine mode set: as (a)
---   (c) independent of the base commit: main_hdmi_ff = Flicker-free item of the active machine mode
---       and not its Raw item; qnice_video_mode_o = the display mode of the priority chain 5:4, 4:3,
---       16:9 of the active machine mode, or its raw member while its Raw item is set;
+--   (a) no Raw bit: both outputs equal the base commit (Flicker-free in the place of its old switch)
+--   (b) Raw of the active machine mode: qnice_video_mode_o is the raw twin of the display mode that
+--       the base commit selects, main_hdmi_ff is '0'; Raw of the other machine mode only: as (a)
+--   (c) without the base commit: main_hdmi_ff = Flicker-free and not Raw of the active machine
+--       mode; qnice_video_mode_o = the first of 5:4, 4:3, 16:9 that is set, or its raw twin;
 --       video_mode_is_ntsc(qnice_video_mode_o) equals the machine mode
 --
 -- done by sy2002 in 2026 and licensed under GPL v3

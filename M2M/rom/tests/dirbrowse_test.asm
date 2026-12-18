@@ -3,7 +3,9 @@
 ;
 ; Directory Browser: Test program and development testbed
 ;
-; done by sy2002 in 2021 and licensed under GPL v3
+; Mounts the SD card, asks for a start path and prints the sorted directory.
+;
+; done by sy2002 in 2021 - 2026 and licensed under GPL v3
 ; ****************************************************************************
 
 #include "../../QNICE/dist_kit/sysdef.asm"

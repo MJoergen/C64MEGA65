@@ -1,38 +1,23 @@
 ----------------------------------------------------------------------------------------------------
 -- Stereo Mix bench (GitHub issue #247), part 2: the Stereo Mix decoder of CORE/vhdl/mega65.vhd
 --
--- Template: run.sh copies verbatim out of the current CORE/vhdl/mega65.vhd
---    * the constants C_MENU_STEREO_MIX_FULL, C_MENU_STEREO_MIX_WIDE, C_MENU_STEREO_MIX_NARROW and
---      C_MENU_STEREO_MIX_MONO,
---    * the declaration of main_stereo_mix (including the power-up value),
---    * stereo_mix_decode_proc
--- into the marker lines below and fails if it cannot find them. It also fails if the identifier
--- main_stereo_mix occurs in mega65.vhd (outside of comments) anywhere else than in its declaration,
--- inside stereo_mix_decode_proc and in exactly one port association
--- "audio_stereo_mix_i => main_stereo_mix", so that the process is its only driver. The menu vector
--- of the bench has 512 bits like the one of mega65.vhd.
+-- Template: run.sh copies the four C_MENU_STEREO_MIX_* constants, the declaration of main_stereo_mix
+-- and stereo_mix_decode_proc out of the current CORE/vhdl/mega65.vhd into the marker lines below. It
+-- fails if it cannot find them, or if main_stereo_mix has another driver in mega65.vhd.
 --
 -- MiSTer's AUDIO_MIX encoding: Full Stereo "00", Wide Stereo "01", Narrow Stereo "10", Mono "11".
--- Checks of the decoder (a register that holds its value while no bit of the group is set):
---    * power-up: "00" (Full Stereo) in every clock cycle while no bit of the group has ever been set
---      (a monitor, first with all other menu bits at '0', then at '1')
---    * every single item
---    * hold: from each of the four values, the empty selection keeps the value for C_HOLD clock
---      cycles (the monitor checks every one of them)
---    * every transition between two of the four items, both ways the Shell and the per-bit clock
---      domain crossing can tear it: first "no bit set" (the old value must be held), then the new
---      bit; first "both bits set" (the old or the new value), then only the new bit. A monitor
---      checks in every clock cycle of a transition that main_stereo_mix is the old or the new value
---      and nothing else, and the final value must be the new one.
---    * all of this with all other menu bits at '0' and at '1'
---    * timing (exactly one register on the rising edge of main_clk_o): the selection changes 1 ns
---      after a rising edge; sampled every 1 ns, the output keeps the old value up to 1 ns before
---      the next rising edge (so also 1 ns after the change and 1 ns after the falling edge in
---      between) and has the new value 1 ns after that rising edge. Checked for the step from the
---      power-up state to the first item ever selected (Mono) and for all 12 transitions, with all
---      other menu bits at '0' and at '1'. The other checks change the selection on the falling
---      edge and sample on the next falling edge, so they cannot tell a latch, a register on the
---      falling edge or a second register stage from the register.
+-- The decoder is a register that holds its value while no bit of the group is set. The Shell writes
+-- the menu bits one at a time and each bit crosses into the main clock domain on its own, so a change
+-- of the selection can look like "no bit set" or "two bits set" for a moment.
+-- Checks, with all other menu bits at '0' and at '1':
+--    * power-up: "00" in every clock cycle until an item is selected
+--    * every single item, and the hold of each value while no bit is set
+--    * every transition, torn both ways: via "no bit set" and via "both bits set". A monitor
+--      allows only the old or the new value in every clock cycle in between
+--    * timing: the selection changes 1 ns after a rising edge; the output keeps the old value until
+--      the next rising edge and has the new one 1 ns after it. The other checks change and sample on
+--      falling edges, so only this one can tell a latch, a register on the falling edge or a second
+--      register stage from the one register on the rising edge
 --
 -- done by sy2002 in 2026 and licensed under GPL v3
 ----------------------------------------------------------------------------------------------------

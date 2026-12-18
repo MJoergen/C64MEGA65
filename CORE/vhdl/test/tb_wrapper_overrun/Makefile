@@ -1,3 +1,9 @@
+# Makefile of tb_wrapper_overrun: overrun of the receive FIFO of eth_wrapper.vhd alone
+# Simply type 'make' to run the test. It runs with --assert-level=none, so read the SUMMARY
+# lines: a failure prints "ERROR".
+#
+# done by MJoergen in 2026 and licensed under GPL v3
+
 W=../../../..
 
 TB=tb_wrapper_overrun

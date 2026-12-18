@@ -1,49 +1,29 @@
 -------------------------------------------------------------------------------
--- tb_physical_1581_rdahead_loop.vhd
+-- tb_physical_1581_rdahead_loop.vhd: the read-ahead in the closed loop
 --
--- Directed closed-loop tests of the read-ahead of the physical internal 1581
--- (issue #257): the controller, the production read FIFO and the mechanism
--- model, driven through a model of the WD1772 front end (fdc1772.v, delivery
--- v2: a sector is presented only after the tagged clean done; an error done
--- and a Force Interrupt drain the FIFO unseen).
+-- Real RTL: physical_1581_controller and physical_1581_rdfifo (production
+-- depth). Models: mech_model_1581 and the WD1772 front end of fdc1772.v (a
+-- sector is presented only after its tagged clean done; an error done and a
+-- Force Interrupt drain the FIFO unseen). Every Read Sector is checked for its
+-- result, every byte and the path (LIVE, BUF or DROP, as in
+-- tb_physical_1581_rdahead_ctl). A LIVE case asks for the sector that an engine
+-- which survived the event would hold, so such an engine fails with BUF.
 --
--- Every Read Sector is checked three ways: the result, every presented byte
--- against the golden disk, and the PATH the controller took, read from its
--- phase code and its two read-ahead strobes:
---   LIVE  RD_WAIT, RD_SEARCH, RD_DAM, RD_STREAM; no strobe
---   BUF   RD_ADOPT, RD_COPY only; diag_rd_ahead_o once
---   DROP  RD_ADOPT, then the live states; diag_rd_ahead_drop_o once
--- A scenario that expects LIVE asks for the very sector a read-ahead engine
--- that had survived the event would hold or be taking, so an engine that is
--- not switched off by the event turns the check red (BUF instead of LIVE).
+-- G_GROUP selects a run from power-up (the groups can run in parallel):
+--   1  adoption in flight, held sector, same sector twice, a request in the
+--      done gap, a full FIFO during the copy, the deleted data mark
+--   2  steps, side changes, motor off and on, a disk change pulse
+--   3  Force Interrupt idle, in RD_ADOPT and in RD_COPY; Read Address, Verify
+--   4  bad data CRC of the sector in flight once and on every pass
+--   5  the data mark that releases the held sector, placed to the clock
+--      against the acceptance of the request
 --
--- Scenario groups (generic G_GROUP; each group is its own run from power-up,
--- so that they can run in parallel):
---   1  the sector in flight is adopted (the request waits for the capture);
---      the held sector is served at once; the same sector twice (the second
---      read is live); a request through the pending latch (toggled inside the
---      done gap) that adopts; a full read FIFO during the copy (CRC error,
---      CRC flag alone, no residue of the copy); the deleted data mark
---   2  a step in and back; a step to another cylinder and the sequence there;
---      a side flip and back; a side change and the sequence there; motor off
---      and on; the disk-change line pulsed
---   3  Force Interrupt while idle, during RD_ADOPT and during RD_COPY (done
---      with RES_CANCELLED and its own tag, the FIFO drained, the next read
---      live); Read Address and Verify between two Read Sectors
---   4  the data CRC of the sector in flight is bad once (the adoption is
---      dropped, the live read of the next pass succeeds) and on every pass
---      (RES_DATA_CRC_ERROR, CRC flag alone)
---   5  the request for the held sector against the data mark of the next
---      sector, which releases it, placed to the clock: the mark in the first
---      clock of the copy, in the very clock in which RD_ADOPT commits, in the
---      acceptance clock, and one clock before the acceptance
+-- Run: analyze as reg_setup.sh of regression_1581 does, then
+--   ghdl --elab-run --std=08 --workdir=B tb_physical_1581_rdahead_loop -gG_GROUP=1 --assert-level=error
+-- Result: "ALL TESTS PASSED", errors are reported as "FAIL: ...". 17 to 44 min.
+-- Details: doc/developers/the-1581-book.md, section "The read-ahead buffer"
 --
--- Run (B = absolute scratch workdir, from a scratch directory; analysis order
--- as in run_tb_write.sh):
---   ghdl --elab-run --std=08 --workdir=B tb_physical_1581_rdahead_loop \
---     -gG_GROUP=1 --assert-level=error
---
--- C64MEGA65 project, GPLv3.
+-- done by sy2002 in 2026 and licensed under GPL v3
 -------------------------------------------------------------------------------
 library ieee;
 use ieee.std_logic_1164.all;
@@ -322,10 +302,9 @@ begin
       wait for 160 ns;                          -- done toggle through the WD's synchronizer
     end procedure;
 
-    -- the WD front end presents n bytes after a clean done: at disk pace, or as
-    -- fast as the FIFO's read side allows where the pace does not matter; a
-    -- sector (n = 512) is compared with the golden one, and nothing may be
-    -- left in the FIFO
+    -- the WD front end presents n bytes after a clean done, at disk pace or as
+    -- fast as possible; a sector is compared with the golden one, and the
+    -- FIFO has to be empty afterwards
     procedure wd_present(nb, cyl, side, secn : integer; paced : boolean; what : string) is
       variable t0  : time;
       variable b   : unsigned(7 downto 0);
@@ -548,9 +527,9 @@ begin
       report "  1.4 pending latch: accepted " & time'image(t_acc - t_d1) & " after the done, request -> done "
            & time'image(t_done - t_req) & ", path " & path_str;
 
-      -- 1.5 the WD has not taken the sector of 1.4 yet (512 bytes in the
-      -- FIFO): every push of the next copy is dropped, and the op fails with
-      -- the CRC flag alone. The FIFO still holds the sector of 1.4, untouched.
+      -- 1.5 the sector of 1.4 is still in the FIFO: every push of the next
+      -- copy is dropped, the op fails with the CRC flag alone, and the FIFO
+      -- still holds the sector of 1.4
       in_flight(r1);
       chk(r1 = nxt(r), "1.5: the sector in flight");
       wd_req(RDOP_READ_SECTOR, 0, r1);
@@ -750,21 +729,15 @@ begin
       report "=== group 5: commit against the next data mark";
       prime(0, 0, s);
 
-      -- A request for the held sector is accepted in clock A and commits to
-      -- the copy one clock later; the data mark of the following sector, which
-      -- releases the held sector, comes in clock M. The request is placed so
-      -- that d = M - A runs through 1, 0, -1, -2:
-      --   d >= 0  the mark comes when the buffer already belongs to the copy
-      --           (d = 0: in the very clock in which RD_ADOPT commits): it is
-      --           skipped, the sector is served from the buffer (BUF), and the
-      --           sector whose mark was skipped is read live afterwards
-      --   d = -1  the engine takes the mark in the acceptance clock: the
-      --           adoption finds the sector gone and drops (DROP)
-      --   d <= -2 the held sector was released before the acceptance (LIVE)
-      -- The data marks are exactly one record apart, so the bench places the
-      -- request from the mark before; the latency from the request toggle to
-      -- the acceptance is taken from the request of the prime (the monitor
-      -- sees an acceptance strobe one clock after the acceptance).
+      -- The request for the held sector is accepted in clock A and commits one
+      -- clock later; the data mark that releases the sector comes in clock M,
+      -- and d = M - A runs through 1, 0, -1, -2:
+      --   d >= 0  the buffer belongs to the copy (d = 0: the commit clock): the
+      --           mark is skipped, BUF, its sector is read live afterwards
+      --   d = -1  the mark comes in the acceptance clock: DROP
+      --   d <= -2 the sector was released before the acceptance: LIVE
+      -- The marks are one record apart, so the request is placed from the mark
+      -- before, with the request latency taken from the prime request.
       lat := (t_acc - t_req) / 20 ns - 1;
       next_dam;
       t_d1 := now;

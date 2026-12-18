@@ -1,25 +1,22 @@
 -------------------------------------------------------------------------------
 -- tb_video_sync_geometry: PAL / NTSC raster geometry of the C64 core video
 --
--- Drives the real MiSTer VIC-II (rtl/video_vicII_656x.vhd) with the enaPixel,
--- enaData and phi strobes generated exactly as fpga64_sid_iec.vhd does (its
--- sysCycle state machine, 32 clk32 cycles per C64 cycle), feeds the VIC hSync
--- and vSync into rtl/video_sync.vhd as main.vhd does, and measures:
+-- Drives the real VIC-II (rtl/video_vicII_656x.vhd) with the enaPixel, enaData and
+-- phi strobes made as fpga64_sid_iec.vhd makes them (its sysCycle state machine, 32
+-- clk32 cycles per C64 cycle), feeds hSync and vSync into rtl/video_sync.vhd as
+-- main.vhd does, and measures:
+--   * C64 cycles and dots per line, lines per frame, frame period and frame rate
+--   * the visible window that the scaler sees (hblank and vblank low)
+--   * width and position of hsync_out and vsync_out
 --
---   * C64 cycles and dots per line, lines per frame, frame period in clk32
---     cycles and the frame rate at G_CLK_HZ
---   * the visible window that the scaler sees (hblank low and vblank low)
---   * hsync_out and vsync_out pulse widths and positions
---
--- With G_USE_VIC = false a simple stimulus model replaces the VIC-II (hsync
--- high for rasterX 396 .. 495, vsync high for one line); this is only a cheap
--- fallback and is not used by run.sh.
---
--- Everything is counted in clk32 cycles, so the simulated clock period does
--- not matter; G_CLK_HZ only converts cycle counts into Hz and microseconds.
--- G_CHECK_PAL = true asserts today's PAL figures (382 x 270 visible).
+-- With G_USE_VIC = false a simple stimulus replaces the VIC-II (hsync high for
+-- rasterX 396 to 495, vsync high for one line); run.sh does not use it.
+-- Everything is counted in clk32 cycles; G_CLK_HZ only converts the counts into Hz
+-- and microseconds. G_CHECK_PAL = true asserts the PAL figures (382 x 270 visible).
 --
 -- Prints a final "RESULT: PASS" or "RESULT: FAIL <reason>" line.
+--
+-- done by sy2002 in 2026 and licensed under GPL v3
 -------------------------------------------------------------------------------
 
 library ieee;

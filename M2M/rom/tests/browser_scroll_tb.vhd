@@ -1,38 +1,28 @@
 ----------------------------------------------------------------------------------
 -- MiSTer2MEGA65 Framework
 --
--- Testbench for the file browser: runs the firmware built from
--- browser_scroll_test.asm on the real QNICE CPU inside the real
--- qnice_wrapper.vhd, i.e. with the real device decoding and with the video RAM
--- of the on-screen menu wired like in framework.vhd and av_pipeline.vhd, and
--- writes what the firmware reports and the content of the video RAM to the
--- standard output. browser_scroll_test.py compares it.
--- Run with: python3 browser_scroll_test.py
+-- Testbench for the file browser: runs the firmware of browser_scroll_test.asm
+-- on the real QNICE CPU in the real qnice_wrapper.vhd, with the video RAM of the
+-- on-screen menu wired like in framework.vhd and av_pipeline.vhd, and writes
+-- what the firmware reports and the content of the video RAM to the standard
+-- output. browser_scroll_test.py starts it and compares the output.
 --
--- This file contains two design units:
---
--- 1. An additional architecture of the UART of QNICE (entity bus_uart). It
---    wraps the real UART and is the one that is elaborated, because it is the
---    architecture of bus_uart that is analyzed last. The real UART ignores
---    write accesses to its first three registers; this architecture uses two
---    of them as report ports of the firmware:
+-- 1. A second architecture of the UART of QNICE (bus_uart). It is analyzed last,
+--    so it is the one that is elaborated. The real UART ignores writes to its
+--    first three registers, and two of them become report ports:
 --
 --       write to 0xFF11   log port for data                           L <value>
 --       write to 0xFF12   log port for markers                        M <value>
 --       write to 0xFF13   the transmit register of the UART           U <value>
 --
---    The transmitter is always reported as ready, and a character is only
---    written to the standard output: the firmware does not wait 4752 clock
---    cycles per character, and the real UART does not get to see it.
+--    The transmitter is always ready and a character only goes to the standard
+--    output, so the firmware does not wait 4752 clock cycles per character.
 --
--- 2. The testbench browser_scroll_tb. Next to qnice_wrapper it contains the
---    video RAM of the on-screen menu, instantiated like i_osm_vram_vga in
---    av_pipeline.vhd and wired like in framework.vhd: QNICE writes it and reads
---    it through port A. When the firmware changes the second word of
---    M2M$CFD_DATA, the testbench reads the whole video RAM through port B, the
---    port of the video output (characters in bits 7 downto 0, attributes in bits
---    15 downto 8), and writes the chunks of 64 words that changed since the last
---    dump:
+-- 2. The testbench browser_scroll_tb: qnice_wrapper and the video RAM of the
+--    on-screen menu (like i_osm_vram_vga in av_pipeline.vhd). When the firmware
+--    changes the second word of M2M$CFD_DATA, the testbench reads the whole
+--    video RAM through port B, the port of the video output, and writes the
+--    chunks of 64 words that changed since the last dump:
 --
 --       D <chunk> <64 words>  chunk of the video RAM (chunk n starts at 64 x n)
 --       E <amount>            end of a dump: amount of changed chunks

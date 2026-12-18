@@ -1,20 +1,21 @@
 #!/usr/bin/env python3
-"""Verdict of the Action Replay bench (issue #69), see README.md.
+"""Verdict of the Action Replay bench (GitHub issue #69), see README.md.
 
 usage: eval.py <mode> <build dir> <VICE $DE00 sequence file or ""> "<variant> <scenario>" ...
 
 Reads <variant>/<scenario>.log and <variant>/trace_<scenario>.txt in the build directory, prints the CHECK
 lines, the screen in front of every failed check, the comparison E and "RESULT: PASS" or "RESULT: FAIL ...".
-Variants: dut (the files under test), negmain and negcart (mode negative: the main.vhd or the cartridge.vhd of
-before the fix of issue #69).
+Variants: dut (the files under test), negmain and negcart (mode negative: the main.vhd or the cartridge.vhd
+of the tree before issue #69 was fixed).
 
-Comparison E (scenario load): the sequence of CPU writes to $DE00-$DEFF (value and PC of the instruction)
-from the start of the cartridge to the end of check C, against the sequence that VICE 3.10 recorded for
-the same steps (file named by VICE_DE00 in run.sh). The bench types the keys one by one through the
-keyboard matrix, VICE put them into the keyboard buffer, and some groups of writes repeat as often as
-their trigger occurs (interrupts, keys); the comparison is therefore made on the sequence in which runs of
-a repeated group are collapsed to one group (exact sequence: reported, not judged). PASS when the collapsed
-sequences are equal."""
+Comparison E (scenario load): the CPU writes to $DE00-$DEFF (value and PC of the instruction) from the
+start of the cartridge to the end of check C, against those that VICE 3.10 recorded for the same steps
+(VICE_DE00 in run.sh). The bench types the keys one by one through the keyboard matrix, VICE put them into
+the keyboard buffer, and some groups of writes repeat as often as their trigger occurs (interrupts, keys).
+So runs of a repeated group are collapsed to one group before the comparison; the exact sequence is
+reported, not judged.
+
+done by sy2002 in 2026 and licensed under GPL v3"""
 import re, sys, os
 
 mode, build, vice_p = sys.argv[1], sys.argv[2], sys.argv[3]
@@ -152,8 +153,8 @@ if mode == "negative":
     n1 = bool(c and c[0] == "FAIL" and "freezer menu on the screen" in c[1])
     f = [k for k in ("F1", "F2") if results.get(("negcart", k), ("",))[0] == "FAIL"]
     n2 = bool(f)
-    print(f"  N1 (main.vhd before the fix): check C {'fails with the freezer menu on the screen' if n1 else 'does NOT fail as expected'}")
-    print(f"  N2 (cartridge.vhd before the fix): {'check ' + ' and '.join(f) + ' fail' if n2 else 'F1 and F2 do NOT fail'}")
+    print(f"  N1 (main.vhd without the fix of issue #69): check C {'fails with the freezer menu on the screen' if n1 else 'does NOT fail as expected'}")
+    print(f"  N2 (cartridge.vhd without the fix of issue #69): {'check ' + ' and '.join(f) + ' fail' if n2 else 'F1 and F2 do NOT fail'}")
     if n1 and n2:
         print("RESULT: PASS (negative controls: the bench catches both defects of issue #69)")
         sys.exit(0)

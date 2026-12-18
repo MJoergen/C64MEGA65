@@ -3,37 +3,27 @@
 
 usage: check_inputmon.py [--quick]
 
-A py65 6502 runs the BASIC and KERNAL ROMs of the local VICE installation (read at run time from
-the folder in the environment variable VICE_ROMS, nothing is copied). The KERNAL boots, the
-program is put at $0801 and started with RUN. Around the CPU sits a model of the hardware that
-the program touches:
+A py65 6502 runs the BASIC and KERNAL ROMs of the local VICE installation (folder VICE_ROMS, read at
+run time). The KERNAL boots, the program is put at $0801 and started with RUN. Around the CPU sits a
+model of what the program touches:
 
-* CIA 1: port A and port B with their data direction registers (a pin that is an input reads
-  high unless something pulls it low), the interrupt control register (mask, flags, IR, cleared
-  by a read) and timer A with latch, force load and continuous mode, which raises the IRQ of the
-  CPU: the KERNAL's interrupt routine runs sixty times per second and scans the keyboard.
-* The keyboard matrix (port A drives the columns, port B reads the rows, a pressed key connects
-  both) and the five joystick lines of both control ports (port 1 on port B, port 2 on port A,
-  low active).
-* SID $D419 and $D41A: the paddle values of the port selected by bits 6 (port 1) and 7 (port 2)
-  of the port A pins; neither selected reads 255, both read the AND of both ports. A change of
-  the selection takes effect only after SETTLE cycles (1.6 ms at the NTSC clock, the stricter of
-  the two): until then the SID returns the values of the previous selection.
-* The screen memory at $0400 (what the program printed is read from there) and the raster
-  counter for the PAL test of the KERNAL.
+* CIA 1: both ports with their data direction registers, the interrupt control register and
+  timer A, whose interrupt runs the keyboard scan of the KERNAL sixty times per second
+* the keyboard matrix and the five joystick lines of both control ports
+* SID $D419 and $D41A: the paddle values of the port that bits 6 and 7 of port A select. A new
+  selection takes effect only after SETTLE cycles (1.6 ms at the NTSC clock, the stricter one)
+* the screen memory at $0400 and the raster counter for the PAL test of the KERNAL
 
-Checks: the values on the screen for many input vectors (both ports, every value at its place,
-whole rows compared, so a stale digit is an error), no scrolling over many iterations, the wait
-after each port switch, the STOP key at every moment of the loop (the first timer interrupt after
-the press is moved across the loop in small steps, and STOP is held for a short time at moments
-spread over several iterations), the CIA registers and a working keyboard after STOP, the petcat
-round trip and the line length of the source. Two controls show that the checks can fail: a
-variant of the program without POKE 56320,255 in line 30 must leave the keyboard dead in some
-trials, and a SID that settles more slowly than the program waits must show wrong values.
+Checks: the values on the screen for many inputs (whole rows, so a stale digit is an error), no
+scrolling, the wait after each port switch, STOP at every moment of the loop and a working keyboard
+afterwards, the petcat round trip and the line length of the source. Two controls must fail: the
+program without POKE 56320,255 in line 30 (dead keyboard after STOP), and a SID that settles more
+slowly than the program waits.
 
-Prints one line per check and RESULT: PASS or RESULT: FAIL; the exit status is 0 or 1 (2 if the
-ROMs are missing). About four and a half minutes on one core; --quick uses coarser steps (about two
-minutes)."""
+Prints one line per check and RESULT: PASS or RESULT: FAIL; exit status 0 or 1 (2 if the ROMs are
+missing). About four and a half minutes; --quick uses coarser steps (about two minutes).
+
+done by sy2002 in 2026 and licensed under GPL v3"""
 import math, os, subprocess, sys, tempfile
 from py65.devices.mpu6502 import MPU
 

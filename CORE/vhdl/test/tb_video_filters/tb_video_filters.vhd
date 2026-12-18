@@ -1,23 +1,16 @@
 -------------------------------------------------------------------------------
--- tb_video_filters.vhd
+-- tb_video_filters: the ROM of the three polyphase filters that only the C64 core has
 --
--- Stand-alone unit test of video_filters (the read-only QNICE block RAM that
--- holds the three C64-only polyphase coefficient blobs). It reads all 768
--- words back the way QNICE does -- falling-edge port B, one address per cycle
--- -- and prints them as "<index> <value>", so the whole data path can be
--- checked without a bitstream:
---   * video_filters.rom is serialized in the format the preload expects,
---   * the bit order survives the textio read into the BRAM,
---   * every slot sits at slot * 256, and
---   * the registered port-B read returns the right word.
+-- video_filters.vhd is a read-only QNICE block RAM. The bench reads all 768 words the
+-- way QNICE does (port B on the falling edge, one address per cycle) and prints them
+-- as "<index> <value>" in decimal. Compare the output with the .DW rows (hex) of
+-- the files in M2M/video_filters/: slot 0 (words 0 to 255) GS_Sharpness_050, slot 1
+-- CRT_Sim_Composite_H, slot 2 CRT_Sim_SVideo_H. This shows the format of
+-- video_filters.rom, the bit order of the textio preload, the slot offsets and the
+-- registered read without a bitstream. The bench checks nothing by itself.
 --
--- Slot 0 = GS_Sharpness_050, slot 1 = CRT_Sim_Composite_H,
--- slot 2 = CRT_Sim_SVideo_H. Each block of 256 words must equal the .DW rows
--- of the matching file in M2M/video_filters/.
---
--- Run it from CORE/vhdl, NOT from this directory: the ROM_FILE path inside
--- video_filters.vhd is relative and has to resolve the way it does during
--- synthesis.
+-- Run it from CORE/vhdl: the ROM_FILE path in video_filters.vhd is relative and has to
+-- resolve as in synthesis.
 --
 --   cd CORE/vhdl
 --   W=$(mktemp -d)
@@ -25,8 +18,9 @@
 --        ../../M2M/vhdl/2port2clk_ram.vhd video_filters.vhd \
 --        test/tb_video_filters/tb_video_filters.vhd
 --   ghdl --elab-run --std=08 --workdir=$W tb_video_filters --stop-time=100us
+--   rm -f tb_video_filters e~tb_video_filters.o
 --
--- C64MEGA65 project, GPLv3.
+-- done by sy2002 in 2026 and licensed under GPL v3
 -------------------------------------------------------------------------------
 library ieee;
 use ieee.std_logic_1164.all;

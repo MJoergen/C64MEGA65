@@ -3,48 +3,25 @@
 ;
 ; Testbed for the string ROM (../strrom.asm, device M2M$STRROM)
 ;
-; Unlike most of the other testbeds, this one does not run in the QNICE
-; emulator, which has no M2M devices: strrom_sim_test.py builds it as a
-; self-contained RELEASE-style ROM (QNICE Monitor at 0x0000, exactly like
-; m2m-rom.asm), using the tool that also builds the real firmware,
-; M2M/tools/asm_strrom.sh, and runs it on the real QNICE CPU inside the real
-; M2M/vhdl/qnice_wrapper.vhd in a ghdl simulation (strrom_sim_tb.vhd).
+; Runs on the real QNICE CPU in the real qnice_wrapper.vhd in a GHDL
+; simulation (strrom_sim_tb.vhd), not in the emulator, which has no M2M
+; devices. strrom_sim_test.py builds it like the release firmware (Monitor at
+; 0x0000, strings moved by asm_strrom.sh) and generates the included file
+; strrom_sim_fixtures.asm on every run: the case table for the handles,
+; SST_JOBSEC, SST_PRESETS, SST_WINDOWS and the strings.
 ;
-; The firmware contains the real ../tools.asm and ../screen.asm, the real
-; strings of the Shell and strings that are made to hit the edge cases of the
-; string ROM. It does not check anything by itself. It reports what it reads
-; and what the routines under test do, and strrom_sim_test.py compares that
-; with values that it derives from the sources:
+; The firmware does not check anything. It reports what it reads and what the
+; routines under test do, and strrom_sim_test.py compares that with values
+; that it derives from the sources.
 ;
-; * The complete content of the string ROM, read via the 4k window
-; * STRROM$OPEN and STRROM$CLOSE for every handle and for values that are no
-;   handles: R8, the selected device and 4k window, the stack pointer, the
-;   registers of the caller and the Carry and the Overflow flag
-; * IO$PUTS (the puts of the QNICE Monitor), LOG_STR and SCR$PRINTSTR for
-;   handles and for ordinary strings in the ROM, in the RAM and in the 4k
-;   window of a device: the characters that are sent to the UART and those
-;   that are written to the video RAM; IO$PUTS: the Carry and the Overflow flag
-;
-; strrom_sim_test.py generates strrom_sim_fixtures.asm, which is included
-; below, on every run. It contains the records of the case table for the
-; handles, the tables SST_JOBSEC and SST_PRESETS, the constant SST_WINDOWS,
-; the real string ROM strings of the Shell and strings of exactly the lengths
-; that are needed to place a string at the end of a 4k window, to make the
-; next one too long by one character and to fill a whole 4k window with one
-; string.
-;
-; Reporting: The testbench provides three ports in the address range of the
-; UART that the real UART ignores (see the architecture sim of bus_uart in
-; strrom_sim_tb.vhd). Each word that is written to SST_P_LOG or SST_P_MARK
-; becomes a line of the simulation output; markers structure the output.
-; Writing 1 to SST_P_CTRL switches the UART to turbo mode: characters are
-; reported, but not transmitted with 115,200 baud any more. The second word of
-; M2M$CFD_DATA requests a dump of the video RAM and the first word ends the
-; simulation: 0x600D after the last test, 0xDEAD if FATAL was called.
-;
-; The simulation is slow. Therefore the test can be split into up to five
-; jobs that run as separate simulations: the testbench applies the number of
-; the job to the keyboard input of QNICE, where the firmware reads it.
+; Reporting: the testbench has three ports in the address range of the UART
+; that the real UART ignores (architecture sim of bus_uart). Each word written
+; to SST_P_LOG or SST_P_MARK becomes a line of the output. 1 in SST_P_CTRL
+; switches the UART to turbo mode: it reports the characters instead of
+; sending them with 115,200 baud. The second word of M2M$CFD_DATA asks for a
+; dump of the video RAM, the first one ends the simulation (0x600D after the
+; last test, 0xDEAD after FATAL). The number of the job (up to five jobs run
+; in parallel) comes in through the keyboard input of QNICE.
 ;
 ; done by sy2002 in 2026 and licensed under GPL v3
 ; ****************************************************************************
@@ -558,15 +535,12 @@ _SST_CA5        RET
 ; STRROM$OPEN and STRROM$CLOSE for the value in SST_V_VAL
 ;
 ; Selects the next device and 4k window of SST_PRESETS, fills the registers
-; with known values and reports R8, the selected device and window and the
-; stack pointer before STRROM$OPEN, after STRROM$OPEN and after STRROM$CLOSE
-; and then R0 to R7 and R9 to R12. STRROM$OPEN is called with the Carry and
-; the Overflow flag in the state that SST_V_FLG holds, and both flags are
-; reported after STRROM$OPEN and after STRROM$CLOSE: neither of the two
-; routines changes them, although STRROM$OPEN shifts and SHR shifts in the
-; Carry flag.
+; with known values and reports R8, device, window and SP before and after
+; each of the two calls, then R0 to R7 and R9 to R12. The Carry and the
+; Overflow flag are set as SST_V_FLG says and reported after each call:
+; neither routine may change them (STRROM$OPEN uses SHR, which shifts in C).
 ;
-; Changes all registers. Call it from the main program only: The stack
+; Changes all registers. Call it from the main program only: the stack
 ; pointer is part of the expected values.
 ; ----------------------------------------------------------------------------
 

@@ -2,27 +2,19 @@
 -- Commodore 64 for MEGA65
 --
 -- Action Replay bench (GitHub issue #69), see README.md: VHDL models of the two
--- Verilog/SystemVerilog parts of fpga64_sid_iec.vhd, so that the C64 core can be
--- simulated with a VHDL-only simulator. fpga64_sid_iec.vhd declares both as
--- components (mos6526, sid_top); these entities have the same names and ports, so
--- the instances in fpga64_sid_iec.vhd bind to them by default and its text stays
--- unchanged.
+-- Verilog parts of fpga64_sid_iec.vhd, so that the core runs in a VHDL-only
+-- simulator. The entities have the names and ports of the components mos6526 and
+-- sid_top, so the instances in fpga64_sid_iec.vhd bind to them unchanged.
 --
--- mos6526: a translation of CORE/C64_MiSTerMEGA65/rtl/mos6526.v (the CIA of the
---          core, by Rayne, timers and interrupts by slingshot) into VHDL, block by block, with the same register timing: reads
---          and writes at phi2_n (the clock edge after CYCLE_CPUC), port outputs,
---          timers, the interrupt control register and the time of day clock at
---          phi2_p (the clock edge after CYCLE_CPUF). Translated: ports A and B with
---          their data direction registers, the timer outputs on PB6 and PB7, PC,
---          both timers (latch, start and stop, one-shot and continuous, force
---          load, timer B counting phi2 cycles or timer A underflows; the CNT input
---          paths are translated, too), the time of day clock with alarm, the FLAG
---          input, the interrupt control register (mask, flags, clear on read, the
---          IRQ output, the timer B bug of the old 6526) and the "mode" input (6526
---          or 8521). Simplified: the serial port. SDR is a plain register, nothing
---          is shifted in or out, ICR bit 3 never sets, SP and CNT stay high. The
---          KERNAL, BASIC and the cartridge of this bench do not use the serial
---          port of the CIAs (no IEC device is on the bus, see README.md).
+-- mos6526: rtl/mos6526.v (by Rayne, timers and interrupts by slingshot) translated
+--          block by block, with the same register timing: reads and writes at
+--          phi2_n (after CYCLE_CPUC), ports, timers, interrupt control and time of
+--          day at phi2_p (after CYCLE_CPUF). Translated: ports A and B with their
+--          data direction, the timer outputs on PB6/PB7, PC, both timers with all
+--          their modes, the time of day clock with alarm, FLAG, the interrupt
+--          control register (with the timer B bug of the old 6526) and "mode"
+--          (6526 or 8521). Simplified: the serial port. SDR is a plain register,
+--          ICR bit 3 never sets, SP and CNT stay high; nothing in this bench uses it.
 --
 -- sid_top: a stub. Writes are ignored, reads return $00, no audio.
 --

@@ -1,91 +1,52 @@
 -------------------------------------------------------------------------------
--- tb_physical_1581_rdahead_ctl.vhd
+-- tb_physical_1581_rdahead_ctl.vhd: the read-ahead inside the controller
 --
--- Directed tests of the read-ahead integration of physical_1581_controller
--- (issue #257) on a synthetic record stream: the real controller, the real
--- read-ahead engine (physical_1581_rdahead) and the real read FIFO, with
--- decoder_stub_1581.vhd in place of the MFM decoder. A disk process plays ten
--- records per track side (ID field, data mark, 512 payload bytes, data end),
--- one every C_PITCH clocks, and cuts the record under way, as the real decoder
--- would lose it, on a decoder reset, a motor stop, a step and a side change.
--- Without the flux path every record is placed to the clock, and the
--- simulation spends its time in the controller alone;
--- tb_physical_1581_rdahead_loop covers the same integration end to end at
--- disk speed.
+-- Real RTL: physical_1581_controller, physical_1581_rdahead, physical_1581_rdfifo.
+-- decoder_stub_1581 replaces the MFM decoder: a disk process plays ten records
+-- per track side, each placed to the clock, and cuts the record under way on a
+-- decoder reset, motor stop, step or side change, as the real decoder would
+-- lose it. The record pitch is 48 us instead of about 19 ms, so a copy into
+-- the FIFO spans several records; the scenarios that depend on it say so.
+-- tb_physical_1581_rdahead_loop does the same at disk speed with flux.
 --
--- The record pitch is compressed (48 us instead of about 19 ms): the copy of
--- a sector into the read FIFO (512 pushes 16 clocks apart, 164 us) spans
--- several records here, so the data marks that fall into a copy, and the
--- order of a copy against a capture, differ from a real track. The scenarios
--- that depend on it say so.
---
--- Every Read Sector is checked for its result, its reported ID, every byte
--- the WD front end takes from the FIFO (a fast drain stands in for its paced
--- presentation) and the PATH the controller took, read from its phase code
--- and its two read-ahead strobes:
+-- Every Read Sector is checked for its result, its ID, every byte and the
+-- path the controller took (phase code and the two read-ahead strobes):
 --   LIVE  RD_WAIT, RD_SEARCH, RD_DAM, RD_STREAM; no strobe
 --   BUF   RD_ADOPT, RD_COPY only; diag_rd_ahead_o once
 --   DROP  RD_ADOPT, then the live states; diag_rd_ahead_drop_o once
 --
--- Scenarios:
+-- Run: run_tb_rdahead_ctl.sh (the bench, then the mutation run). By hand: never
+--   in a library that holds the real physical_1581_mfm_decoder.
+-- Result: "ALL TESTS PASSED"; a failure reports "FAIL: <scenario> ...".
+-- Details: doc/developers/the-1581-book.md, section "The read-ahead buffer"
+--
+-- done by sy2002 in 2026 and licensed under GPL v3
+-------------------------------------------------------------------------------
+
+-------------------------------------------------------------------------------
+-- Scenarios
 --   S1   the sector in flight: the request waits for the capture (BUF)
---   S1b  the request arrives between the ID and the data mark of its sector:
---        the controller must wait for the data, not copy the buffer as it is
+--   S1b  request between ID and data mark of its sector: wait for the data
 --   S2   the held sector: served at once (BUF)
---   S3   the sector that was just served, requested again: LIVE
+--   S3   the sector just served, requested again: LIVE
 --   S4   Force Interrupt while idle: the next read is LIVE
 --   S5   a step in and back while a sector is on its way: LIVE
 --   S6   a side flip and back: LIVE
 --   S7   a Read Address in between: the sector after it is LIVE
---   S8   the held sector asked for with another track number: no adoption,
---        record not found
---   S9   Force Interrupt in the middle of the copy: RES_CANCELLED with its own
---        tag at once, the pushed part of the copy is left for the drain, the
---        next read is LIVE
+--   S8   the held sector with another track number: no adoption, RNF
+--   S9   Force Interrupt during the copy: RES_CANCELLED with its tag at once,
+--        the next read is LIVE
 --   S10  a request toggled with the done of a copy waits out the done gap
---   S11  the data mark of the next sector, which releases the held sector,
---        placed to the clock against the acceptance of the request
---   S12  the disk-change line pulsed: LIVE
---   S13  the data CRC of the sector in flight is bad on this pass: DROP, and
---        the live read of the next pass succeeds
+--   S11  the data mark that releases the held sector, placed to the clock
+--        against the acceptance of the request
+--   S12  the disk change line pulsed: LIVE
+--   S13  bad data CRC of the sector in flight: DROP, the next pass reads it
 --   S14  motor off and on again: LIVE
---   S15  the sector that was just served, requested again before any further
---        data mark could release it: LIVE (only its delivery releases it)
---   S16  the age of a held sector: no record follows it; a request shortly
---        before its data mark is 24 ms old is served from the buffer, a
---        request shortly after that is LIVE
---   S17  a write operation switches the engine off on its own: a Write Sector
---        on a write-protected disk ends in WR_WAIT, without a decoder reset
---        and without a gate; the read of the held sector after it is LIVE
---   S18  the deleted data mark: a live read of the deleted sector reports it,
---        a live read of the normal sector right after it does not, and the
---        buffer reports the flag of the sector it serves
---   S19  a copy into a full read FIFO: every push is dropped, the result is a
---        data CRC error with the CRC flag alone, the FIFO keeps the sector
---        that was in it, and the next read of the sector is LIVE
---
--- A failed check reports "FAIL: <scenario> <what it proves>" with severity
--- error; run with --assert-level=error, so the first failure ends the run.
--- The last line is "ALL TESTS PASSED" only when every check held.
--- run_tb_rdahead_ctl.sh runs the bench and the mutants of the controller that
--- it has to reject.
---
--- Run (B = absolute scratch workdir, from a scratch directory, NEVER in a
--- library that also holds the real physical_1581_mfm_decoder):
---   ghdl -a --std=08 --workdir=B \
---     CORE/vhdl/physical_1581/physical_1581_pkg.vhd \
---     CORE/vhdl/physical_1581/physical_1581_crc.vhd \
---     CORE/vhdl/physical_1581/physical_1581_inputs.vhd \
---     CORE/vhdl/test/tb_physical_1581_controller/decoder_stub_1581.vhd \
---     CORE/vhdl/physical_1581/physical_1581_rdfifo.vhd \
---     CORE/vhdl/physical_1581/physical_1581_mfm_encoder.vhd \
---     CORE/vhdl/physical_1581/physical_1581_writer.vhd \
---     CORE/vhdl/physical_1581/physical_1581_rdahead.vhd \
---     CORE/vhdl/physical_1581/physical_1581_controller.vhd \
---     CORE/vhdl/test/tb_physical_1581_controller/tb_physical_1581_rdahead_ctl.vhd
---   ghdl --elab-run --std=08 --workdir=B tb_physical_1581_rdahead_ctl --assert-level=error
---
--- C64MEGA65 project, GPLv3.
+--   S15  the sector just served, again before the next data mark: LIVE
+--   S16  the age limit of a held sector: just before it BUF, just after LIVE
+--   S17  a Write Sector on a protected disk switches the engine off by itself
+--   S18  the deleted data mark, live and from the buffer
+--   S19  a copy into a full FIFO: CRC error alone, the next read is LIVE
 -------------------------------------------------------------------------------
 library ieee;
 use ieee.std_logic_1164.all;
@@ -226,12 +187,10 @@ begin
   end process;
   f_track0 <= '0' when g_cyl = 0 else '1';
 
-  -- the disk: sectors 1 .. 10 in turn, one record per C_PITCH clocks. Every
-  -- output is assigned right after a clock edge, like a decoder register.
-  -- The geometry is sampled at the start of a record; a decoder reset, a
-  -- motor stop, a step, a side change or a quiet disk cuts the record without
-  -- a data end. ds_data_deleted changes only with a data end and keeps its
-  -- value otherwise, as the decoder does.
+  -- the disk: sectors 1 .. 10 in turn, one record per C_PITCH clocks, every
+  -- output set right after a clock edge (see decoder_stub_1581.vhd). The
+  -- geometry is sampled at the start of a record; a decoder reset, motor
+  -- stop, step, side change or quiet disk cuts the record without a data end.
   disk : process
     variable sec : integer := 1;
     variable gc, gs : integer;
@@ -478,7 +437,7 @@ begin
     k := nxt(k);
 
     scen("S3 the sector just served, requested again");
-    -- no longer held: delivered, and the next data mark has come as well
+    -- released: delivered, and the next data mark has come as well
     -- (S15 isolates the release by the delivery)
     rs(k, P_LIVE, "S3 a sector that was served is read live when asked for again");
 
@@ -568,19 +527,14 @@ begin
     ---------------------------------------------------------------------------
     scen("S11 the next data mark against the acceptance");
     -- The request for the held sector is toggled x clocks after the data mark
-    -- of the following sector would be due; dd is the clock of that data mark
-    -- minus the clock of the acceptance, measured:
-    --   dd >= 2  the mark falls into the copy: it is skipped, the sector is
-    --            served from the buffer, and the sector of the skipped mark is
-    --            read live afterwards
-    --   dd = 1   the mark falls into the clock in which RD_ADOPT commits: the
-    --            buffer belongs to the copy already, same as above
-    --   dd = 0   the mark falls into the acceptance clock: the engine releases
-    --            the sector there, the adoption finds it gone (DROP)
-    --   dd <= -1 the sector was released before the acceptance (LIVE)
-    -- In this compressed track a capture writes the buffer four times as fast
-    -- as the copy reads it, so a capture that starts during the copy would be
-    -- seen in the bytes of the served sector.
+    -- of the next sector is due; dd = clock of that mark - clock of acceptance:
+    --   dd >= 2  the mark falls into the copy and is skipped: BUF, and the
+    --            sector of the skipped mark is read live afterwards
+    --   dd = 1   the mark falls into the commit clock of RD_ADOPT: the same
+    --   dd = 0   the mark falls into the acceptance clock: released, DROP
+    --   dd <= -1 released before the acceptance: LIVE
+    -- In this short track a capture fills the buffer four times as fast as the
+    -- copy reads it, so a capture during the copy would show in the bytes.
     for x in -6 to 0 loop
       prime(k, "S11");
       at(nxt(k), C_DE + 20);                    -- nxt(k) is held
@@ -647,12 +601,9 @@ begin
     rs_check(nxt(k), P_LIVE, "S15 the second request");
 
     scen("S16 the age of a held sector");
-    -- The engine holds a sector up to and including the clock C_AGE_CYC after
-    -- its data mark and releases it in the next one. The requests are toggled
-    -- 1000 clocks before and 1000 clocks after that point: the acceptance
-    -- follows the toggle within four clocks (two synchronizer stages, the edge
-    -- detector, the acceptance), and the commit one clock later, far inside
-    -- both margins.
+    -- The engine holds a sector until C_AGE_CYC clocks after its data mark.
+    -- The requests come 1000 clocks before and after that point; acceptance
+    -- and commit follow a toggle within five clocks.
     prime(k, "S16");
     at(nxt(k), C_DE + 1);
     cfg_quiet <= '1';                           -- nothing replaces the held sector
@@ -662,8 +613,8 @@ begin
     wait until rising_edge(clk);
     fire;
     wait_done(5 ms, "S16 before");
-    -- the age limit falls into this copy: the copy goes on, and the buffer
-    -- stays the copy's although nothing is held any more
+    -- the age limit falls into this copy: the copy goes on, the buffer stays
+    -- with the copy although nothing is held
     rs_check(nxt(k), P_BUF, "S16 a sector 24 ms old less 1000 clocks is still served from the buffer");
     cfg_quiet <= '0';
     prime(k, "S16");
@@ -682,9 +633,9 @@ begin
     rs_check(nxt(k), P_LIVE, "S16 the request after the age limit");
 
     scen("S17 a write operation switches the engine off");
-    -- WR_WAIT refuses the Write Sector on a write-protected disk in its first
-    -- clock: no decoder reset, no gate, no data mark (the disk is quiet), so
-    -- only the write operation itself can switch the engine off.
+    -- WR_WAIT refuses the write on a protected disk in its first clock: no
+    -- decoder reset, no gate, no data mark (quiet disk), so only the write
+    -- operation itself can switch the engine off.
     prime(k, "S17");
     at(nxt(k), C_DE + 1);
     cfg_quiet <= '1';

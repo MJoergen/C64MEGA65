@@ -1,36 +1,26 @@
 -------------------------------------------------------------------------------
--- tb_crop_ntsc: HDMI zoom-in window of crop.vhd in PAL and NTSC (issue #181)
+-- tb_crop_ntsc: HDMI zoom-in window of crop.vhd in PAL and NTSC (GitHub issue #181)
 --
--- The real MiSTer VIC-II (rtl/video_vicII_656x.vhd) draws a frame with a
--- known border colour (EC = 14) and background colour (B0C = 6, all character
--- data 0, so the whole 320 x 200 display window shows the background colour;
--- DEN = 1, RSEL = 1, CSEL = 1, scroll registers as after the KERNAL reset).
--- Its hsync / vsync drive rtl/video_sync.vhd as in main.vhd, and the visible
--- stream goes through M2M/vhdl/av_pipeline/crop.vhd with zoom-in on, sampled
--- with the free-running clk / 4 clock enable of main.vhd (video_ce_proc) at
--- the phase G_CE_PHASE. The system state machine and the enables are the ones
--- of tb_video_sync_geometry.vhd (copies of fpga64_sid_iec.vhd).
+-- The real VIC-II (rtl/video_vicII_656x.vhd) draws a frame with border color 14
+-- and background color 6 (all character data 0, DEN, RSEL and CSEL set, scroll
+-- registers as after the Kernal reset). Its syncs drive rtl/video_sync.vhd as in
+-- main.vhd, and the visible stream goes through M2M/vhdl/av_pipeline/crop.vhd with
+-- zoom-in on, sampled with the free-running clk / 4 enable of main.vhd at the phase
+-- G_CE_PHASE. The system state machine is copied from tb_video_sync_geometry.vhd.
 --
--- Measured per frame:
---   * the position of the display window in the input, in the coordinates of
---     the crop counters (x_count = 0 on the first visible pixel of a line,
---     y_count = 1 on the first visible line): must be LEFT_BORDER_IN /
---     TOP_BORDER_IN of crop.vhd, PAL 33 / 35, NTSC 44 / 26
---   * the crop output (what ascal sees as DE): 348 x 208, with 14 / 14 border
---     pixels left / right and 4 / 4 border lines top / bottom
---   * the visible input size (PAL 382 x 270, NTSC 404 x 250)
+-- Checked per frame:
+--   * the display window starts at LEFT_BORDER_IN / TOP_BORDER_IN of crop.vhd
+--     (PAL 33 / 35, NTSC 44 / 26; x_count 0 on the first visible pixel of a line,
+--     y_count 1 on the first visible line)
+--   * the crop output is 348 x 208 with 14 border pixels left and right and 4 border
+--     lines top and bottom; the visible input is 382 x 270 (PAL) or 404 x 250 (NTSC)
 --
--- The horizontal result depends on the phase of video_ce relative to the
--- VIC-II pixel grid (sysCycle in fpga64_sid_iec.vhd and video_ce in main.vhd
--- both run free from the configuration on, without reset). In the phases 1
--- and 2 the display window starts at x 33 (PAL) / 44 (NTSC), in the phases
--- 0 and 3 one pixel earlier, at 32 / 43, in both standards alike; the crop
--- output then has 13 / 15 instead of 14 / 14 border pixels. run_w2.sh
--- passes that one-pixel phase offset as G_PHASE_OFS, so the bench proves
--- that the NTSC constants place the window exactly as the PAL constants do,
--- whatever the phase is. The vertical position does not depend on the phase.
+-- In the phases 0 and 3 of the enable the window starts one pixel earlier than in
+-- 1 and 2 (13 / 15 border pixels), in both standards alike. run_w2.sh passes that
+-- offset as G_PHASE_OFS, so the bench shows that the NTSC constants place the window
+-- as the PAL constants do, whatever the phase. Prints "RESULT: PASS" or "RESULT: FAIL".
 --
--- Prints "RESULT: PASS" or "RESULT: FAIL <reason>".
+-- done by sy2002 in 2026 and licensed under GPL v3
 -------------------------------------------------------------------------------
 
 library ieee;

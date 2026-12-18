@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
-# Runner for the NTSC video benches (issue #181, doc/dev-ntsc/NTSC-SPEC.md 10.2).
+# Runner for the video benches of NTSC and of the raw modes (GitHub issues #181 and #184).
+# Background: doc/developers/video.md, sections "Display modes", "Zoom-in" and
+# "The on-screen menu in both outputs".
 #
 #   CORE/vhdl/test/tb_ntsc/run_w2.sh [modes|window|crop|osm|py|all]
 #
@@ -13,18 +15,20 @@
 #           phases of the core video clock enable
 #   osm     tb_osm_place: the real video_overlay (vga_osm, font ROM) on the NTSC
 #           outputs, OSM scaling 0 .. 8, options menu and main screen
-#   py      doc/dev-ntsc/tools/w2_checks.py: framework clock select, MMCM tables of
+#   py      CORE/vhdl/test/common/w2_checks.py: framework clock select, MMCM tables of
 #           every CLK_SEL that a mode record uses, the exact frame rates of the raw
-#           records, OSM table of spec 7.3 (integer transcription)
+#           records, the table of visible OSM rows
 #
 # Environment: GHDL (default /usr/local/bin/ghdl), JOBS (default 2, max 3).
 # Prints every bench output and a final "RESULT: PASS" or "RESULT: FAIL ..."
 # line; exit status 0 only on PASS. Build products go to a temporary directory.
+#
+# done by sy2002 in 2026 and licensed under GPL v3
 set -u
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 REPO="$(cd "$HERE/../../../.." && pwd -P)"
 RTL="$REPO/CORE/C64_MiSTerMEGA65/rtl"
-TOOLS="$REPO/doc/dev-ntsc/tools"
+TOOLS="$REPO/CORE/vhdl/test/common"
 GHDL="${GHDL:-/usr/local/bin/ghdl}"
 JOBS="${JOBS:-2}"; [ "$JOBS" -gt 3 ] && JOBS=3
 WHAT="${1:-all}"
@@ -58,7 +62,7 @@ fi
 
 if want window; then
    # av_pipeline and everything below it, with stand-ins for the parts that ghdl cannot
-   # elaborate and that are not under test (see doc/dev-ntsc/tools/w2_standin.py)
+   # elaborate and that are not under test (see CORE/vhdl/test/common/w2_standin.py)
    python3 "$TOOLS/w2_standin.py" "$AV/ascal.vhd" ascal "$BUILD/ascal_standin.vhd" --retype-in-ranged || fail "stand-in ascal"
    python3 "$TOOLS/w2_standin.py" "$AV/video_overlay.vhd" video_overlay "$BUILD/video_overlay_standin.vhd" \
       --retype vga_cfg_shift_i=integer || fail "stand-in video_overlay"
@@ -88,8 +92,8 @@ EOF2
       "$HERE/tb_window_av.vhd")
    # Local copy of the xpm stub whose array synchronizer output starts at all ones instead
    # of 'U' / all zeros: an OSM scaling vector without a '1' makes first_nonzero_bit return 9,
-   # outside the natural range 0 to 8 of the OSM ports (spec section 11, risk 13, kept as it
-   # is). The QNICE side always drives one-hot values, so only the time-0 value is affected.
+   # outside the natural range 0 to 8 of the OSM ports. The QNICE side always drives one-hot
+   # values, so only the value at time 0 is affected.
    python3 - "$TOOLS/stubs/xpm_vcomponents.vhd" "$BUILD/xpm_ones.vhd" <<'EOF2' || fail "xpm copy"
 import sys
 s = open(sys.argv[1]).read()

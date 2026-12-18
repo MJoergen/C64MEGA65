@@ -1,57 +1,27 @@
 ----------------------------------------------------------------------------------------------------
--- The RAM under the CPU port (GitHub issue #272)
+-- The RAM under the CPU port (GitHub issue #272), see README.md
 --
 -- A 6510 write to $0000 or $0001 goes into the port of the CPU. The CPU does not drive the data bus
--- in such a cycle, so the RAM cell underneath is written with what the bus still holds from the
--- first half of the cycle: the byte that the VIC-II fetched. fpga64_sid_iec.vhd models that in the
--- assignment of ramDout.
+-- in such a cycle, so the RAM cell underneath gets what the bus still holds from the first half of
+-- the cycle: the byte that the VIC-II fetched. fpga64_sid_iec.vhd does that in the assignment of
+-- ramDout.
 --
--- DUT: rtl/fpga64_sid_iec.vhd of CORE/C64_MiSTerMEGA65 with the real T65, VIC-II, bus logic (PLA,
--- BASIC, KERNAL and character ROM) and color RAM; CIA and SID are the VHDL stand-ins of
--- ../tb_turbo/tb_turbo_stubs.vhd (registers and ports, no timers, no interrupts). Around it:
---   * the 64 KB RAM of mega65.vhd: start contents of CORE/ram_init.hex, read-first, one clock of
---     latency, written while ramCE and ramWE (c64_ram_we_o of main.vhd) with ramDout
---   * the lines of CIA 1 as keyboard.vhd returns them while no key is pressed and no joystick is
---     connected: the inputs of a port are its outputs (the light pen input of the VIC-II is bit 4
---     of port B, which the first test program uses to find the raster position)
+-- DUT: rtl/fpga64_sid_iec.vhd with the real T65, VIC-II, bus logic, ROMs and color RAM; CIA and SID
+-- are the stubs of ../tb_turbo/tb_turbo_stubs.vhd. Around it the 64 kB RAM of mega65.vhd, and CIA 1
+-- as keyboard.vhd shows it with no key and no joystick (the first test program uses the light pen
+-- input, bit 4 of port B, to find the raster position). The KERNAL starts to READY, then the bench
+-- puts G_PRG into the RAM as prg_loader.vhd does and types G_START and RETURN. G_RUN_MS later it
+-- reports ("TB: ..." lines for evaluate.py) and stops:
+--   * rule: every CPU write to $0000/$0001 that reaches the RAM against the byte of the VIC-II that
+--     the bench finds itself ("match", "mismatch"), and ramDout in every clock of such a write
+--     ("bus_clocks", "bus_wrong")
+--   * dma (G_DMA): the bench is DMA master once, like an REU (see dma_op in the process stim)
+--   * hash: every output of the core in every clock, printed and restarted once per frame
+--   * the writes of the program to $D7FF ($00 passed, $FF failed) and the border color
+--   * at the end: the RAM cells $0000 and $0001, and a hash of the rest of the RAM
 --
--- The bench lets the KERNAL start (standard ROM, reset to the READY prompt), then puts the program
--- G_PRG into the RAM, sets the pointers of BASIC as prg_loader.vhd does and types G_START with
--- RETURN into the keyboard buffer. G_RUN_MS later it reports and stops.
---
--- What the bench checks itself (lines "TB: ..."; run.sh makes the verdict per source set):
---   * rule: for every CPU write to $0000/$0001 that reaches the RAM, the bench compares the stored
---     byte with the VIC-II's byte of that cycle, which it derives on its own: the address at
---     ramAddr in the last clock of the VIC half (the bench follows the cycle with the PHI2 output)
---     and its own copy of the RAM and of the character ROM. Counted in "match" and "mismatch".
---     The same comparison in every clock in which the core shows such a write (ramWE), counted in
---     "bus_clocks" and "bus_wrong": main.vhd puts ramDout on the data lines of the hardware
---     cartridge port for the whole write cycle.
---   * dma (G_DMA): the bench becomes DMA master like an REU, writes $5A to $0000 and $C3 to $0001,
---     reads both back, writes $A6 to $0000 and gives the bus back. DMA writes must store the byte
---     of the master, and DMA reads see the RAM, not the port. The request and the state of the
---     core are apart twice: the request comes in the middle of a cycle in which the CPU writes
---     its port (still a CPU write: the VIC-II's byte), and it ends in the middle of the cycle of
---     the last DMA write (still a DMA write: the byte of the master). Without the turbo the
---     request comes in the first of the two write cycles of INC or DEC, so the CPU is stopped
---     with its second write pending ("pending_write_after_dma").
---   * hash: every output of the core in every clock goes into a hash, printed and restarted once
---     per frame. ramDout goes into it in every clock in which the core writes (ramWE), except for
---     CPU writes to $0000/$0001, and dma_din (the data bus as the CPU sees it) except while the
---     RAM delivers one of these two cells. Two source sets that differ only in the data of such
---     writes give the same hashes, as long as nothing uses the two RAM cells (the VIC-II or a
---     DMA master could read them).
---   * the verdict of the program: CPU writes to $D7FF (the VICE test programs write $00 for
---     "passed" and $FF for "failed") and the last value written to the border color $D020.
---   * at the end: the RAM cells $0000 and $0001, and a hash of the RAM without these two.
---
--- Generics: see below. Needed in the working directory: roms/*.mif.hex (the ROMs of the core) and
--- ram_init.hex. The programs are text files with one hex byte per line, the two bytes of the load
--- address first (a .prg through "xxd -p -c1").
---
--- nvc 1.21. run.sh applies three simulator patches to copies of the sources: the two of tb_turbo,
--- and the power-up value of the refresh counter of the VIC-II (without it the addresses of the
--- refresh accesses are undefined during the first frame).
+-- Needed in the working directory: roms/*.mif.hex and ram_init.hex. The programs are text files with
+-- one hex byte per line, the load address first ("xxd -p -c1" of a .prg).
 --
 -- done by sy2002 in 2026 and licensed under GPL v3
 ----------------------------------------------------------------------------------------------------

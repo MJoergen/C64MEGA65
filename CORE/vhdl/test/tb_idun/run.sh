@@ -1,52 +1,50 @@
 #!/usr/bin/env bash
-# Runner for the bench of the Idun cartridge's ROM and IO handlers (issue #259, doc/dev-idun/README.md).
+# Bench of the ROM and IO handlers of the Idun cartridge (GitHub issue #259)
 #
-# The Idun cartridge answers the C64 with a Propeller microcontroller that looks at its pins every 10 ns. Two
-# program loops answer ROM reads: one waits for PHI2=1, R/W=1, /ROML=0, A8=0 ($8000-$80FF), the other for the
-# same with A8=1 ($8100-$81EF). If /ROML and PHI2 reach the cartridge before A8 has changed from the VIC-II's
-# address of the bus phase before, both loops start and the C64 reads the right byte ORed with a junk byte
-# (the wrong loop's own code). From WIP-V6-A9X2 (the port of A12) to A24X3 the address, /ROML and PHI2 left the
-# FPGA at the same clock edge (the edge into tick 17), so the order was decided by a few ns of routing. With the rule "a select is
-# asserted one tick after its address" the selects fall at the edge into tick 18.
+# The Idun answers the C64 with a Propeller microcontroller that looks at its pins every 10 ns. Two
+# program loops answer ROM reads: one waits for PHI2 = 1, R/W = 1, /ROML = 0 and A8 = 0 ($8000-$80FF),
+# the other for the same with A8 = 1 ($8100-$81EF). If /ROML and PHI2 arrive before A8 has changed from
+# the address of the VIC-II, both loops start and the C64 reads the right byte ORed with a junk byte
+# (the code of the wrong loop). If address and select leave the FPGA at the same clock edge, a few ns
+# of routing decide the order. That is why a select falls one tick after its address (edge into tick 18).
 #
 #   CORE/vhdl/test/tb_idun/run.sh [default|red|margin|io|boot|idun|mutants|all]
 #
-#   default  (about 1.5 minutes at JOBS=1) the code under test (MAIN) in PAL and in NTSC clocking with the
-#            observer sweep: the select earlier than the address by -10 to +25 ns (1 ns steps, 0.25 ns from
-#            -1.75 to +3 ns), 20 phases of the Propeller's clock against clk_main_i (0.5 ns steps, plus the
-#            drift from read to read), both directions (reads of $80xx after a VIC-II address with A8 = 1 and
-#            reads of $81xx after one with A8 = 0), the IO handler ($DE00/$DE01, $DE02); PASS = no wrong byte
-#            and no start of a wrong handler anywhere, every CPU read right, cartridge started, and every
-#            select of a CPU access (/ROML and /IO1 must occur; /ROMH and /IO2 if they occur) falls at least
-#            one full clk_main_i tick (the period of the run) after the last change of an address pin or of
-#            R/W at the pins (the monitor resolves time, not ticks: a select half a tick after the address
-#            fails). Then the
-#            negative control: the same sweep (gaps -2 to +9 ns) on the reference text REF in PAL must show the
-#            race: false starts at gap / 10 ns per read at risk, every wrong byte = right byte OR junk byte.
-#   red      the reference text in PAL and NTSC with the whole sweep: the tables of the race
-#   margin   the code under test, PAL and NTSC, gaps 20 to 45 ns in 0.25 ns steps: where the protection
-#            ends (PASS if no ROM handler starts falsely below 25 ns). With the rule it ends at one tick: no
-#            false start up to 31.5 ns (PAL) / 30.5 ns (NTSC), then (gap - 1 tick) / 10 ns per read at risk
-#   io       code under test and reference, PAL, gaps 0 to 80 ns in 2 ns steps: where the IO handlers fail
+#   default  (about 1.5 minutes) the code under test (MAIN) in PAL and NTSC with the observer sweep: the
+#            select -10 to +25 ns before the address (1 ns steps, 0.25 ns from -1.75 to +3 ns), 20 phases
+#            of the Propeller clock against clk_main_i (plus drift from read to read), reads of $80xx
+#            after a VIC-II address with A8 = 1 and of $81xx after one with A8 = 0, the IO handler
+#            ($DE00/$DE01, $DE02). PASS: no wrong byte, no start of a wrong handler, every CPU read right,
+#            cartridge started, and every select of a CPU access falls at least one full tick after the
+#            last change of an address pin or R/W (the monitor measures time, so a select half a tick
+#            after the address fails). Then the negative control: the same sweep (-2 to +9 ns) on the
+#            reference REF in PAL must show the race, every wrong byte = right byte OR junk byte
+#   red      the reference in PAL and NTSC with the whole sweep: the tables of the race
+#   margin   the code under test, PAL and NTSC, 20 to 45 ns in 0.25 ns steps: where the protection ends.
+#            No false start up to one tick (31.5 ns PAL, 30.5 ns NTSC); PASS if none below 25 ns
+#   io       code under test and reference, PAL, 0 to 80 ns in 2 ns steps: where the IO handlers fail
 #            (report)
-#   boot     the primary model (the one that drives the data bus) with the address 1.5 ns after the select,
-#            10 Propeller phases, PAL and NTSC: with the code under test every boot reads the CBM80 signature
-#            and takes the start vector; the reference is run alongside (report of its failures)
-#   idun     the real tables of the Idun cartridge (IDUN_DATA, see below): boot and a short sweep on the code
-#            under test and on the reference (report; PASS needs every boot of the code under test right)
-#   mutants  (about 3 to 6 minutes at JOBS=1) five hand-made mutants of the rule in MAIN, each run with the default
-#            sweep in PAL; PASS when the bench rejects every one: (a) /ROML not delayed, (b) /IO1 not delayed,
-#            (c) the address delayed by one tick as well, (d) OR replaced by AND, (e) the four pin registers
-#            clocked on the falling edge of clk_main_i (the selects fall half a tick after the address)
+#   boot     the model that drives the data bus, with the address 1.5 ns after the select, 10 Propeller
+#            phases, PAL and NTSC: every boot of the code under test reads CBM80 and takes the start
+#            vector; the reference runs alongside (report)
+#   idun     the real tables of the Idun (IDUN_DATA): boot and a short sweep on the code under test and
+#            the reference (PASS needs every boot of the code under test right)
+#   mutants  (3 to 6 minutes) five mutants of the rule in MAIN, each with the default sweep in PAL, and
+#            every one has to fail: (a) /ROML not delayed, (b) /IO1 not delayed, (c) the address delayed
+#            as well, (d) OR replaced by AND, (e) the pin registers on the falling clock edge
 #   all      default, red, margin, io, boot, mutants
 #
-# Environment: GHDL (default /usr/local/bin/ghdl); JOBS (parallel simulations, default 2); MAIN (the main.vhd
-# under test, default the working tree's); REF (commit of the reference text, default a513108 = WIP-V6-A24X3)
-# or REF_FILE (a file); IDUN_DATA (a folder with idun_rom.txt, cog4.txt or cog4_file.txt and cog5.txt: 512
-# integers each, the boot ROM image $8000-$81FF and the two ROM cogs' registers $000-$1FF as their loops put
-# them on the bus, -1 = "the index itself"; derived from idun64.binary of the public package idun-1.3.3-r1,
-# which has its own license: never commit them); KEEP=1 keeps the build directory, BUILD names it.
-# Prints the tables of eval.py and "RESULT: PASS" or "RESULT: FAIL ..."; exit status 0 only on PASS.
+# Environment: GHDL (default /usr/local/bin/ghdl), JOBS (parallel simulations, default 2), MAIN (the
+# main.vhd under test, default the one of this tree), REF (commit of the reference text, default a513108,
+# a tree without the rule) or REF_FILE (a file), IDUN_DATA (a folder with idun_rom.txt, cog4.txt or
+# cog4_file.txt and cog5.txt: 512 integers each, the boot ROM $8000-$81FF and the registers $000-$1FF of
+# the two ROM cogs as their loops put them on the bus, -1 = the index itself; derived from idun64.binary
+# of the package idun-1.3.3-r1, which has its own license: never commit them), KEEP=1 keeps the build
+# directory, BUILD names it. REF needs a clone with history. Prints the tables of eval.py and ends with
+# "RESULT: PASS" (exit status 0) or "RESULT: FAIL ...".
+# Details: doc/developers/expansion-port.md, section "Address before select"
+#
+# done by sy2002 in 2026 and licensed under GPL v3
 set -u
 MODE="${1:-default}"
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"

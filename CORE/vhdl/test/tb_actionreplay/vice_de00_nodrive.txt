@@ -1,7 +1,7 @@
 # The writes to $DE00-$DEFF of the Action Replay V6.0 in VICE 3.10 (x64sc, PAL, no device 8), the
 # reference of check E: reset, the start menu, F7, LOAD"*",8,1 typed, until the READY. after the error message.
 # A line is: clk <CPU clock of the write>  <value>@<address of the instruction>, or a group of writes with the
-# number of its repetitions. Recorded with doc/dev-actionreplay/tools/vice (AR_TRACE_LOG).
+# number of its repetitions. Recorded with CORE/vhdl/test/tb_actionreplay/replay (AR_TRACE_LOG).
 clk    127479  23@0402
 clk    132029  00@9FBA
 clk    132190  18@DFDE

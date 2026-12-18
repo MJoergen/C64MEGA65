@@ -2,15 +2,15 @@
 # --------------------------------------------------------------------------------------------------
 # Amiga mouse benches (GitHub issue #190): the mutants, used by run.sh
 #
-#   mutants.py list <part>           name|kind|file|unit|bench arguments for the mutants of a part
-#                                    (decoder, buttons, ports, keyb or all); kind is "mutant" (must be
-#                                    rejected) or "survivor" (expected to survive, reported only)
-#   mutants.py make <name> <src> <dst>   copy src to dst with the text of the mutant replaced;
-#                                    the old text must occur exactly once
+#   mutants.py list <part>               name|kind|file|unit|bench arguments for the mutants of a part
+#                                        (decoder, buttons, ports, keyb or all); kind is "mutant" (must
+#                                        be rejected) or "survivor" (expected to survive, reported only)
+#   mutants.py make <name> <src> <dst>   copy src to dst with the text of the mutant replaced; the old
+#                                        text must occur exactly once
 #
-# Each mutant is one exact text replacement in M2M/vhdl/amiga_mouse.vhd, M2M/vhdl/debouncer.vhd,
-# M2M/vhdl/cdc_stable.vhd, M2M/vhdl/qnice_wrapper.vhd or M2M/vhdl/m2m_keyb.vhd, and names the bench
-# run that has to reject it.
+# Each mutant is one exact text replacement in amiga_mouse.vhd, debouncer.vhd, cdc_stable.vhd,
+# qnice_wrapper.vhd or m2m_keyb.vhd (all in M2M/vhdl) and names the bench run that has to reject it.
+# The mutants of the wiring are in wiring.py.
 #
 # done by sy2002 in 2026 and licensed under GPL v3
 # --------------------------------------------------------------------------------------------------
@@ -147,7 +147,7 @@ MUTANTS = [
      "         enable_i       => amiga_i(1),", "         enable_i       => amiga_i(0),"),
     ("port_switcher_broken", "ports", "debouncer", TP, "-gG_PART=identity",
      "dbnce_joy1_up_n      <= s1_u when flip_joys_i = '0' else s2_u;", "dbnce_joy1_up_n      <= s1_u;"),
-    # ports: a socket in C64 mode and the pin outputs (doc/dev-joyports/SPEC.md sections 4.1 and 4.2)
+    # ports: a socket in C64 mode and the pin outputs (issue #98)
     ("c64_fire_debounced", "ports", "debouncer", TP, "-gG_PART=identity",
      F0, "s1_f <= j1_f or rclick(0);"),
     ("c64_mask_missing", "ports", "debouncer", TP, "-gG_PART=identity",
@@ -167,7 +167,7 @@ MUTANTS = [
     ("c64_pull_not_switched", "ports", "debouncer", TP, "-gG_PART=modes",
      "c64_pull_n(4 downto 0) <= c64_pull_1_n_i when flip_joys_i = '0' else c64_pull_2_n_i;",
      "c64_pull_n(4 downto 0) <= c64_pull_1_n_i;"),
-    # ports: the right click with the MEGA key (SPEC.md section 5.1)
+    # ports: the right click with the MEGA key
     ("rc_swap_follows_key", "ports", "debouncer", TP, RULE,
      R0, "rclick(0)     <= amiga_i(0) and amiga_rclick_i(0) and not mega_key_n_i;"),
     ("rc_swap_follows_key_directed", "ports", "debouncer", TP, DIRECTED,

@@ -1,55 +1,21 @@
 -------------------------------------------------------------------------------
--- tb_physical_1581_diag.vhd
+-- tb_physical_1581_diag.vhd: unit bench of the diagnostic device of the internal 1581
 --
--- Stand-alone unit test of physical_1581_diag (the QNICE diagnostic register
--- bank, issue #90; map v8 write instruments issue #244; map v9 read-ahead
--- counters and spin-up time issue #257; map v10 index gap, stale READY and
--- decoder tolerance, issue #257 part E). It drives known
--- diagnostic inputs and event
--- strobes, reads every documented register word over the QNICE read interface,
--- and asserts:
---   * the signature (x"1581") and version/capability word,
---   * the packed live-input / live-output words,
---   * the controller-state and head words (bit packing),
---   * the latched last-result + found C/H/R/N,
---   * the latched ID/data CRCs and the CRC-flags word,
---   * the index period / width split words and the last/min/max flux gap, and
---   * every 32-bit saturating counter (index raw / qualified, steps, read ops,
---     RNFs, CRC errors, cancellations, disk changes, decoded IDs, gap errors),
---   * map v8: the WR_CTRL write/readback and its output, the CTRL_STATE write
---     codes, the WR_STATE packing, simulated write ops (sector, write-protect
---     refused, lost, track, aborted) driving the cumulative write counters
---     and the last-op latches, the WD-side toggles, and that write ops leave
---     the read-op counters and the last-read latches alone,
---   * map v9: the two read-ahead counters (count, saturate, leave each other
---     alone) and the spin-up time: reset values, the measurement from the last
---     rising edge of the motor-on level to the first index edge after it, the
---     previous value while a measurement runs, later index edges ignored, the
---     maximum, the saturation at FFFE and an index edge in the clock of the
---     motor edge. The main instance counts 10 clocks per millisecond
---     (G_MS_CYC) so that the saturation is reachable; a second instance with
---     the production default checks the real scale of 50,000 clocks.
---   * map v10 (issue #257 part E): IDX_GAP_MAX_MS (the largest time between
---     two motor-qualified index edges with the motor-on level high in every
---     clock between them: truncated milliseconds, the maximum kept, no result
---     across a motor-off clock, saturation at FFFF, both scales, and a
---     measurement during which READY rises and falls: the word does not
---     depend on READY), CNT_RDY_STALE (a fall of READY with the motor-on
---     level high counts; a fall together with the motor-on level, as the
---     controller makes it on reset, disable and motor off, does not;
---     saturation; a write to it is ignored), CNT_TOL_HIT (count, saturation;
---     the strobe changes no other word of the map), RD_CTRL (bit 0 only, its
---     output, independent of WR_CTRL; its write decode: a read cycle with any
---     data on the bus does not write it, nor do writes to its neighbours and
---     to the eight addresses one bit away, and a write to it leaves WR_CTRL
---     and the precompensation mode alone), the unused words 0xA6 to 0xFF
---     read 0 while the words of map v10 are not 0, and that a reset clears
---     all four words.
+-- physical_1581_diag is real RTL, everything around it is driven by the stimulus process: the
+-- state levels, strobes and toggles that the controller and the WD1772 model would deliver. The
+-- bench reads every word of the register map over the QNICE port and checks the packing of the
+-- live and state words, the latches of the last read and write operation, the saturating
+-- counters, the trace ring, the two writable words (WR_CTRL, RD_CTRL) with their write decode,
+-- the spin-up time and the index gap. For CNT_TOL_HIT it also checks that no other word moves.
 --
--- Purely combinational reads and same-clock counters => no timing subtlety; the
--- whole run is a few tens of milliseconds of sim time.
+-- dut counts 10 clocks per "millisecond" (G_MS_CYC) so that the saturation of the time words is
+-- reachable; dut_ms has the production default of 50,000 and checks the real scale.
 --
--- C64MEGA65 project, GPLv3.
+-- Run:    regression_1581/reg_setup.sh builds it, or analyze physical_1581_pkg.vhd,
+--         physical_1581_diag.vhd and this file and run tb_physical_1581_diag (GHDL or nvc)
+-- Result: "physical_1581_diag: ALL TESTS PASSED", otherwise one "FAIL" line per wrong word
+--
+-- done by sy2002 in 2026 and licensed under GPL v3
 -------------------------------------------------------------------------------
 library ieee;
 use ieee.std_logic_1164.all;
@@ -87,7 +53,7 @@ architecture sim of tb_physical_1581_diag is
   signal diag_step_phase : std_logic_vector(1 downto 0) := (others => '0');
   signal diag_head_valid, diag_head_dir_out : std_logic := '0';
 
-  -- image-drive busy/dirty level (issue #90 symmetric idle-gate)
+  -- image-drive busy/dirty level of drive 8
   signal img_drive_busy : std_logic := '0';
 
   -- WD-dialogue trace taps
@@ -97,10 +63,10 @@ architecture sim of tb_physical_1581_diag is
   signal rd_req_sector : unsigned(7 downto 0) := (others => '0');
   signal rd_req_side   : std_logic := '0';
 
-  -- map v5 adaptive quantiser estimate (Q8.4)
+  -- estimate of the adaptive quantiser (Q8.4)
   signal diag_est      : unsigned(11 downto 0) := (others => '0');
 
-  -- map v4 delivery-v2 observability inputs
+  -- events of the WD1772 front end (lost byte, drain, presentation), decoder events
   signal dbg_lost      : std_logic := '0';
   signal dbg_drain     : std_logic := '0';
   signal dbg_staledone : std_logic := '0';
@@ -112,7 +78,7 @@ architecture sim of tb_physical_1581_diag is
   signal a1_candidate, a1_span_reject, a1_train : std_logic := '0';
   signal mark_fe, mark_dam, dam_unarmed, match_id, dam_miss : std_logic := '0';
 
-  -- map v8 write instruments
+  -- write instruments
   signal diag_wr_phase   : std_logic_vector(3 downto 0) := (others => '0');
   signal diag_wr_session, diag_wr_feed, diag_wr_abort, diag_wr_prec : std_logic := '0';
   signal diag_wr_done    : std_logic := '0';
@@ -131,10 +97,10 @@ architecture sim of tb_physical_1581_diag is
   signal dbg_wr_fin, dbg_wr_wp, dbg_wr_drop : std_logic := '0';
   signal wr_precomp_mode : std_logic_vector(1 downto 0);
 
-  -- map v9 read-ahead strobes
+  -- read-ahead strobes
   signal diag_rd_ahead, diag_rd_ahead_drop : std_logic := '0';
 
-  -- map v10: decoder tolerance strobe and switch
+  -- decoder tolerance strobe and switch
   signal tol_hit     : std_logic := '0';
   signal dec_tol_off : std_logic;
 
@@ -175,7 +141,7 @@ begin
       diag_est_i => diag_est,
       diag_rd_phase_i => diag_rd_phase, diag_step_phase_i => diag_step_phase,
       diag_head_valid_i => diag_head_valid, diag_head_dir_out_i => diag_head_dir_out,
-      img_drive_busy_i => '0' & img_drive_busy,   -- 2-bit since issue #93 (bit 0 = drive 8)
+      img_drive_busy_i => '0' & img_drive_busy,   -- bit 0 = drive 8
       rd_req_evt_i => rd_req_evt, rd_req_op_i => rd_req_op,
       rd_req_track_i => rd_req_track, rd_req_sector_i => rd_req_sector,
       rd_req_side_i => rd_req_side,
@@ -208,9 +174,8 @@ begin
       qnice_data_i => q_wdat, qnice_data_o => q_data
     );
 
-  -- The production scale of the spin-up time (G_MS_CYC default = 50,000
-  -- clocks per millisecond): a second bank on the same motor and index
-  -- inputs. Only its spin-up words are read.
+  -- The production scale of the time words (G_MS_CYC default = 50,000 clocks per
+  -- millisecond): a second bank on the same motor and index inputs. Only its time words are read.
   dut_ms : entity work.physical_1581_diag
     port map (
       clk_i => clk, rst_i => rst,
@@ -238,12 +203,12 @@ begin
   stim : process
     type word_arr_t is array (0 to 255) of std_logic_vector(15 downto 0);
     type int_arr_t is array (natural range <>) of integer;
-    -- map v10: the neighbours of RD_CTRL (0xA5) and the addresses one bit away from it (bits 0 to 7)
+    -- the neighbours of RD_CTRL (0xA5) and the addresses one bit away from it (bits 0 to 7)
     constant C_RD_CTRL_NEAR : int_arr_t := (16#A3#, 16#A4#, 16#A6#, 16#A7#,
                                             16#A1#, 16#AD#, 16#B5#, 16#85#, 16#E5#, 16#25#);
     variable fails : integer := 0;
     variable got   : std_logic_vector(15 downto 0);
-    variable snap  : word_arr_t;          -- map v10: every word of the map, for "nothing else changed"
+    variable snap  : word_arr_t;          -- every word of the map, for "nothing else changed"
 
     procedure rd_reg(addr : integer) is
     begin
@@ -298,7 +263,7 @@ begin
       wait until rising_edge(clk);
     end procedure;
 
-    -- map v8: one QNICE write cycle (we implies ce)
+    -- one QNICE write cycle (we implies ce)
     procedure q_write(addr : integer; d : std_logic_vector(15 downto 0)) is
     begin
       q_addr <= std_logic_vector(to_unsigned(addr, 8));
@@ -321,9 +286,8 @@ begin
       end if;
     end procedure;
 
-    -- map v8: a write op as the controller presents it -- the acceptance
-    -- strobe with the latched op/C/R (op_r stays put until the next
-    -- acceptance) ...
+    -- a write op as the controller presents it: the acceptance strobe with the latched op/C/R
+    -- (op_r stays put until the next acceptance) ...
     procedure wr_accept(op : std_logic_vector(2 downto 0); trk, sec : integer) is
     begin
       rd_req_op     <= op;
@@ -358,7 +322,7 @@ begin
       pulse1(wr_pop);
     end procedure;
 
-    -- map v9: read a word of the second instance (production G_MS_CYC)
+    -- read a word of the second instance (production G_MS_CYC)
     procedure expect2(addr : integer; exp : std_logic_vector(15 downto 0); name : string) is
     begin
       q2_addr <= std_logic_vector(to_unsigned(addr, 8));
@@ -377,7 +341,7 @@ begin
       for i in 1 to n loop wait until rising_edge(clk); end loop;
     end procedure;
 
-    -- map v9: the motor-on level rises; the first motor-qualified index edge
+    -- the motor-on level rises; the first motor-qualified index edge
     -- is sampled n clocks after the clock that sampled the motor edge, so the
     -- bank has counted n - 1 full clocks: (n - 1) / G_MS_CYC milliseconds
     procedure spin_up(n : natural) is
@@ -389,7 +353,7 @@ begin
       pulse1(diag_index_qual);
     end procedure;
 
-    -- map v10: the next motor-qualified index edge, sampled n clocks after the
+    -- the next motor-qualified index edge, sampled n clocks after the
     -- previous one (which pulse1 sampled one clock before it returned): the
     -- bank has counted n - 1 full clocks, (n - 1) / G_MS_CYC milliseconds
     procedure idx_gap(n : natural) is
@@ -409,7 +373,7 @@ begin
       end if;
     end procedure;
 
-    -- map v10: a QNICE read cycle of n clocks (ce high, we low) with the
+    -- a QNICE read cycle of n clocks (ce high, we low) with the
     -- given value on the write data bus
     procedure q_read_cycle(addr : integer; d : std_logic_vector(15 downto 0); n : natural) is
     begin
@@ -420,7 +384,7 @@ begin
       clkw(n);
     end procedure;
 
-    -- map v10: every word of the map into snap ...
+    -- every word of the map into snap ...
     procedure take_snap is
     begin
       for a in 0 to 255 loop
@@ -449,7 +413,7 @@ begin
       end if;
     end procedure;
 
-    -- map v10: every word of an address range reads 0
+    -- every word of an address range reads 0
     procedure expect_zero(lo, hi : integer; name : string) is
       variable bad : integer := 0;
     begin
@@ -563,7 +527,7 @@ begin
     expect(16#06#, x"000D", "LAST_RESULT (cancelled)");
 
     -- a read with an ODD found H: its trace entry must carry the H LSB in
-    -- w0 bit 8 (map v4; checked in the trace-ring section below as entry 8)
+    -- w0 bit 8 (checked in the trace-ring section below as entry 8)
     do_read(RES_OK, '0', '0', '0', 16#40#, 16#31#, 16#07#, 16#02#);
     expect(16#1A#, x"0005", "CNT_READOP_LO=5");
     expect(16#08#, x"3102", "CHRN_HN (odd H)");
@@ -613,7 +577,7 @@ begin
     pulse1(diag_gap_error);
     expect(16#26#, x"0002", "CNT_GAPERR_LO=2");
 
-    -- ---- image-drive busy word (issue #90 symmetric idle-gate) ----------
+    -- ---- image-drive busy word -----------------------------------------
     expect(16#28#, x"0000", "IMG_DRIVE idle");
     img_drive_busy <= '1';
     wait until rising_edge(clk);
@@ -647,7 +611,7 @@ begin
     expect(16#52#, x"2127", "TRC[9].w0 (REQ op=0 side=1 track=27)");
     expect(16#53#, x"0500", "TRC[9].w1 (sector=05)");
 
-    -- ---- map v4: FIFO level (live) ---------------------------------------
+    -- ---- FIFO level (live) -------------------------------------------------
     expect(16#2A#, x"0000", "FIFO_LEVEL=0");
     fifo_level <= to_unsigned(37, 10);
     wait until rising_edge(clk);
@@ -658,7 +622,7 @@ begin
     fifo_level <= (others => '0');
     wait until rising_edge(clk);
 
-    -- ---- map v4: LAST_PRESENT captured on the fin toggle edge ------------
+    -- ---- LAST_PRESENT captured on the fin toggle edge ----------------------
     expect(16#2B#, x"0000", "LAST_PRESENT(reset)");
     dbg_pres_cnt <= to_unsigned(512, 11);
     wait until rising_edge(clk);
@@ -670,7 +634,7 @@ begin
     toggle(dbg_fin);
     expect(16#2B#, x"0006", "LAST_PRESENT=6 after 2nd fin");
 
-    -- ---- map v4: delivery-v2 event counters (toggle-coded) ---------------
+    -- ---- event counters of the WD1772 front end (toggle-coded) ------------
     toggle(dbg_lost);
     toggle(dbg_lost);
     expect(16#2C#, x"0002", "CNT_LOST_LO=2");
@@ -685,19 +649,19 @@ begin
     expect(16#32#, x"0001", "CNT_BUSYCMD_LO=1");
     expect(16#2C#, x"0002", "CNT_LOST unchanged by other events");
 
-    -- ---- map v4: runt counter (pulse-coded) ------------------------------
+    -- ---- runt counter (pulse-coded) ----------------------------------------
     pulse1(runt);
     pulse1(runt);
     pulse1(runt);
     expect(16#34#, x"0003", "CNT_RUNT_LO=3");
     expect(16#35#, x"0000", "CNT_RUNT_HI=0");
 
-    -- ---- map v5: adaptive quantiser estimate (live word) -----------------
+    -- ---- adaptive quantiser estimate (live word) ---------------------------
     diag_est <= to_unsigned(16#64D#, 12);   -- 100 + 13/16 cycles in Q8.4
     wait until rising_edge(clk);
     expect(16#36#, x"064D", "EST live (Q8.4 0x64D)");
 
-    -- ---- map v5: last-RNF context ----------------------------------------
+    -- ---- last-RNF context --------------------------------------------------
     -- The rnf=1 read earlier latched track 0 / sector 0 (its request inputs
     -- were still zero), so the context reads 0x0000 here; a non-RNF read must
     -- not touch it, an RNF read latches requested track (hi) / sector (lo),
@@ -715,7 +679,7 @@ begin
     do_read(RES_OK, '0', '0', '0', 16#3E#, 0, 1, 2);
     expect(16#37#, x"2705", "RNF_CTX held across later OK read");
 
-    -- ---- map v6: complete-A1 qualifier counters -------------------------
+    -- ---- counters of the A1 qualifier --------------------------------------
     for i in 1 to 5 loop pulse1(a1_candidate); end loop;
     for i in 1 to 2 loop pulse1(a1_span_reject); end loop;
     for i in 1 to 3 loop pulse1(a1_train); end loop;
@@ -723,7 +687,7 @@ begin
     expect(16#39#, x"0002", "CNT_A1_REJECT=2");
     expect(16#3A#, x"0003", "CNT_A1_TRAIN=3");
 
-    -- ---- map v7: record-sequencing/acquisition counters ----------------
+    -- ---- counters of the record grammar ------------------------------------
     for i in 1 to 4 loop pulse1(mark_fe); end loop;
     for i in 1 to 5 loop pulse1(mark_dam); end loop;
     for i in 1 to 2 loop pulse1(dam_unarmed); end loop;
@@ -735,7 +699,7 @@ begin
     expect(16#3E#, x"0003", "CNT_MATCH_ID=3");
     expect(16#3F#, x"0001", "CNT_DAM_MISS=1");
 
-    -- ---- map v8: reset state of the write words -------------------------
+    -- ---- reset state of the write words ------------------------------------
     expect(16#80#, x"1800", "WR_STATE idle (WGATE/WDATA pins high)");
     expect(16#81#, x"0000", "WR_LAST(reset)");
     expect(16#86#, x"0000", "CNT_WR_SECT(reset)");
@@ -749,7 +713,7 @@ begin
     expect(16#9B#, x"0000", "CNT_WR_FIN(reset)");
     expect_mode("00", "precomp mode (reset: follow P)");
 
-    -- ---- map v8: WR_CTRL, the one writable word ---------------------------
+    -- ---- WR_CTRL, writable ---------------------------------------------------
     q_write(16#9A#, x"0002");
     expect(16#9A#, x"0002", "WR_CTRL=2 (precomp on)");
     expect_mode("10", "precomp mode after WR_CTRL=2");
@@ -763,7 +727,7 @@ begin
     expect(16#9A#, x"0000", "WR_CTRL=0 (follow P)");
     expect_mode("00", "precomp mode back to follow P");
 
-    -- ---- map v8: CTRL_STATE write codes (bits 15:12) ----------------------
+    -- ---- CTRL_STATE write codes (bits 15:12) -------------------------------
     -- base: head estimate valid (bit 5) and phys_active (bit 6) are still set
     expect(16#04#, x"0060", "CTRL_STATE base");
     diag_rd_phase <= "0010";          -- the controller shows a write search as 0010
@@ -789,7 +753,7 @@ begin
     diag_rd_phase <= "0000"; rd_req_op <= "000";
     wait until rising_edge(clk);
 
-    -- ---- map v8: WR_STATE packing -----------------------------------------
+    -- ---- WR_STATE packing --------------------------------------------------
     diag_wr_phase <= "0100"; diag_wr_session <= '1'; diag_wr_feed <= '1';
     diag_wr_prec <= '1'; wr_ok <= '1'; f_wgate <= '0'; f_wdata <= '1';
     wr_busy <= '1'; diag_wr_gate <= '1';
@@ -808,7 +772,7 @@ begin
     wait until rising_edge(clk);
     expect(16#80#, x"1800", "WR_STATE idle again");
 
-    -- ---- map v8: op 1, a completed Write Sector with WGATE -----------------
+    -- ---- write op 1, a completed Write Sector with WGATE -------------------
     rd_reg(16#1A#); v_readop := got;
     rd_reg(16#20#); v_cancel := got;
     rd_reg(16#29#); v_trc    := got;
@@ -846,7 +810,7 @@ begin
     expect(16#07#, v_chrn,   "CHRN_CR (last read) untouched by a write op");
     expect(16#29#, std_logic_vector(unsigned(v_trc) + 2), "TRC_CNT +2 (write REQ + DONE traced)");
 
-    -- ---- map v8: write-protect refusals, WD pre-check and controller -------
+    -- ---- write-protect refusals, WD pre-check and controller ---------------
     toggle(dbg_wr_wp);
     expect(16#8E#, x"0001", "CNT_WR_WP=1 (WD pre-check)");
     wr_accept("100", 16#28#, 16#01#);
@@ -862,7 +826,7 @@ begin
     expect(16#97#, x"00FF", "WR_DRQ_MARGIN reset at the op start (no pop)");
     expect(16#96#, x"0016", "WR_FIRST_MARGIN is a minimum since reset");
 
-    -- ---- map v8: op 3, a sector with a lost byte ----------------------------
+    -- ---- write op 3, a sector with a lost byte -----------------------------
     wr_accept("100", 16#28#, 16#02#);
     diag_wr_phase <= "0011"; diag_wr_first_margin <= to_unsigned(19, 8);
     wait until rising_edge(clk);
@@ -876,7 +840,7 @@ begin
     expect(16#8A#, x"0002", "CNT_WR_GATE=2");
     expect(16#86#, x"0003", "CNT_WR_SECT=3");
 
-    -- ---- map v8: op 4, a Write Track ------------------------------------------
+    -- ---- write op 4, a Write Track -----------------------------------------
     wr_accept("101", 16#28#, 16#00#);
     diag_wr_phase <= "0111"; wait until rising_edge(clk);
     expect(16#04#, x"D060", "CTRL_STATE track arm during a track op");
@@ -896,7 +860,7 @@ begin
     expect(16#98#, x"6F70", "WR_TRK_CYC_LO (9990000)");
     expect(16#99#, x"0098", "WR_TRK_CYC_HI");
 
-    -- ---- map v8: op 5, an aborted sector (Force Interrupt) ---------------------
+    -- ---- write op 5, an aborted sector (Force Interrupt) -------------------
     wr_accept("100", 16#10#, 16#03#);
     diag_wr_phase <= "0100"; diag_wr_session <= '1';
     wait until rising_edge(clk);
@@ -909,7 +873,7 @@ begin
     expect(16#1A#, v_readop, "CNT_READOP still untouched after five write ops");
     expect(16#8E#, x"0002", "CNT_WR_WP unchanged");
 
-    -- ---- map v8: WD-side toggles and writer pass-through words ---------------
+    -- ---- WD-side toggles and writer pass-through words ---------------------
     toggle(dbg_wr_drop);
     toggle(dbg_wr_drop);
     expect(16#93#, x"0002", "CNT_WR_FIFO_OVF=2");
@@ -925,7 +889,7 @@ begin
     expect(16#9C#, x"0007", "WR_PUSHFULL (writer)");
     expect(16#9D#, x"0009", "WR_DISCARD (writer)");
 
-    -- ---- map v9: read-ahead counters --------------------------------------
+    -- ---- read-ahead counters -----------------------------------------------
     for i in 1 to 9 loop pulse1(diag_rd_ahead); end loop;
     for i in 1 to 2 loop pulse1(diag_rd_ahead_drop); end loop;
     expect(16#9E#, x"0009", "CNT_RD_AHEAD=9");
@@ -942,7 +906,7 @@ begin
     wait until rising_edge(clk);
     expect(16#9F#, x"FFFF", "CNT_RD_AHEAD_DROP saturates at FFFF");
 
-    -- ---- map v9: spin-up time (10 clocks per millisecond in this bank) -----
+    -- ---- spin-up time (10 clocks per millisecond in this bank) -------------
     spin_up(535);
     expect(16#A0#, x"0035", "SPINUP_LAST_MS=53 (534 full clocks)");
     expect(16#A1#, x"0035", "SPINUP_MAX_MS=53");
@@ -995,8 +959,8 @@ begin
     st_motor_on <= '0';
     wait until rising_edge(clk);
 
-    -- ---- map v10: IDX_GAP_MAX_MS (10 clocks per millisecond in this bank) --
-    -- the index edges after the first spin-up of the v9 section came 27
+    -- ---- IDX_GAP_MAX_MS (10 clocks per millisecond in this bank) -----------
+    -- the index edges after the first spin-up of the section above came 27
     -- clocks apart with the motor on: 26 full clocks, 2 ms
     expect(16#A2#, x"0002", "IDX_GAP_MAX_MS=2 from the index edges of the v9 section");
     st_motor_on <= '1';
@@ -1028,7 +992,7 @@ begin
     st_motor_on <= '0';
     wait until rising_edge(clk);
 
-    -- ---- map v10: CNT_RDY_STALE --------------------------------------------
+    -- ---- CNT_RDY_STALE -----------------------------------------------------
     -- READY and the motor-on level fell in the same clock in the state-word
     -- section above (as the controller lowers them on reset, disable and
     -- with the motor request): no count
@@ -1061,7 +1025,7 @@ begin
     st_motor_on <= '0';
     wait until rising_edge(clk);
 
-    -- ---- map v10: CNT_TOL_HIT -----------------------------------------------
+    -- ---- CNT_TOL_HIT -------------------------------------------------------
     -- the strobe counts here and nowhere else (CNT_IDDEC, CNT_A1_TRAIN and
     -- CNT_MARK_FE keep their meaning): every other word is compared after
     -- the saturation run below
@@ -1076,7 +1040,7 @@ begin
     expect(16#A4#, x"FFFF", "CNT_TOL_HIT saturates at FFFF");
     expect_snap(16#A4#, "every other word unchanged by 65,547 tolerance strobes");
 
-    -- ---- map v10: RD_CTRL, the second writable word ------------------------
+    -- ---- RD_CTRL, the second writable word ---------------------------------
     expect(16#A5#, x"0000", "RD_CTRL still 0");
     q_write(16#A5#, x"0001");
     expect(16#A5#, x"0001", "RD_CTRL=1 (tolerance off)");
@@ -1138,11 +1102,11 @@ begin
     expect(16#A2#, x"FFFF", "a write to IDX_GAP_MAX_MS is ignored");
     q_write(16#A3#, x"0000");
     expect(16#A3#, x"FFFF", "a write to CNT_RDY_STALE is ignored");
-    -- the unused words after the map read 0 while the four words are not 0
+    -- the unused words after the map read 0 while the four words above are not 0
     expect_zero(16#A6#, 16#FF#, "unused words 0xA6 to 0xFF read 0 with the words of map v10 at FFFF, FFFF, FFFF, 0001");
     q_write(16#9A#, x"0000");
 
-    -- ---- map v10: a reset clears the four words ----------------------------
+    -- ---- a reset clears IDX_GAP_MAX_MS, CNT_RDY_STALE, CNT_TOL_HIT, RD_CTRL -
     rst <= '1';
     clkw(2);
     rst <= '0';
@@ -1154,7 +1118,7 @@ begin
     expect_tol('0', "decoder tolerance on after a reset");
     expect2(16#A2#, x"0000", "IDX_GAP_MAX_MS of the second instance cleared by reset");
 
-    -- ---- map v10: the index gap does not depend on READY -------------------
+    -- ---- the index gap does not depend on READY ----------------------------
     -- READY low at the start edge, high from 50 ms, low again from 150 ms
     -- (the 500 ms rule: the motor stays on), the end edge 2501 clocks after
     -- the start edge: 250 ms, and the fall counts as a stale READY

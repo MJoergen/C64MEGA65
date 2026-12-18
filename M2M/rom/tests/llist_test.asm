@@ -3,7 +3,10 @@
 ;
 ; Test program and development testbed for Simple Linked List
 ;
-; done by sy2002 in in February 2021 and licensed under GPL v3
+; Builds a list of 500 strings, sorts it with SLL$SORT and prints it
+; unsorted, ascending and descending (the last one walks the PREV pointers).
+;
+; done by sy2002 in 2021 - 2026 and licensed under GPL v3
 ; ****************************************************************************
 
 #include "../../QNICE/dist_kit/sysdef.asm"
@@ -765,16 +768,12 @@ TEST_DATA_START .ASCII_W "co4G5GEQDp06cyTWfsmb"
                 .ASCII_W "yYv6HFeGV5l1cfEI6zXy"
 
 
-; Tail tracker for the SLL$APPEND / SLL$SORT pair of llist.asm.  Mirrors the
-; reservation that the production Shell build provides via
-; M2M/rom/dirbrowse_vars.asm.  See the comment block at the end of
-; llist.asm for the full rationale on why the .BLOCK is not inside
-; llist.asm itself.
+; Tail pointer of SLL$APPEND and SLL$SORT (llist.asm). In the Shell it is
+; reserved in M2M/rom/dirbrowse_vars.asm.
 ;
-; IMPORTANT: This reservation must stay BEFORE HEAP_HEAD/HEAP_START: the
-; heap grows upward from HEAP_START through the unreserved RAM behind it,
-; so anything declared after HEAP_START would be overwritten by the very
-; first heap allocation.
+; IMPORTANT: Keep it in front of HEAP_HEAD/HEAP_START. The heap grows upward
+; from HEAP_START, so whatever is declared behind it is overwritten by the
+; first allocation.
 _SLL_TAIL        .BLOCK 1
 
 HEAP_HEAD        .BLOCK 1

@@ -1,14 +1,22 @@
--- Issue #252 item R2, end to end, with eth_wrapper.vhd instantiated as shipped.
+----------------------------------------------------------------------------------
+-- Commodore 64 for MEGA65
+--
+-- Overrun of the receive FIFO, end to end, with the real eth_wrapper.vhd
+-- (GitHub issue #252, item R2):
 --
 --   CPU bus <-> rrnet.vhd <-> eth_wrapper.vhd (2 async FIFOs + eth_rmii) <-> wire
 --
--- The wire is looped back.  The "C64" programs its MAC, then deliberately does
--- NOT drain the receive buffer while several frames arrive -- exactly what a
--- 1 MHz 6510 does on a busy LAN, since it needs milliseconds per frame.  The
--- 4096-byte Rx FIFO in eth_wrapper then overruns.
+-- The wire is looped back. The "C64" programs its MAC and then does not drain the
+-- receive buffer while several frames arrive, as a 1 MHz 6510 on a busy LAN does:
+-- it needs milliseconds per frame. The 4096-byte Rx FIFO in eth_wrapper overruns.
+-- Then the C64 drains through $DE08/$DE09, and every RxLength that the driver is
+-- told has to be G_LENGTH, also for one more good frame afterwards.
 --
--- Question under test: does the frame boundary survive?  We finally drain
--- through $DE08/$DE09 and print the RxLength the driver is told.
+-- The Makefile runs with --assert-level=none: a failure prints "CORRUPT FRAME
+-- DELIVERED TO THE IP STACK" and the run goes on.
+--
+-- done by MJoergen in 2026 and licensed under GPL v3
+----------------------------------------------------------------------------------
 
 library ieee;
   use ieee.std_logic_1164.all;

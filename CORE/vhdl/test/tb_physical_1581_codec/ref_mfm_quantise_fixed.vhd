@@ -1,9 +1,9 @@
 -------------------------------------------------------------------------------
 -- ref_mfm_quantise_fixed.vhd   (SIMULATION / TEST ONLY -- never synthesize)
 --
--- Verbatim copy of the pre-round-12 FIXED-WINDOW gap classifier, preserved as
+-- Copy of the first, FIXED-WINDOW gap classifier of physical_1581, kept as
 -- the "old" reference side of the A/B margin harness
--- (tb_physical_1581_quantise_ab.vhd). It deliberately reuses the PRODUCTION
+-- (tb_physical_1581_quantise_ab.vhd). It reuses the PRODUCTION
 -- entity name physical_1581_mfm_quantise so that the unmodified production
 -- decoder source can be analyzed against it into a separate GHDL library
 -- (q_old) and instantiated next to the adaptive pipeline (q_new):
@@ -21,7 +21,9 @@
 -- adaptive production entity (the q_old decoder instantiates them by name):
 -- all of them are ignored and est_o is the nominal constant.
 --
--- C64MEGA65 project.
+-- Adapted from mega65-core src/vhdl/mfm_quantise_gaps.vhdl @ a9158930 (Paul
+-- Gardner-Stephen / MEGA65, LGPLv3), its thresholds replaced by these windows.
+-- done by sy2002 in 2026 and licensed under GPL v3
 -------------------------------------------------------------------------------
 library ieee;
 use ieee.std_logic_1164.all;

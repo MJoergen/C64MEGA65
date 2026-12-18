@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# done by MJoergen and sy2002 in 2026 and licensed under GPL v3
 """
 Golden model, fixture generator and headless test runner for the M2M menu
 structure algorithms, submenu state machine and live-text API.
@@ -69,8 +70,9 @@ def masked(g):
 
 
 # ---------------------------------------------------------------------------
-# The V6 menu (#189 submenus, #93 two virtual drives, #229 dependencies) -
-# source of truth: CORE/vhdl/config.vhd (OPTM_ITEMS / OPTM_GROUPS)
+# The V6 menu (#189 submenus, #93 two virtual drives, #229 dependencies): the
+# golden model of OPTM_ITEMS / OPTM_GROUPS in CORE/vhdl/config.vhd, "verify"
+# compares the two
 # ---------------------------------------------------------------------------
 
 G = dict(
@@ -448,14 +450,15 @@ def dep_value(gid, mask):
     return F_DEPENDENT + (mask * 0x02000000) + (gid * 0x00020000)
 
 
-# flat index -> (mother group name, 4-bit item mask); the dependent lines of
-# the V6 menu: the per-drive mount lines + internal-1581 status lines (#93)
-# and the PAL/NTSC HDMI variants: display modes (#229) and the items of the
-# two Frame Sync radio groups Off / Flicker-free / Raw (#184), plus
-# the "Turbo speed" block (separator, headline, 2x/3x/4x) that is only visible
-# while the turbo mode is C128 or Smart (#87): a mother in the same submenu;
-# and the switch "MEGA+left = right" of each port in the Mouse submenu, only
-# visible while its port is set to Amiga, item 1 of its radio mother (#190)
+# flat index -> (mother group name, 4-bit item mask): the dependent lines of
+# the V6 menu
+#   * per drive the mount line and the internal 1581 status line (#93)
+#   * the PAL and NTSC variants of the HDMI display modes (#229) and of the
+#     two Frame Sync radio groups Off / Flicker-free / Raw (#184)
+#   * the "Turbo speed" block (separator, headline, 2x/3x/4x), visible while
+#     the turbo mode is C128 or Smart (#87): a mother in the same submenu
+#   * the switch "MEGA+left = right" of each port in the Mouse submenu,
+#     visible while its port is set to Amiga, item 1 of its mother (#190)
 V6_DEPS = {
     2:  ("DRV8_MODE", 0b0011), 3: ("DRV8_MODE", 0b0100),
     4:  ("DRV9_MODE", 0b0011), 5: ("DRV9_MODE", 0b0100),
@@ -564,14 +567,14 @@ def menu_lines(menu):
 
 def menu_special(menu):
     """The special-line array that HELP_MENU_INIT hands to OPTM_DEPS_VAL:
-    since dependency format 2 only HELP and LOAD_ROM lines are special
-    (mount-drive and cursor-start lines MAY be dependent, see issue #93)."""
+    only HELP and LOAD_ROM lines are special. Mount-drive and cursor-start
+    lines may be dependent (issue #93)."""
     return [1 if ("HELP" in flags or "LOAD_ROM" in flags) else 0
             for _, _, flags in menu]
 
 
 # ---------------------------------------------------------------------------
-# The current (pre-V6) C64 menu - for the equivalence harness
+# The C64 menu before V6, for the equivalence harness
 # ---------------------------------------------------------------------------
 
 CUR_MENU = [
@@ -845,8 +848,8 @@ def num_regions(groups):
 def validate_deps(groups, raw, special):
     """Port of OPTM_DEPS_VAL. groups are masked words, raw are raw dependency
     words, special[i] != 0 marks load_rom/help lines (mount and start lines
-    are no longer special since dependency format 2). Returns ('ok',) or
-    ('err', class, idx) with class 0..4."""
+    are not special). Returns ('ok',) or ('err', class, idx) with class
+    0..4."""
     n = len(groups)
     for i in range(n):                            # pass A
         if not (raw[i] & 0x1000):
@@ -888,17 +891,15 @@ def validate_deps(groups, raw, special):
 
 
 def deps_minhid(groups, raw):
-    """Port of OPTM_DEPS_MINHID: the guaranteed-hidden dependent-line count
-    for the boot-time height check in options.asm. Sum over all mother
-    groups - found via a first-occurrence scan of the dependent lines - of
-    the MINIMUM, over the mother's selectable states, of the number of
-    dependent lines of that mother whose mask bit for the state is clear
-    (= hidden in that state). States: single-select mothers 0..1; radio
-    mothers 0..min(member count, 4)-1 (states beyond the 4-bit mask width
-    hide every dependent line and can never lower the minimum). The sum is
-    GLOBAL over all views - a safe under-approximation, see the routine
-    header in optm_deps.asm; the exact per-view maximum is what
-    dep_aware_max_height() computes for the OPTM_DY authoring check."""
+    """Port of OPTM_DEPS_MINHID: the number of dependent lines that are
+    hidden whatever the mothers select, for the boot-time height check in
+    options.asm. For every mother group (in the order of its first dependent
+    line): the minimum, over the states of the mother, of its dependent lines
+    whose mask bit for that state is clear. States: 0..1 for a single-select
+    mother, 0..min(member count, 4)-1 for a radio mother (a state beyond the
+    4-bit mask hides every dependent line and cannot lower the minimum). The
+    sum over all mothers is global over all views, so it is on the safe
+    side; the exact value per view is what dep_aware_max_height() computes."""
     n = len(groups)
     total = 0
     for i in range(n):
@@ -927,11 +928,11 @@ def dep_aware_max_height(menu, deps):
     (build_new with deps off marks the view's members via bit 15) is
     reduced, per mother group, by the minimum number of that mother's
     dependent lines IN THIS VIEW that are hidden in any selectable state of
-    the mother - mutually exclusive dependent lines (e.g. the per-drive
-    mount/status twins of issue #93) can never be visible together. This is
-    the authoring convention documented above OPTM_DX/OPTM_DY in config.vhd;
-    the firmware's boot-time warning uses the global under-approximation
-    OPTM_DEPS_MINHID instead (see deps_minhid)."""
+    the mother: mutually exclusive dependent lines (e.g. the mount and
+    status line of a drive, issue #93) are never visible together. This is
+    the rule for OPTM_DY in config.vhd; the boot-time check of the firmware
+    uses OPTM_DEPS_MINHID, a global count that errs on the safe side (see
+    deps_minhid)."""
     groups = menu_masked(menu)
     raw = menu_deps_raw(menu, deps)
     n = len(groups)
@@ -960,8 +961,8 @@ def dep_aware_max_height(menu, deps):
 # A synthetic menu for the dependency testbed: a radio mother (gid 22, members
 # at idx 2/3), a single-select mother (gid 14, idx 5) and dependent lines
 # inside region 2 (idx 7..14): plain radio lines, a two-bit-mask line, a
-# MOUNT_DRV-style line (masked as single-select, legal since dependency
-# format 2 / issue #93) and a TEXT status line (group id 0).
+# MOUNT_DRV-style line (masked as single-select; mount lines may be dependent,
+# issue #93) and a TEXT status line (group id 0).
 DEP_MOTHER_R = 22
 DEP_MOTHER_S = 14
 DEP_GROUPS = [
@@ -1055,8 +1056,8 @@ def wide_stdsel(state):
 
 # Intended visibility of the dependent lines of the wide menu, derived by hand
 # from WIDE_RAW_MAP and wide_stdsel(), independent of the resolved word format
-# (the asm-vs-model comparison alone cannot catch a format limit that the
-# golden model shares, which is exactly what the old 8-bit field was):
+# (the asm-vs-model comparison alone cannot catch a limit of the format that
+# the golden model shares):
 #   A: 256 mother = member 0, 255 mother = member 2 (flat 300), 400 off, 511 on
 #   B: 256 mother = member 1, 255 mother = member 0, 400 on, 511 off
 #   C: as A, but no member of the 256 mother selected
@@ -1106,7 +1107,7 @@ def deps_resolve_fixtures():
     fx.append(("v6 real menu", menu_masked(V6_MENU),
                menu_deps_raw(V6_MENU, V6_DEPS)))
     # 512 items: first-member indices 255, 256, 400 and 511 must survive the
-    # resolved word intact (the field was 8 bits wide before)
+    # resolved word intact (a 9-bit field)
     fx.append(("wide 512-item menu", wide_groups(), wide_raw()))
     return fx
 
@@ -1146,12 +1147,12 @@ def deps_val_fixtures():
     sp = [0] * n; sp[0] = 1
     fx.append(("special line", DEP_GROUPS, r, sp))
     # class 4: a dependency on the bare main-level Close line (group id 255,
-    # no submenu bit) - this is the case the adversarial review caught (#1)
+    # no submenu bit)
     r = list(base); r[16] = 0x1000 | (0b01 << 8) | 22
     fx.append(("dependent bare close", DEP_GROUPS, r, [0] * n))
-    # legal since dependency format 2: ONLY a mount-style (single-select
-    # masked) line is dependent; its special flag is 0 because options.asm no
-    # longer folds the mount window into the special array (issue #93)
+    # valid: only a mount-style (single-select masked) line is dependent; its
+    # special flag is 0, because options.asm does not count mount lines as
+    # special (issue #93)
     g2 = [22, 22, 0x8000 | 1, 0x00FF]
     r2 = [0, 0, 0x1000 | (0b01 << 8) | 22, 0]
     fx.append(("dependent mount line accepted", g2, r2, [0] * 4))
@@ -1174,7 +1175,7 @@ def deps_build_fixtures():
     res = resolve_deps(DEP_GROUPS, dep_raw_array(DEP_RAW_MAP, n))
     # a single-select mother referenced with mask 0b01 = "visible while OFF";
     # this is the only way mask bit 0 of a single-select mother reaches
-    # OPTM_DEP_OK at runtime, so it pins the predicate's state-0 arm (#4)
+    # OPTM_DEP_OK at runtime, so it pins the state-0 arm of the predicate
     res0 = resolve_deps(DEP_GROUPS,
                         dep_raw_array({**DEP_RAW_MAP, 11: (14, 0b01)}, n))
 
@@ -1292,8 +1293,8 @@ MH_CAP_RAW = dep_raw_array({7: (40, 0b1100), 8: (40, 0b1100),
 
 # "Different minimum states": mother 50 (radio, 3 members) reaches its
 # minimum (1) only in states 1/2 (per-state hidden counts s0:2 s1:1 s2:1),
-# mother 51 (radio, 2 members) only in state 0 (s0:0 s1:1) - so the
-# min-over-states comparison must actually compare, not just take state 0.
+# mother 51 (radio, 2 members) only in state 0 (s0:0 s1:1), so the minimum
+# over the states has to compare them instead of taking state 0.
 MH_MIN_GROUPS = [
     50, 50, 50,      # 0..2  radio mother gid 50, 3 members
     51, 51,          # 3..4  radio mother gid 51, 2 members
@@ -1542,8 +1543,8 @@ class NavSim:
         right after building the structure: if the entry position is hidden
         at the current level or not selectable, advance (with wrap-around
         and a guard counter) to the next visible selectable line. Needed
-        since dependency format 2, where a selectable line (e.g. the mount
-        line carrying OPTM_G_START, issue #93) can be dependency-hidden."""
+        because a selectable line can be hidden by a dependency (e.g. the
+        mount line with OPTM_G_START, issue #93)."""
         arr = self._struct()["arr"]
         guard = self.n
         c = self.cursor
@@ -1562,18 +1563,14 @@ class NavSim:
         self.cursor = c
 
     def _redraw(self):
-        """A structure-rebuild redraw (the _OPTM_RUN_SM_4 path: enter / leave /
-        section-4.3 mother toggle). The runtime rebuilds the (sub)menu structure
-        and restarts OPTM_RUN with the kept cursor, which re-runs the entry
-        normalization (_OPTM_RUN_INI*). On this path the cursor sits on the
-        just-entered line, the opener it left to, or the mother it just
-        toggled - none of which a dependency can hide - so the normalization
-        must be a no-op here. Assert that invariant so a future regression
-        that strands the cursor is caught by the suite instead of silently
-        warping the cursor on hardware. (Background OPTM_SET redraws do NOT
-        rebuild the struct, so neither the normalization nor the assertion
-        applies to them - see the refuted findings #8/#10 in the adversarial
-        review.)"""
+        """A redraw that rebuilds the structure (the _OPTM_RUN_SM_4 path:
+        enter, leave, toggle of a mother). The firmware restarts OPTM_RUN
+        with the kept cursor, which runs the entry normalization
+        (_OPTM_RUN_INI*) again. Here the cursor is on the line just entered,
+        the opener it returned to or the mother it toggled, and no dependency
+        can hide these, so the normalization must not move it: the assertion
+        catches a cursor that jumps. Background OPTM_SET redraws do not
+        rebuild the structure and do not come here."""
         self._emit_w()
         before = self.cursor
         self._normalize()
@@ -1609,9 +1606,9 @@ class NavSim:
     def _jump(self, last):
         """Cursor left / right (issue #258): the first / last line of the flat
         list that is visible in the current (sub)menu and selectable. This
-        is the intended behavior written down directly - deliberately not a
-        port of the assembly, which reuses the cursor-up/down search with a
-        wrapped start position."""
+        is the intended behavior written down directly, not a port of the
+        assembly (which reuses the cursor up/down search with a wrapped start
+        position)."""
         arr = self._struct()["arr"]
         order = range(self.n - 1, -1, -1) if last else range(self.n)
         for c in order:
@@ -1921,7 +1918,7 @@ def expect_equiv():
 
 
 def expect_deps():
-    lines = ["P8 OK"]                              # OPTM_DEPS_VAL preserves R8 (#5)
+    lines = ["P8 OK"]                              # OPTM_DEPS_VAL preserves R8
     for k, (name, g, raw) in enumerate(deps_resolve_fixtures()):
         res = resolve_deps(g, raw)
         words = "".join(" %04X" % w for w in res)
@@ -2201,14 +2198,14 @@ NAV2_LABELS = [" 50%", " A:%s", " B:%s", " x", " back", " back",
 
 
 def nav2_script():
-    """Second nav scenario on a synthetic menu, covering the enter-scan stop
-    positions of spec section 10 item 4 that the V6 menu cannot provide:
-    a region whose FIRST content is a nested child opener (this is the only
-    input that distinguishes the new 0x40FF stop mask in _OPTM_RUN_SM_2 from
-    the old 0x00FF one - found by mutation testing), and an empty region
-    (the scan must stop on the closer). The labels additionally place a
-    percent-terminated label (idx 0) BEFORE two %s lines, which guards the
-    OPTM_SHOW scanner against the percent-eats-newline desync bug."""
+    """Second nav scenario on a synthetic menu, for the stop positions of
+    the enter scan that the V6 menu does not have: a region whose first line
+    is a nested opener (the only input that tells the 0x40FF stop mask of
+    _OPTM_RUN_SM_2 from a 0x00FF one), and an empty region (the scan must
+    stop on the closer). A label that ends with a percent sign (idx 0) comes
+    before two %s lines: the %s scanner of OPTM_SHOW must not skip the
+    newline behind the percent sign, else every later %s lands on the wrong
+    line."""
     groups = [
         0x0001,   # 0: radio id 1 (START line, visible at main)
         0xC000,   # 1: open region A
@@ -2451,7 +2448,7 @@ NAV3_LABELS = ([" Tog", " D:%s", " E:%s", " S:%s", " F", " G", " back"]
                + [V6_MENU[i][0] for i in NAV3_MODEL] + [" quit"])
 
 
-NAV3_START = 1                          # deliberately a dep-hidden line: the
+NAV3_START = 1                          # a dep-hidden line on purpose: the
                                         # OPTM_RUN entry normalization must
                                         # advance to the next selectable line
 
@@ -3278,8 +3275,9 @@ def hdmi_sync_errors():
 
 def vhdl_tb_vectors():
     """(28-bit address, expected 16-bit data) pairs for the SEL_OPTM_DEPS
-    decoder, derived from the golden model. Closes the VHDL->QNICE raw-word
-    contract that verify()/run() otherwise never exercise (#2). Every line
+    decoder, derived from the golden model. They check the raw words that
+    the decoders of config.vhd deliver to QNICE, which the parser of verify
+    and the testbeds of run never see. Every line
     of the menu is probed, not only the V6_DEPS lines: a dependency that
     config.vhd declares but the model does not track reads back as a
     non-zero word where the model expects 0x0000. Every line is also probed
@@ -4092,20 +4090,17 @@ def run():
 
 
 # ---------------------------------------------------------------------------
-# Mutation testing: prove that the dependency code paths are actually covered.
-# Each mutant is a behavior-changing single-token edit to the assembly; a
-# correct test suite must catch (kill) every one. A surviving mutant marks a
-# blind spot. The golden model (this file) is left untouched, so the mutated
-# assembly is checked against the correct expectation.
-# A mutant is (description, file, old, new[, gates]). old and new are one
-# string or tuples of strings (several replacements in the same file, each
-# old string must occur exactly once). file can also be a tuple of files;
-# old and new then hold one such entry per file (a defect that is consistent
-# across config.vhd, mega65.vhd and the golden model, which only the checks
-# of the intended layout can catch). gates names the gate or the tuple of
-# gates that must all catch it, "run" if it is missing: "run" runs the suite
-# in this process, "verify" runs verify in a fresh process (so it also sees a
-# mutant of this file) and counts only a reported VERIFY FAIL, not a crash.
+# Mutation testing: each mutant is a small defect in the assembly, config.vhd,
+# mega65.vhd, m2m-rom.asm or this file, and the suite has to catch every one.
+# A mutant is (description, file, old, new[, gates]). old and new are a string
+# or a tuple of strings (several replacements in the file, each old string
+# occurs exactly once). With a tuple of files, old and new hold one such entry
+# per file: a defect that is consistent across config.vhd, mega65.vhd and the
+# golden model, which only the checks of the intended layout can catch. gates
+# is one gate or a tuple of gates that all have to catch it, default "run":
+# "run" runs the suite in this process, "verify" and "ghdl" run in a fresh
+# process (so they also see a mutant of this file) and count only a reported
+# failure, not a crash.
 # ---------------------------------------------------------------------------
 
 # the lines of m2m-rom.asm that the heap mutants below edit

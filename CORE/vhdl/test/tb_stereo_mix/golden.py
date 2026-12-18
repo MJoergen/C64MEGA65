@@ -6,10 +6,9 @@
 #   golden.py stream <out.txt> [seed]    write the sample stream of the latency phase of the bench
 #   golden.py lut <main.vhd>             check C_VOL_LUT of main.vhd against its definition
 #
-# The model is an independent transcription of aud_mix_top in MiSTer's sys/audio_out.sv (the module
-# behind the "Stereo Mix" option of MiSTer's C64 core), written with Verilog bit-slice semantics on
-# 17-bit two's complement words instead of the shifts of main.vhd, followed by the master volume of
-# main.vhd: gain = round((step/20) ** (log2(10)/2) * 2**15), product >> 15.
+# The model transcribes aud_mix_top of MiSTer's sys/audio_out.v (the "Stereo Mix" of MiSTer's C64
+# core) with Verilog bit slices on 17-bit words, so it does not share the shifts of main.vhd. Then
+# the master volume: gain = round((step/20) ** (log2(10)/2) * 2**15), product >> 15.
 #
 #   reg signed [16:0] a1, a2, a3, a4;
 #   a1 <= {core_audio[15],core_audio};  a2 <= a1 + {linux_audio[15],linux_audio};  // linux = 0
@@ -23,11 +22,11 @@
 #   a4 <= a3 >>> att[3:0];                                // att = 0
 #   out <= ^a4[16:15] ? {a4[16],{15{a4[15]}}} : a4[15:0];
 #
-# MiSTer takes pre_in from the other channel's previous sample (a one-cycle skew of a register
-# pipeline); main.vhd mixes the two channels of the same sample, so the model does too.
+# MiSTer takes pre_in from the previous sample of the other channel; main.vhd and the model mix the
+# two channels of the same sample. The arithmetic is the same.
 #
-# Each vector line: mode volume left right expected_left expected_right (decimal). The stream file
-# has the same format: blocks of 64 samples with a constant mode and volume, one sample per clock.
+# Vector line: mode volume left right expected_left expected_right (decimal). The stream file has the
+# same format, in blocks of 64 samples with a constant mode and volume.
 #
 # done by sy2002 in 2026 and licensed under GPL v3
 # --------------------------------------------------------------------------------------------------

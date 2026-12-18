@@ -1,21 +1,22 @@
 #!/usr/bin/env bash
-# Runner for the Expansion Port DMA/dot-clock benches (issue #259).
+# DMA and dot clock benches of the Expansion Port (GitHub issue #259)
 #
 #   CORE/vhdl/test/tb_cartport/run.sh
 #
-# gen_tb.py splices the real process code out of CORE/vhdl/main.vhd
-# (cart_dotclk_shape_proc, cart_dma_ba_proc, the DMA branch of
-# handle_hardware_expansion_proc) and out of fpga64_sid_iec.vhd (sysCycle
-# enumeration, pixel-enable and PHI2 processes, the cpuHasBus grant condition)
-# into two self-checking benches:
+# gen_tb.py cuts the real processes out of CORE/vhdl/main.vhd (cart_dotclk_shape_proc,
+# cart_dma_ba_proc, the DMA branch of handle_hardware_expansion_proc) and out of fpga64_sid_iec.vhd
+# (sysCycle, pixel enable, PHI2, the cpuHasBus grant) and builds two self-checking benches:
 #
-#   tb_dotclk   the cartridge dot clock is a 50 % square wave and both PHI2
-#               edges are one clk_main_i tick away from the nearest DOTCLK edge
-#   tb_dma_ba   grace cycle and BA recharge under badline and sprite stalls,
-#               reads, implausible addresses, repeated stalls, /DMA release
+#   tb_dotclk   the dot clock is a 50% square wave, every PHI2 edge is one tick away from a dot
+#               clock edge
+#   tb_dma_ba   grace cycles and BA recharge under badline and sprite stalls, reads, addresses
+#               that do not fit, repeated stalls, release of /DMA
 #
-# Environment: GHDL (default /usr/local/bin/ghdl). Prints "RESULT: PASS" or
-# "RESULT: FAIL ..."; exit status 0 only on PASS. Build products are temporary.
+# mutants.py next to this script runs the bench against small changes of main.vhd.
+# Environment: GHDL (default /usr/local/bin/ghdl). Ends with "RESULT: PASS" (exit status 0) or
+# "RESULT: FAIL ...". Details: doc/developers/expansion-port.md, section "DMA cartridges and the VIC-II"
+#
+# done by sy2002 in 2026 and licensed under GPL v3
 set -u
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 REPO="$(cd "$HERE/../../../.." && pwd -P)"

@@ -1,40 +1,38 @@
 #!/usr/bin/env python3
-"""Generate the tb_cartquiet bench (issue #233) from the real RTL text.
+"""Generates the tb_cartquiet bench (GitHub issue #233) from the real RTL text.
 
 usage: gen_tb.py <main.vhd under test> <main.vhd of the reference> <fpga64_sid_iec.vhd> <outdir>
 
-The bench checks the rule "the Expansion Port is quiet while the C64 is in reset" and that nothing
-else changes. What is generated (into <outdir>):
+The bench checks that the Expansion Port is quiet while the C64 is in reset and that nothing else
+changes. Generated into <outdir>:
 
-  fpga64_sid_iec_tb.vhd  The WHOLE fpga64_sid_iec.vhd (method of tb_vicdma): the instances cpu
-                         (cpu_6510), sid, cia1, cia2 and the fpga64_rgbcolor LUT replaced by stubs,
-                         everything else (sysCycle state machine, the reset sampling, the
-                         cpuHasBus/phi0 grant, PHI2, dma_active, the VIC-II, the PLA/bus logic,
-                         the color RAM) is the real code. The CPU stub replays C_TB_CPU_PROG with
-                         the bus timing of the T65 in this core and starts it again from its first
-                         entry, the address of the reset state, whenever the core's sampled reset
-                         is active. Power-up '0' for registers without an initial value (FPGA GSR),
-                         read-only probes into a package, two GHDL-only workarounds (see tb_vicdma).
-  tb_cartquiet_pkg.vhd   CPU program and probe signals.
-  port_ref.vhd           Entity port_ref: the port and reset processes of the REFERENCE main.vhd
-                         (the base commit), spliced verbatim, with every signal they read but do not
-                         drive as an input port and every signal they drive as an output port
-                         (prefix tbo_). It runs next to the unit under test on the same core and
-                         the same port lines; the bench compares the two tick by tick.
-  tb_cartquiet.vhd       Top bench: the fpga64_sid_iec_inst instance with its port map and the port
-                         and reset processes of the main.vhd UNDER TEST, spliced verbatim (the
-                         declarations they need are extracted from main.vhd itself), the C64 RAM,
-                         port_ref, a model cartridge and a model of the Kung Fu Flash 2's start on
-                         the port lines, the stimulus of the scenarios and the checks.
-  ram.hex, roms/*.hex    Power-on image of the C64 RAM; contents for the dprom instances.
+  fpga64_sid_iec_tb.vhd  the whole fpga64_sid_iec.vhd, as in tb_vicdma: cpu, sid, cia1, cia2 and the
+                         RGB table are stubs, the rest is the real code (sysCycle, the reset sample,
+                         the cpuHasBus grant, PHI2, dma_active, VIC-II, bus logic, color RAM). The CPU
+                         stub plays C_TB_CPU_PROG with the bus timing of the T65 and starts again at its
+                         first entry, the reset state, while the sampled reset of the core is active.
+                         Registers without an initial value start at '0' as in the FPGA; read-only
+                         probes go into a package.
+  tb_cartquiet_pkg.vhd   CPU program and probe signals
+  port_ref.vhd           entity port_ref: the port and reset processes of the reference main.vhd, with
+                         every signal they read and do not drive as an input and every signal they
+                         drive as an output (prefix tbo_). It runs next to the unit under test on the
+                         same core and port lines, and the bench compares the two in every tick.
+  tb_cartquiet.vhd       the top: fpga64_sid_iec_inst, the port and reset processes of the main.vhd under
+                         test (their declarations are taken from main.vhd as well), the C64 RAM,
+                         port_ref, a model cartridge, a model of the start of the Kung Fu Flash 2, the
+                         scenarios and the checks
+  ram.hex, roms/*.hex    power-on image of the C64 RAM, contents of the dprom instances
 
-Spliced from both main.vhd texts: cpu_data_in_proc, c64_ram_we_o, cart_out_a, cart_out_sel,
+Cut out of both main.vhd texts: cpu_data_in_proc, c64_ram_we_o, cart_out_a, cart_out_sel,
 cart_output_pipeline_proc, cart_input_pipeline_proc, cart_dotclk_shape_proc, cart_dma_ba_proc,
 handle_hardware_expansion_proc, handle_cores_expansion_port_signals_proc, hard_reset_proc,
 mode_change_reset_proc, mode_reset, combined_reset_proc, handle_cold_start_proc,
-handle_cartridge_triggered_resets_proc, and cart_quiet_proc where the text has it; in a text with the
-turbo work (issue #87) also exp_port_we, core_turbo_mode and turbo_ef3_pause, with the turbo tied off.
-If an anchor disappears from the RTL, this script fails loudly."""
+handle_cartridge_triggered_resets_proc, and cart_quiet_proc if the text has it; in a text with the
+turbo (issue #87) also exp_port_we, core_turbo_mode and turbo_ef3_pause, with the turbo tied off.
+If an anchor disappears from the RTL, the script stops with an error.
+
+done by sy2002 in 2026 and licensed under GPL v3"""
 import os, random, re, sys
 
 uut_p, ref_p, sid_p, out = sys.argv[1], sys.argv[2], sys.argv[3], sys.argv[4]
@@ -244,9 +242,8 @@ k = red.rindex("end architecture;")
 red = red[:k] + STUBS + "\n" + red[k:]
 open(os.path.join(out, "fpga64_sid_iec_tb.vhd"), "w").write(red)
 
-# the VIC-II: power-up '0' for registers without an initial value (FPGA GSR, as in
-# doc/dev-cartport-timing/sim/bench/gen_tr.py); otherwise the refresh counter, and with it the address of
-# every refresh cycle, stays 'X' in simulation
+# the VIC-II: power-up '0' for registers without an initial value, as the FPGA has them after
+# configuration; otherwise the refresh counter, and with it the address of every refresh cycle, stays 'X'
 vic = open(os.path.join(os.path.dirname(sid_p), "video_vicII_656x.vhd")).read()
 va = find(vic, "architecture rtl of video_vicii_656x is", "video_vicII_656x.vhd")
 vb = vic.index("\nbegin\n", va)
@@ -277,11 +274,9 @@ PORT_PIECES = [
     ("handle_cartridge_triggered_resets_proc", "  handle_cartridge_triggered_resets_proc : process (clk_main_i)", "  end process handle_cartridge_triggered_resets_proc;"),
 ]
 QUIET_PIECE = ("cart_quiet_proc", "  cart_quiet_proc : process (clk_main_i)", "  end process cart_quiet_proc;")
-# Pieces of the turbo work (issue #87) that the port reads, in a text that has them: exp_port_we, the write
-# enable of the port (the R/W register and the data bus direction take it instead of c64_ram_we), and the
-# turbo mode as the core gets it. A piece is spliced whenever the text declares the signal it drives (and
-# then its anchor must be there); otherwise the generator would tie the signal to a default ('1' for
-# exp_port_we: R/W low in every tick). The inputs of the turbo mode are tied below (TIE, turbo off).
+# Pieces of the turbo (issue #87) that the port reads: exp_port_we (R/W and the data direction of the port)
+# and the turbo mode as the core gets it. A piece is cut out if the text declares its signal; otherwise
+# the signal would get a tie-off ('1' for exp_port_we: R/W low in every tick). The turbo is off (TIE below).
 OPT_PIECES = [
     ("exp_port_we", "exp_port_we", "  exp_port_we <= "),
     ("core_turbo_mode(0)", "core_turbo_mode", "  core_turbo_mode(0) <= "),
@@ -337,16 +332,14 @@ fports = parse_ports(between(sid, "entity fpga64_sid_iec is", "end fpga64_sid_ie
 R = "reference main.vhd"
 rpieces = pieces_of(ref, R, False)
 rspliced = "\n\n".join(f"  -- ===== spliced from the reference main.vhd: {n} =====\n{t}" for n, t in rpieces)
-# The select rule of issue #259 (selects asserted one tick after the address) applied to the reference:
-# the four select pins of handle_hardware_expansion_proc are driven from the registered decode ORed with
-# its copy one tick older, below the unchanged overrides of that process. In a reference with the quiet
-# port (cart_quiet_proc) that is the exact relation new(t) = old(t) or old(t - 1); in a reference without
-# it the older copy is taken as quiet ('1') while the bench's quiet window (tb_rel_w) was open one tick
-# before, because there the registers of the text under test are quiet and those of the reference are not.
+# The select rule of issue #259 applied to the reference: its four select pins become the registered decode
+# ORed with its copy one tick older, new(t) = old(t) or old(t - 1). A reference without the quiet port takes
+# the older copy as '1' while the quiet window of the bench (tb_rel_w) was open one tick before, because
+# there the registers of the text under test are quiet and those of the reference are not.
 REF_QUIET = QUIET_PIECE[1] in ref
 SELS = ("roml", "romh", "io1", "io2")
-# SELF=1 (tb_cartsel): the reference is the text under test itself; no transform, the comparisons are
-# self-consistency only and the verdict rests on the reference-free checks of selchk
+# SELF=1 (tb_cartsel): the reference is the text under test itself, no transformation; the verdict comes
+# from the checks of selchk
 SELF = os.environ.get("SELF", "0") == "1"
 for x in (() if SELF else SELS):
     old = f"      cart_{x}_o{' ' * (9 - len(x))}<= cart_out_{x}_n_q;\n"
@@ -404,10 +397,8 @@ TIE = {'pause_i': "'0'", 'clk_main_speed_i': "31527778", 'c64_rom_i': '"01"',
        'c64_cia_ver_i': "'0'", 'c64rom_we_i': "'0'", 'c64_clk_sd_i': "'0'", 'cartridge_loading_i': "'0'",
        'crt_bank_wait_i': "'0'", 'reu_dma_req': "'0'", 'reu_irq': "'0'", 'reu_dma_we': "'0'", 'reu_oe': "'0'",
        'crt_roml_we': "'0'", 'crt_ar_ram': "'0'", 'crt_ioe_wr_ena': "'0'", 'crt_iof_wr_ena': "'0'", 'crt_nmi': "'0'"}
-# The turbo mode (issue #87), in a text that has it: OFF, explicitly. The expectations of this bench (the
-# reference processes, which know no turbo) hold for the turbo off only; the checker then also requires
-# core_cpu_deferred = '0' and io_enable = '1' while the CPU has the bus (see TURBOCHK). The EF3 heuristics
-# (cart_heur_busy) and the Smart detector (turbo_disk_access) are not spliced: idle.
+# The turbo (issue #87) is off: the reference processes know no turbo. TURBOCHK checks that it stays off.
+# The EF3 heuristics (cart_heur_busy) and the Smart detector (turbo_disk_access) are not cut out: idle.
 TURBO_OFF = {'c64_turbo_mode_i': '"00"', 'c64_turbo_speed_i': '"00"', 'cart_heur_busy': "'0'", 'turbo_disk_access': "'0'"}
 TIE.update(TURBO_OFF)
 
@@ -805,12 +796,10 @@ for k, (n, t) in enumerate(outs):
         elif n not in ('cart_roml_o', 'cart_romh_o', 'cart_a_o'):
             cmp_dma.append(line)
 
-# The turbo work (issue #87) with the turbo off (TURBO_OFF above), in a text that has it: the write enable of
-# the port equals the C64's in every tick (core_cpu_deferred = '0', no metavalue either), the core's io_enable
-# is '1' while the CPU has the bus and at CYCLE_CPUC, so that the io_enable gates of cs_romL and cs_romH in
-# fpga64_buslogic.vhd and the CPUC clause of cpu_cyc are transparent, and turbo_m stays "000". The ticks
-# before the first CYCLE_EXT0 of the running cycle generator (the power-up cycle: io_enable has no initial
-# value, '0' after configuration) are counted apart and reported.
+# With the turbo off (TURBO_OFF above) in every tick: core_cpu_deferred = '0', so the write enable of the
+# port equals the C64's; io_enable = '1' while the CPU has the bus and at CYCLE_CPUC, so the io_enable gates
+# of fpga64_buslogic.vhd and cpu_cyc are transparent; turbo_m = "000". The power-up cycle (before the first
+# CYCLE_EXT0; io_enable has no initial value) is counted apart.
 TURBO_TEXT = 'exp_port_we' in udecl and 'core_cpu_deferred' in udecl
 TURBOVARS = "    variable t_def, t_we, t_ioe, t_tm, pu_ticks, pu_def, pu_we, pu_ioe : natural := 0;\n    variable seen_ext0 : boolean := false;" if TURBO_TEXT else ""
 TURBOCHK = r'''      -- the turbo work with the turbo off (see TURBO_TEXT in gen_tb.py)
@@ -1152,13 +1141,14 @@ CHECKER = r"""  -- ===== checks, once per tick (falling edge: all values of the 
 
 KFF = r'''  -- ===== Q4: the start of a Kung Fu Flash 2 as far as it concerns the port =====
   -- The KFF2 holds /RESET low and /GAME low (Ultimax) and waits in c64_wait_valid_clock() for 100
-  -- consecutive valid PHI2 periods. HYPOTHESIS encoded here (issue #233, doc/dev-kff2/STATUS.md): any
-  -- change of a port line other than PHI2, the dot clock and BA within a PHI2 period spoils that
-  -- period and restarts the count. This guards the property "quiet port in reset"; it does not prove
-  -- the electrical mechanism. After 100 quiet periods the model releases /RESET and the C64 must
-  -- fetch the reset vector from the cartridge: an Ultimax read of $FFFC via /ROMH, complete on the
-  -- pins (address from edge 17; /ROMH from edge 18 (issue #259), or already low from the VIC-II fetch
-  -- before it (the usual case in Ultimax mode); to edge 1'; R/W high, data bus released by the FPGA).
+  -- consecutive valid PHI2 periods. HYPOTHESIS encoded here (issue #233; doc/developers/expansion-port.md,
+  -- section "Quiet port in reset"): any change of a port line other than PHI2, the dot clock and BA
+  -- within a PHI2 period spoils that period and restarts the count. This guards the property "quiet
+  -- port in reset"; it does not prove the electrical mechanism. After 100 quiet periods the model
+  -- releases /RESET and the C64 must fetch the reset vector from the cartridge: an Ultimax read of
+  -- $FFFC via /ROMH, complete on the pins (address from edge 17; /ROMH from edge 18 (issue #259), or
+  -- already low from the VIC-II fetch before it (the usual case in Ultimax mode); to edge 1'; R/W
+  -- high, data bus released by the FPGA).
   kff : process
     variable lines, prev_lines : std_logic_vector(34 downto 0) := (others => 'X');
     variable dirty : boolean := true;
@@ -1805,9 +1795,9 @@ STIM = r'''  -- ===== stimulus =====
 '''
 
 
-# DUMP=1: a trace of the port for a comparison between two trees (for example the merged main.vhd on its core
-# against another main.vhd on another core, CORE_RTL of run.sh): every tick in which a port output, the C64
-# RAM interface or the core's reset changes, one line with the tick number, into dump_<SCEN>_<G_BOARD>.txt
+# DUMP=1: a trace of the port, to compare two trees on the same stimulus (CORE_RTL of run.sh): one line for
+# every tick in which a port output, the C64 RAM interface or the reset of the core changes, into
+# dump_<SCEN>_<G_BOARD>.txt
 DUMPPROC = r'''  -- ===== [DUMP=1] trace of the port (gen_tb.py) =====
   tb_dump : process
     file f : text open write_mode is "dump_" & SCEN & "_" & G_BOARD & ".txt";

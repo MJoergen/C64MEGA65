@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
-"""Evaluate the tb_vicdma runs (issue #259).
+"""Evaluates the tb_vicdma runs (GitHub issue #259).
 
 usage: eval.py <builddir>
 
 Reads <tag>.log (STAT lines of the monitors), <tag>.pix and <tag>.fetch (VIC-II traces) of the runs
-started by run.sh, applies the expectations of each variant and prints C1..C9 and RESULT."""
+started by run.sh, applies the expectations of each variant and prints C1 to C10 and RESULT.
+
+done by sy2002 in 2026 and licensed under GPL v3"""
 import re, sys
 
 B = sys.argv[1]
@@ -240,7 +242,7 @@ for r in DMA_RUNS:
     ok = v(r, 'release_n') > 0 and v(r, 'release_low_ctl') == 0 and v(r, 'release_low_ba') == exp_ba
     ok &= v(r, 'start_n') > 0 and v(r, 'start_min') == exp_start and v(r, 'start_max') == exp_start
     ok &= v(r, 'ba_hi_vic_lo') == 0
-    check(f"C9 {r}" + (" (negative control: no hand-over, as WIP-V6-A24X2)" if r == 'x2' else ""), ok,
+    check(f"C9 {r}" + (" (negative control: no hand-over)" if r == 'x2' else ""), ok,
           f"{v(r, 'release_n')} releases, with R/W, /IO1 or /IO2 driven low in the tick before: {v(r, 'release_low_ctl')}, with BA low: "
           f"{v(r, 'release_low_ba')} (the cycles in which R/W is sensed: {exp_ba}); {v(r, 'start_n')} DMAs begun with BA high, "
           f"transceiver driven with BA, R/W, /IO1 and /IO2 high for {v(r, 'start_min')}..{v(r, 'start_max')} ticks (expected {exp_start}); "

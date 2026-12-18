@@ -1,21 +1,21 @@
--- Answer to MJoergen's challenge on issue #252 item R2:
---   "If you still believe there is a bug, then please provide a testbench that
---    includes instantiation of eth_wrapper.vhd."
+----------------------------------------------------------------------------------
+-- Commodore 64 for MEGA65
 --
--- This instantiates eth_wrapper.vhd AS SHIPPED (with a behavioural stand-in for
--- the Xilinx ODDR output primitive only, which is not in the receive path), on
--- the real clocks (core 31.527778 MHz, eth 50 MHz), with the RMII wire looped
--- back so the wrapper receives exactly what it transmits.
+-- Overrun of the receive FIFO of eth_wrapper.vhd alone (GitHub issue #252, item R2)
 --
--- The client (which in the real design is rrnet.vhd) is modelled by its
--- back-pressure signal core_rx_ready_i.  rrnet holds that low whenever it has
--- an undrained frame -- which on a real LAN is most of the time, because the
--- 1 MHz 6510 needs milliseconds to copy a frame out.
+-- The real eth_wrapper.vhd (only the ODDR output primitive is a stand-in, it is not
+-- in the receive path) on the real clocks (core 31.527778 MHz, eth 50 MHz), with the
+-- RMII wire looped back. The client, rrnet.vhd in the design, is modeled by its
+-- back-pressure signal core_rx_ready_i: rrnet holds it low while it has an undrained
+-- frame, which on a real LAN is most of the time.
 --
--- The experiment: transmit G_FRAMES frames of G_LENGTH bytes while the client
--- is stalled, then release the client and inspect the beat stream that comes
--- out of the wrapper.  Every frame the client sees must be terminated by
--- exactly one core_rx_last_o beat and must have the transmitted length.
+-- G_FRAMES frames of G_LENGTH bytes go out while the client is stalled, then the
+-- client is released. Every frame it sees has to end with exactly one
+-- core_rx_last_o beat and have the transmitted length. The Makefile runs with
+-- --assert-level=none: read the SUMMARY lines, a failure prints "ERROR".
+--
+-- done by MJoergen in 2026 and licensed under GPL v3
+----------------------------------------------------------------------------------
 
 library ieee;
   use ieee.std_logic_1164.all;

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Evaluate the turbo runs of tb_recirq (run.sh turbo): the CMD test with a genuine REU (the behavioral REC of the
+"""Evaluates the turbo runs of tb_recirq (run.sh turbo): the CMD test with a genuine REU (the behavioral REC of the
 bench) while the turbo mode (issue #87) is on.
 
 usage: eval_turbo.py <builddir> <tag> [<tag> ...]
@@ -18,7 +18,9 @@ here: its model of the CPU and its checks of /IO2 see one CPU access per C64 cyc
   E   display off: the REC's events of every iteration (register writes, /DMA, its accesses with their data,
       status, status reads; no cycle numbers) are the same as with the turbo mode off
 
-Ends with RESULT: PASS or RESULT: FAIL."""
+Ends with RESULT: PASS or RESULT: FAIL.
+
+done by sy2002 in 2026 and licensed under GPL v3"""
 import sys, os, re, collections
 B, TAGS = sys.argv[1], sys.argv[2:]
 PROG_WR = ["WR 10 00", "WR 2 00", "WR 4 00", "WR 5 00", "WR 6 00", "WR 8 00", "WR 3 50", "WR 7 01", "WR 9 C0",

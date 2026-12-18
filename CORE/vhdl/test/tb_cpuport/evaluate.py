@@ -4,9 +4,11 @@
   evaluate.py jobs <set> ...             one line per simulation: <set> <scenario> <nvc generics>
   evaluate.py verdict <builddir> <set> ...   reads <builddir>/<set>/<scenario>/log.txt
 
-Source sets: "new" is the working tree, "base" the same sources with the assignment of ramDout as it
-was before the fix (ramDout <= cpuDo), and the mutants of MUTANTS are variations of that assignment.
-run.sh makes them; this file only knows what each of them has to show.
+Source sets: "new" is the working tree, "base" the same sources with ramDout <= cpuDo (the CPU's byte),
+and the mutants of MUTANTS are variations of the assignment. run.sh makes them; this file only knows
+what each of them has to show.
+
+done by sy2002 in 2026 and licensed under GPL v3
 """
 import os
 import re
@@ -129,7 +131,7 @@ def check_new(name, log):
 
 
 def check_base(name, log):
-    """The core before the fix: the test programs fail, the RAM gets the CPU's byte."""
+    """The core with ramDout <= cpuDo: the test programs fail, the RAM gets the CPU's byte."""
     c = []
     common(log, c)
     n = log.i("port_writes")
@@ -194,7 +196,7 @@ def verdict(build, sets):
             log = logs[s][n]
             failed = [t for t, p in check_new(n, log) if not p]
             if "base" in sets and not same_outputs(log, logs["base"][n]):
-                failed.append("the outputs or the RAM differ from the core before the fix")
+                failed.append("the outputs or the RAM differ from the base core (ramDout <= cpuDo)")
             # a mutant has to be noticed, and by a check of the subject, not by a run that broke
             ran = log.ended()
             good = ran and len(failed) > 0

@@ -1,10 +1,9 @@
 -------------------------------------------------------------------------------
--- tb_physical_1581_inputs.vhd
+-- tb_physical_1581_inputs.vhd: unit bench of physical_1581_inputs (synchronizers, index filter)
 --
--- Self-checking GHDL testbench for physical_1581_inputs.
 -- The DUT clock is 50 MHz (20 ns). To keep the run short the glitch floor is
 -- overridden to 50 cycles and a scaled index period is used (low 2000 ns,
--- high 4000 ns => 6000 ns period == 300 cycles).
+-- high 4000 ns => 6000 ns period = 300 cycles).
 --
 -- Checks:
 --   (a) five clean index pulses produce exactly five accepted leading edges;
@@ -16,6 +15,9 @@
 -- Run:  ghdl -a --std=08 physical_1581_pkg.vhd physical_1581_inputs.vhd \
 --                        tb_physical_1581_inputs.vhd
 --       ghdl --elab-run --std=08 tb_physical_1581_inputs --assert-level=error
+-- Result: "physical_1581_inputs: ALL TESTS PASSED" (regression_1581/units.sh runs it, too)
+--
+-- done by sy2002 in 2026 and licensed under GPL v3
 -------------------------------------------------------------------------------
 library ieee;
 use ieee.std_logic_1164.all;

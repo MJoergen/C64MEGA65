@@ -1,75 +1,60 @@
 #!/usr/bin/env bash
-# Runner for the bench of the quiet Expansion Port in reset (issue #233).
+# Bench of the quiet Expansion Port in reset (GitHub issue #233)
 #
 #   CORE/vhdl/test/tb_cartquiet/run.sh
 #
-# gen_tb.py builds the bench from the real RTL: the whole fpga64_sid_iec.vhd (CPU, SID, CIAs and the RGB
-# LUT replaced by stubs; the CPU stub restarts its program from the T65's reset state whenever the core's
-# sampled reset is active), the real video_vicii_656x, fpga64_buslogic, spram and C64 RAM, the port and
-# reset processes of CORE/vhdl/main.vhd spliced verbatim, and next to them the same processes of the
-# reference text (default: the base commit af35472, before the rule existed) on the same core and the
-# same port lines. A model cartridge answers on the lines; a model of the Kung Fu Flash 2's start holds
-# /RESET until it has seen 100 quiet PHI2 periods.
+# gen_tb.py builds the bench from the real RTL: fpga64_sid_iec.vhd with stubs for the CPU, SID, CIAs and
+# the RGB table (the CPU stub restarts its program from the reset state of the T65 while the sampled
+# reset of the core is active), the real VIC-II, bus logic and C64 RAM, and the port and reset processes
+# of CORE/vhdl/main.vhd. Next to them run the same processes of a reference text (default commit
+# af35472, before the quiet port existed) on the same core. A model cartridge answers on the lines; a
+# model of the start of the Kung Fu Flash 2 holds /RESET until it has seen 100 quiet PHI2 periods.
 #
-#   q2     reset_core_n falling and rising at each of the 32 ticks of a cycle, from the soft reset and from
-#          a cartridge on /RESET, lengths of 1 to 250 ticks, pulses the core never samples, pulses
-#          released and asserted again within a cycle, prevent_reset, /DMA low across reset edges
-#   q3     random: 1400 resets of random source, position and length, random memory maps, random /DMA
-#          (the longest run, about 15 minutes on an idle machine)
-#   q4     the scenario of issue #233: the Kung Fu Flash 2 model (R6, Ultimax)
-#   q5     the other reset sources on R6: start-up reset, soft reset of 64 ticks, the 1024-tick mode reset
-#          (PAL/NTSC), hard reset, prevent_reset
-#   q5r3   the same on R3 (cartridge /RESET not sensed) with the EF3 reset counter
-#   q5r4   the same on R4
-#   q7     the corner part of q2 alone (prevent_reset, /DMA across reset edges and inside a reset,
-#          the Expansion Port mode switched inside a reset): quick, for the mutant runner
-#   q6     report: a cartridge holds the C64 in reset (Ultimax, then /GAME and /EXROM high); prints for
-#          the code under test and the reference how many port lines change at and next to the PHI2 edges
-#   q8     live operation without resets (issue #259): every memory map, /DMA bursts from every tick of a
-#          cycle and right after CPU writes to $DFxx, "Simulate cartridge" switched outside a reset, PAL
-#          and NTSC
+#   q2     reset_core_n falls and rises at each of the 32 ticks of a cycle, from the soft reset and from
+#          a cartridge on /RESET, 1 to 250 ticks long, pulses that the core never samples, prevent_reset,
+#          /DMA low across the edges of a reset
+#   q3     random: 1400 resets of random source, position and length, random memory maps and /DMA
+#          (about 15 minutes)
+#   q4     the case of issue #233: the Kung Fu Flash 2 model (R6, Ultimax)
+#   q5     the other reset sources on R6: start-up, soft reset of 64 ticks, the reset of a PAL/NTSC
+#          switch (1024 ticks), hard reset, prevent_reset
+#   q5r3   the same on R3 (/RESET of the cartridge not sensed) with the EF3 reset counter; q5r4 on R4
+#   q6     report only: a cartridge holds the C64 in reset; how many port lines change at and next to
+#          the PHI2 edges, for the code under test and for the reference
+#   q7     the corner cases of q2 alone (prevent_reset, /DMA in and across a reset, the Expansion Port
+#          mode switched in a reset): quick, for mutants.py
+#   q8     live operation without resets (issue #259): every memory map, /DMA bursts from every tick and
+#          right after writes to $DFxx, "Simulate cartridge" switched, PAL and NTSC
 #
-# Checks in every tick of every run (see the checker process): outside the quiet window every port output
-# and every signal of the spliced processes equals the reference; inside it PHI2, dot clock, BA, /RESET,
-# the enables and all internal signals but the silenced ones equal the reference and the port is quiet,
-# and so are all registers in front of the pins. The window must be the core's sampled reset, one tick
-# late, from tick 1 to tick 1.
-# The select rule of issue #259 (/ROML, /ROMH, /IO1, /IO2 asserted one tick after the address) is part of
-# the expectation: the reference's four select pins are driven from its registered decode ORed with the
-# same decode one tick older (taken as quiet where the window was open one tick before), below the
-# unchanged overrides of handle_hardware_expansion_proc, and the pin registers under test
-# (cart_pin_*_n_q) must equal that value. The main.vhd under test must have them.
+# The checker compares every tick. Outside the quiet window every port output and every signal of the
+# processes equals the reference. Inside the window the port is quiet, also the registers in front of
+# the pins, and PHI2, dot clock, BA, /RESET and the enables still equal the reference. The window is the
+# sampled reset of the core, one tick late, from tick 1 to tick 1. The select rule of issue #259 is part
+# of the expectation: the four selects of the reference become old(t) OR old(t-1) before they are
+# compared with cart_pin_*_n_q of the code under test.
 #
-# DIFF=1 with REF=a513108 (a reference that has the quiet port) is the differential proof of the select
-# rule: no exception inside the quiet window, every output of the reference processes and the four pin
-# registers are compared in every tick against the reference with exactly new(t) = old(t) or old(t-1)
-# applied to the four select pins. Like every check of this bench it samples once per clk_main_i tick: it
-# cannot tell a select that falls one tick after the address from one that falls half a tick after it
-# (CORE/vhdl/test/tb_idun checks that property).
+# DIFF=1 REF=a513108 (a reference with the quiet port) compares everything in every tick, with no
+# exception inside the quiet window and only the transformation above. SELF=1 DIFF=1 REF=c1ddab15
+# compares against a text that already has both rules, without any transformation. All checks sample
+# once per tick; tb_idun checks what happens within a tick.
 #
-# The turbo mode (issue #87): in a main.vhd that has it, gen_tb.py splices exp_port_we (the write enable of
-# the port: R/W register and data bus direction) and the turbo mode as the core gets it, and ties the turbo
-# OFF (c64_turbo_mode_i = c64_turbo_speed_i = "00", EF3 heuristics and Smart detector idle). The expectations
-# of this bench hold for the turbo off only, and the checker also requires, in every tick after the
-# power-up cycle, core_cpu_deferred = '0' (no metavalue either), exp_port_we = c64_ram_we, io_enable = '1'
-# while the CPU has the bus and at CYCLE_CPUC (so the io_enable gates of fpga64_buslogic.vhd and the CPUC
-# clause of cpu_cyc are transparent) and turbo_m = "000" ("STAT turbo off" line, with the power-up cycle
-# counted apart). Running it with the turbo on would need a reference that knows exp_port_we and a CPU stub
-# with the turbo slots.
+# A main.vhd with the turbo (issue #87) gets the turbo tied off, the expectations hold for the turbo off
+# only. The checker also requires in every tick after the power-up cycle: core_cpu_deferred = '0',
+# exp_port_we = c64_ram_we, io_enable = '1' while the CPU has the bus and at CYCLE_CPUC, turbo_m = "000"
+# (line "STAT turbo off").
 #
-# SELF=1 DIFF=1 REF=c1ddab15 is the direct differential against a text that already has both rules
-# (WIP-V6-A24X4): no transformation of the reference, no exception inside the quiet window, every output
-# of the reference processes and the four pin registers compared in every tick.
+# Environment: GHDL (default /usr/local/bin/ghdl), JOBS (parallel simulations, default 4), MAIN (the
+# main.vhd under test, default the one of this tree), REF (commit of the reference text, default af35472)
+# or REF_FILE (a file), DIFF=1 and SELF=1 (see above; tb_cartsel uses SELF=1), RUNS (a subset, e.g.
+# "q4 q5"; a board suffix runs a scenario on another board, e.g. q3r3), CORE_RTL (a folder with
+# fpga64_sid_iec.vhd, fpga64_buslogic.vhd, video_vicII_656x.vhd, spram.vhd and dprom.vhd, default the rtl
+# of the submodule), DUMP=1 (one line per tick in which a port output, the C64 RAM interface or the reset
+# changes, into dump_<scenario>_<board>.txt in the build directory, to compare two trees), KEEP=1 keeps
+# the build directory. REF needs a clone with history.
+# Ends with "RESULT: PASS" (exit status 0) or "RESULT: FAIL ...".
+# Details: doc/developers/expansion-port.md, section "Quiet port in reset"
 #
-# Environment: GHDL (default /usr/local/bin/ghdl); JOBS (parallel simulations, default 4); MAIN (the
-# main.vhd under test, default the working tree's); REF (a commit for the reference text, default
-# af35472) or REF_FILE (a file); DIFF=1 (see above); SELF=1 (no transformation of the reference, see
-# tb_cartsel); RUNS (subset, e.g. "q4 q5"; any scenario takes a board suffix, e.g. q3r3 or q8r4); CORE_RTL
-# (a folder with the core files fpga64_sid_iec.vhd, fpga64_buslogic.vhd, video_vicII_656x.vhd, spram.vhd,
-# dprom.vhd, default the submodule's rtl); DUMP=1 (gen_tb.py writes a trace of the port, one line per tick
-# in which a port output, the C64 RAM interface or the reset changes, to dump_<scenario>_<board>.txt in
-# the build directory: for comparing two trees on the same stimulus); KEEP=1 keeps the build directory.
-# Prints "RESULT: PASS" or "RESULT: FAIL ..."; exit status 0 only on PASS.
+# done by sy2002 in 2026 and licensed under GPL v3
 set -u
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 REPO="$(cd "$HERE/../../../.." && pwd -P)"
@@ -103,8 +88,8 @@ run() { # tag
     q2|q3|q4|q5|q6|q7|q8) g=("-gSCEN=$tag") ;;
     q5r3) g=("-gSCEN=q5" "-gG_BOARD=MEGA65_R3") ;;
     q5r4) g=("-gSCEN=q5" "-gG_BOARD=MEGA65_R4") ;;
-    # any scenario on another board, e.g. q3r3; q2 and q6 need a cartridge on /RESET, which R3/R4 do not sense
-    # (on R3/R4 they fail their coverage by construction)
+    # any scenario on another board, e.g. q3r3. q2 and q6 fail their coverage on R3/R4: they need a
+    # cartridge that pulls /RESET, and these boards cannot sense it
     q[2-8]r[3-6]) g=("-gSCEN=${tag%r?}" "-gG_BOARD=MEGA65_R${tag##*r}") ;;
     *) echo "unknown run $tag"; return ;;
   esac

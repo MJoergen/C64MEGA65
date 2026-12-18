@@ -13,7 +13,7 @@ CPU inside the real qnice.vhd with ghdl (cfm_tb.vhd) and checks that
     * M2M$SET_SETTING / M2M$GET_SETTING (tools.asm) reach every item from 0
       to 511, and
     * ROSM_REM_OLD / ROSM_CHANGES (options.asm) see changes in all 32 banks,
-      including item 511 and the first item above the old 256-bit limit.
+      including item 511 and item 256 (the first index above 8 bits).
 
 The routines under test are copied verbatim from the Shell sources into the
 generated cfm_test_extract.asm on every run, so the test always exercises the
@@ -22,7 +22,9 @@ current code. Run it from anywhere:
     python3 cfm_test.py
 
 Requires ghdl and the QNICE toolchain built for the host platform, see
-AGENTS.md section 7. Skips (exit code 0) when ghdl is not installed.
+README.md in this folder. Skips (exit code 0) when ghdl is not installed.
+
+done by sy2002 in 2026 and licensed under GPL v3
 """
 
 import os

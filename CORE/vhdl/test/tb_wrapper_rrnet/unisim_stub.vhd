@@ -1,8 +1,9 @@
 -- Minimal stand-in for the Xilinx UNISIM primitives that eth_wrapper.vhd
 -- instantiates, so the wrapper can be simulated with GHDL without Vivado.
--- ODDR is an output DDR register; it plays no part in the receive-path logic
--- under test, so a behavioural model is sufficient and does not weaken the
--- experiment.
+-- ODDR is an output DDR register; it plays no part in the receive path under
+-- test, so a behavioral model is enough.
+--
+-- done by MJoergen in 2026 and licensed under GPL v3
 
 library ieee;
   use ieee.std_logic_1164.all;

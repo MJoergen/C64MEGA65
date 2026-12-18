@@ -1,34 +1,23 @@
 -------------------------------------------------------------------------------
--- tb_mech_model_1581.vhd
+-- tb_mech_model_1581.vhd: self-test of the mechanism model
 --
--- Self-test of the behavioural floppy-mechanism model (mech_model_1581) against
--- the real DD-MFM read decoder (physical_1581_mfm_decoder). It proves two
--- things end-to-end, with no hardware:
+-- mech_model_1581 (model) drives the real physical_1581_mfm_decoder:
+--   1. at cylinder 0, side 0 the decoder reads good records whose 512 bytes
+--      equal golden_payload
+--   2. one step pulse toward higher cylinders moves the head to cylinder 1,
+--      and the records read from then on are those of cylinder 1
+-- G_INDEX_PERIOD is 20 ms only to keep the run short.
 --
---   1. With the disk spinning at cylinder 0 / side 0, the decoder recovers a
---      well-formed record: cyl = 0, side = 0, some sector 1..10, id_crc_ok = 1,
---      data_crc_ok = 1, and all 512 payload bytes equal golden_payload(0,0,sec,off).
---   2. A single active-low step pulse with direction "toward higher cylinder"
---      (f_stepdir = '0') advances the head: cur_cyl_o becomes 1 and the decoder
---      then yields cyl = 1 records (payload against golden_payload(1,0,sec,off)).
---
--- A small G_INDEX_PERIOD (20 ms) is used purely to keep the run brief; the flux
--- cell timing is fixed by the decoder and cannot be sped up.
---
--- Run (from repo root, B = abs temp workdir):
---   ghdl -a --std=08 --workdir=B \
---     CORE/vhdl/physical_1581/physical_1581_pkg.vhd \
---     CORE/vhdl/physical_1581/physical_1581_crc.vhd \
---     CORE/vhdl/physical_1581/physical_1581_mfm_gaps.vhd \
---     CORE/vhdl/physical_1581/physical_1581_mfm_quantise.vhd \
---     CORE/vhdl/physical_1581/physical_1581_mfm_gaps_to_bits.vhd \
---     CORE/vhdl/physical_1581/physical_1581_mfm_bits_to_bytes.vhd \
---     CORE/vhdl/physical_1581/physical_1581_mfm_decoder.vhd \
---     CORE/vhdl/test/tb_physical_1581_codec/mfm_flux_gen_pkg.vhd \
---     CORE/vhdl/test/tb_physical_1581_controller/golden_1581_pkg.vhd \
---     CORE/vhdl/test/tb_physical_1581_controller/mech_model_1581.vhd \
---     CORE/vhdl/test/tb_physical_1581_controller/tb_mech_model_1581.vhd
+-- Run (B = absolute work folder; P = CORE/vhdl/physical_1581, T = CORE/vhdl/test):
+--   ghdl -a --std=08 --workdir=B $P/physical_1581_pkg.vhd $P/physical_1581_crc.vhd \
+--     $P/physical_1581_mfm_gaps.vhd $P/physical_1581_mfm_quantise.vhd \
+--     $P/physical_1581_mfm_gaps_to_bits.vhd $P/physical_1581_mfm_bits_to_bytes.vhd \
+--     $P/physical_1581_mfm_decoder.vhd $T/tb_physical_1581_codec/mfm_flux_gen_pkg.vhd \
+--     golden_1581_pkg.vhd mech_model_1581.vhd tb_mech_model_1581.vhd (of this folder)
 --   ghdl --elab-run --std=08 --workdir=B tb_mech_model_1581 --assert-level=error
+-- Result: "ALL TESTS PASSED", errors are reported as "FAIL: ...".
+--
+-- done by sy2002 in 2026 and licensed under GPL v3
 -------------------------------------------------------------------------------
 library ieee;
 use ieee.std_logic_1164.all;
@@ -47,7 +36,7 @@ architecture sim of tb_mech_model_1581 is
   -- controller-driven mechanism inputs (this TB stands in for the controller)
   signal f_motora   : std_logic := '0';   -- motor on   (active-low)
   signal f_selecta  : std_logic := '0';   -- selected   (active-low)
-  signal f_side1    : std_logic := '0';   -- side 0 (pin LOW = D81 first half, empirical)
+  signal f_side1    : std_logic := '0';   -- side 0 (pin low = first half of a D81)
   signal f_stepdir  : std_logic := '0';   -- toward higher cyl
   signal f_step     : std_logic := '1';   -- idle high  (active-low pulse)
   signal f_density  : std_logic := '1';
@@ -143,8 +132,8 @@ begin
     );
 
   ---------------------------------------------------------------------------
-  -- capture: latch ID at id_valid, accumulate the following data field, and
-  -- snapshot a complete record at data_end (stable for the checker to read).
+  -- capture: latch the ID, collect the data field, publish the record at
+  -- data_end
   ---------------------------------------------------------------------------
   capture : process (clk)
   begin
@@ -208,7 +197,7 @@ begin
     end procedure;
 
   begin
-    -- static sensor sanity (active-low levels)
+    -- static sensor levels (active low)
     rst <= '1';
     wait for 400 ns;
     rst <= '0';
@@ -269,7 +258,7 @@ begin
   end process;
 
   ---------------------------------------------------------------------------
-  -- global timeout guard (roughly two full 10-sector revolutions worst case)
+  -- global timeout
   ---------------------------------------------------------------------------
   guard : process
   begin

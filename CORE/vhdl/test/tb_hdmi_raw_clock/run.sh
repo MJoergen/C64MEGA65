@@ -1,27 +1,25 @@
 #!/usr/bin/env bash
-# Runner of the benches of the HDMI pixel clock and of the audio clock
-# regeneration of the raw modes (issue #184, doc/dev-hdmi-raw/SPEC.md 4.2 and 6).
+# Benches of the HDMI pixel clock and of the audio clock regeneration (CTS) of the raw
+# modes (GitHub issue #184). Background: doc/developers/hdmi-frame-sync.md, sections
+# "The HDMI pixel clock" and "The audio clock".
 #
 #   CORE/vhdl/test/tb_hdmi_raw_clock/run.sh [drp|cts|packet|all]
 #
-#   drp  tb_hdmi_raw_clock: the DRP loader of video_out_clock.vhd with the 4-bit
-#        selector against the same file before the selector was widened. The
-#        bench is built twice with the models of models.vhd: once with
-#        M2M/vhdl/controllers/HDMI/video_out_clock.vhd of the working tree and once
-#        with the file at BASE_REV (default 669e75d, the last revision with the
-#        3-bit selector); check_drp.py compares the logs (see there). About 5 s.
-#   cts  tb_hdmi_raw_cts: the real digital_pipeline.vhd, 1.5 s of audio time
-#        through all 16 modes; check_cts.py checks the CTS of every packet (see
-#        there). About 1 to 2 minutes.
-#   packet tb_hdmi_raw_cts with G_PACKET: the HDMI clock runs, the scaler is the output
-#        timing generator of tb_hdmi_raw_wiring/ascal_timing.vhd and video_overlay passes
-#        the syncs through (video_overlay_passthrough.vhd), so the real vga_to_hdmi sends
-#        its packets; check_cts.py --packet checks the CTS of 68 ACR packets as
-#        vga_to_hdmi sends them. About 2 minutes.
+#   drp     tb_hdmi_raw_clock: the DRP loader of video_out_clock.vhd with its 4-bit selector
+#           against the same file at BASE_REV (default 669e75d, the last revision with the
+#           3-bit selector). Both run with the MMCM models of models.vhd, check_drp.py
+#           compares the two logs. About 5 s.
+#   cts     tb_hdmi_raw_cts: the real digital_pipeline.vhd, 1.5 s of audio time through all
+#           16 modes; check_cts.py checks the CTS of every packet. 1 to 2 minutes.
+#   packet  tb_hdmi_raw_cts with G_PACKET: the HDMI clock runs, the scaler is replaced by the
+#           output timing of tb_hdmi_raw_wiring/ascal_timing.vhd and video_overlay passes the
+#           syncs through, so the real vga_to_hdmi sends its packets; check_cts.py --packet
+#           checks the CTS of 68 ACR packets. About 2 minutes.
 #
-# Environment: GHDL (default /usr/local/bin/ghdl), BASE_REV, KEEP (keep the
-# build directory). Prints the checker output and a final "RESULT: PASS" or
-# "RESULT: FAIL ..." line; exit status 0 only on PASS.
+# Environment: GHDL (default /usr/local/bin/ghdl), BASE_REV, KEEP (keep the build directory).
+# Ends with "RESULT: PASS" (exit status 0) or "RESULT: FAIL ..." (exit status 1).
+#
+# done by sy2002 in 2026 and licensed under GPL v3
 set -u
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 REPO="$(cd "$HERE/../../../.." && pwd -P)"
@@ -30,7 +28,7 @@ BASE_REV="${BASE_REV:-669e75d}"
 FLAGS=(--std=08 -frelaxed -fsynopsys)
 VOC=M2M/vhdl/controllers/HDMI/video_out_clock.vhd
 WHAT="${1:-all}"
-TOOLS="$REPO/doc/dev-ntsc/tools"
+TOOLS="$REPO/CORE/vhdl/test/common"
 AV="$REPO/M2M/vhdl/av_pipeline"
 
 BUILD="$(mktemp -d "${TMPDIR:-/tmp}/tb_hdmi_raw_clock.XXXXXX")"
@@ -55,7 +53,7 @@ if want drp; then
    for v in old new; do
       mkdir -p "$BUILD/$v" && cd "$BUILD/$v" || exit 2
       w=4; [ "$v" = old ] && w=3
-      "$GHDL" -a "${FLAGS[@]}" --work=unisim "$REPO/doc/dev-ntsc/tools/stubs/unisim_vcomponents.vhd" \
+      "$GHDL" -a "${FLAGS[@]}" --work=unisim "$REPO/CORE/vhdl/test/common/stubs/unisim_vcomponents.vhd" \
          "$HERE/models.vhd" || fail "analysis of the models ($v)"
       "$GHDL" -a "${FLAGS[@]}" "$REPO/M2M/vhdl/cdc_stable.vhd" "$BUILD/video_out_clock_$v.vhd" \
          "$HERE/tb_hdmi_raw_clock.vhd" || fail "analysis ($v)"
@@ -74,7 +72,7 @@ if want cts; then
    echo "=== cts (tb_hdmi_raw_cts)"
    s=$(date +%s)
    # digital_pipeline and everything below it, with stand-ins for the parts that ghdl cannot
-   # elaborate and that are not under test (see doc/dev-ntsc/tools/w2_standin.py)
+   # elaborate and that are not under test (see CORE/vhdl/test/common/w2_standin.py)
    mkdir -p "$BUILD/cts" && cd "$BUILD/cts" || exit 2
    python3 "$TOOLS/w2_standin.py" "$AV/ascal.vhd" ascal "$BUILD/cts/ascal_standin.vhd" --retype-in-ranged \
       > /dev/null || fail "stand-in ascal"

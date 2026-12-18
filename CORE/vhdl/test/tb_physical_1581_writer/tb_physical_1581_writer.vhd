@@ -1,65 +1,29 @@
 -------------------------------------------------------------------------------
--- tb_physical_1581_writer.vhd
+-- tb_physical_1581_writer.vhd: unit bench of physical_1581_writer at the production constants
 --
--- Self-checking GHDL testbench for physical_1581_writer, at the production
--- constants (10 ms qualifier, 50 us settle, 100-cycle cell).
+-- The DUT is real RTL. Around it: a flux recorder (WDATA edges and pulse widths, WGATE and wr_ok
+-- edges, a fatal check on WDATA low while WGATE is high) and a controller model that pushes words
+-- while word_level_o (plus a push in flight) is at most 1, as the write engine does. The expected
+-- flux is computed here: bit k of a session has its ideal edge at G + 100*k + 50 (G = WGATE fall),
+-- precompensated by 7 cycles towards the closer neighbor. An input applied after clock edge c is
+-- seen by the DUT at edge c+2 ("t_seen").
 --
--- Instruments (time unit: 50 MHz clock edges, numbered by the value the
--- counter `cyc` holds after them):
---   * flux recorder: the stamp of every WDATA falling edge, the width of
---     every WDATA low pulse, every WGATE and wr_ok edge
---   * FATAL assert on WDATA low while WGATE is high, every cycle, whole run
---   * a controller model (feeder) that raises session_i, pushes words while
---     word_level_o (plus a push in flight) is at most 1 -- the admission rule
---     of WRITE-SPEC 5.5 -- and drops session_i after the last push
--- A process that applies an input right after edge c is seen by the DUT at
--- edge c+2 ("t_seen"); a registered reaction in that same clock carries the
--- stamp t_seen, i.e. the pin moves less than one clock after the input.
+--   W-a  wr_ok after 10 ms + 50 us settle; glitches of the tab, protected, change edge, en_i low
+--   W-b  precomp off: gate window N x 1600 cycles, one edge per '1' bit at cell cycle 50
+--   W-c  precomp on: every neighborhood class, edges at -7/0/+7, boundary bits unshifted
+--   W-d  abort terms mid-stream close WGATE at t_seen (protect, change: t_seen+4), reason codes
+--   W-e  underrun: abort 0x40 at a cell boundary; a session without words keeps the gate shut
+--   W-f  a session without wr_ok never opens WGATE and consumes its words at cell pace
+--   W-g  back-to-back sessions; pushes while idle or full are refused and counted
+--   W-h  reset in the middle of a WDATA pulse: both pins high at t_seen, and they stay high
+--   W-i  cut_i (Write Track ends at the index): WGATE closes at the next cell boundary
 --
--- Expected flux is computed here, independently of the DUT: channel words
--- come from a time-ordered MFM restatement; the ideal edge of channel bit k
--- of a session is G + 100*k + 50 (G = WGATE fall); the precomp shift is
--- derived from the intervals to the neighbouring transitions of the ideal
--- edge list (shift toward the closer neighbour, 140 ns; no shift for an
--- interval of one cell, for equal intervals, or when a 3-cell window would
--- reach outside the session).
+-- Run:    ghdl -a --std=08 physical_1581_pkg.vhd physical_1581_writer.vhd tb_physical_1581_writer.vhd
+--         ghdl --elab-run --std=08 tb_physical_1581_writer --assert-level=error
+-- Result: one "-- OK" line per check, the last one ends in "ALL TESTS PASSED"
+-- Details: doc/developers/the-1581-book.md, section "The writer: cells, pulses and precompensation"
 --
---   W-a qualifier: 10 ms + 50 us settle to wr_ok, exact; a 3-sample tab
---       glitch is ignored, a 4-sample protected level revokes at t_seen+4;
---       a qualification started while protected never qualifies (30 ms);
---       a change assert edge revokes and the next 10 ms re-qualify with the
---       change still asserted; en_i low pauses the accumulator
---   W-b precomp off: WGATE window = N x 1600 cycles pin to pin, first edge
---       at G+50 (inside the first cell), every '1' bit one falling edge at
---       cell cycle 50, no other edge, every pulse 25 cycles, gate rises at
---       G + 1600*N exactly
---   W-c precomp on: every neighbourhood class (2/3/4-cell intervals both
---       sides, symmetric, invalid MFM), edges at exactly -7/0/+7, boundary
---       bits unshifted, d_precnt_o equals the reference count
---   W-d abort terms mid-stream: motor, enable, media_ready, side, abort_i
---       close WGATE at t_seen; protected level and change edge at t_seen+4;
---       latched until the session falls; reason codes, d_abort_o,
---       d_reason_acc_o; a new session arms and writes afterwards
---   W-e underrun: two words then none with the session open -> abort 0x40
---       at a cell boundary, d_underrun_o; a session with no words at all
---       waits in ARM with the gate shut
---   W-f discard: a session without wr_ok never opens WGATE, consumes its
---       words at cell pace, d_discard_o
---   W-g back-to-back sessions: the second session's first flux is its own
---       first word; pushes while idle and a push while full are refused and
---       counted (d_pushfull_o) and never reach the disk
---   W-h reset mid-session (inside a WDATA pulse): both pins high at t_seen,
---       and they stay high
---   W-i cut_i (Write Track end at the index): WGATE closes at the next cell
---       boundary, the written flux is the exact prefix, completed + cut, not
---       aborted
---
--- Run (B = absolute scratch workdir; run from the scratch directory):
---   ghdl -a --std=08 --workdir=B \
---     CORE/vhdl/physical_1581/physical_1581_pkg.vhd \
---     CORE/vhdl/physical_1581/physical_1581_writer.vhd \
---     CORE/vhdl/test/tb_physical_1581_writer/tb_physical_1581_writer.vhd
---   ghdl --elab-run --std=08 --workdir=B tb_physical_1581_writer --assert-level=error
+-- done by sy2002 in 2026 and licensed under GPL v3
 -------------------------------------------------------------------------------
 library ieee;
 use ieee.std_logic_1164.all;

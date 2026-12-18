@@ -1,36 +1,28 @@
 -------------------------------------------------------------------------------
 -- tb_mode_reset: the PAL/NTSC mode-change reset of CORE/vhdl/main.vhd
 --
--- Contains verbatim copies of
+-- Contains copies of mode_change_reset_proc with the mode_reset assignment,
+-- hard_reset_proc (mode_reset has to reach reset_core_int_n and never
+-- hard_reset_n) and the cart_soft_reset assignment, with their declarations.
+-- run_w3.sh fails if a copy differs from main.vhd, so the bench always tests
+-- the real code.
 --
---   * mode_change_reset_proc and the mode_reset assignment
---   * hard_reset_proc (to show that mode_reset reaches reset_core_int_n
---     and never hard_reset_n)
---   * the cart_soft_reset assignment
---
--- from CORE/vhdl/main.vhd, together with their declarations. run_w3.sh
--- extracts both processes from main.vhd and from this file and fails if
--- the copies differ, so the bench always tests the real code.
---
--- Cases (all counted in main clock cycles, the simulated period is arbitrary):
---
---   1. power-on with c64_ntsc_i = '0' (PAL): no pulse
---   2. one toggle PAL -> NTSC: exactly one mode_reset pulse of
---      C_MODE_RST_LEN cycles; reset_core_int_n low for the same number of
---      cycles, hard_reset_n stays '1', cart_soft_reset pulses with it
---   3. one toggle while prevent_reset = '1': no pulse while prevent_reset
---      is '1', exactly one pulse after it falls
---   4. two toggles inside one prevent_reset window: exactly one pulse
---   5. a toggle during a running pulse: the change is not lost, a second
---      pulse follows the first one
---   6. prevent_reset rises during a running pulse (a write-back starts):
---      the pulse stops, the reset is pending, and one complete pulse of
---      C_MODE_RST_LEN cycles (mode_reset and reset_core_int_n) follows
---      after prevent_reset falls
---   G_POWER_ON_NTSC = true: c64_ntsc_i = '1' from the very first cycle
---      (ntsc_d starts as PAL): exactly one pulse
+-- Cases (counted in main clock cycles, the simulated period is arbitrary):
+--   1. power-on in PAL: no pulse
+--   2. one toggle PAL -> NTSC: one mode_reset pulse of C_MODE_RST_LEN cycles,
+--      reset_core_int_n low as long, hard_reset_n stays '1', cart_soft_reset
+--      pulses with it
+--   3. a toggle while prevent_reset = '1': one pulse after it falls
+--   4. two toggles inside one prevent_reset window: one pulse
+--   5. a toggle during a running pulse: a second pulse follows the first one
+--   6. prevent_reset rises during a pulse (a write-back starts): the pulse
+--      stops, and one complete pulse follows after prevent_reset falls
+--   G_POWER_ON_NTSC = true: c64_ntsc_i = '1' from the first cycle (ntsc_d
+--      starts as PAL): one pulse
 --
 -- Prints a final "RESULT: PASS" or "RESULT: FAIL <reason>" line.
+--
+-- done by sy2002 in 2026 and licensed under GPL v3
 -------------------------------------------------------------------------------
 
 library ieee;
@@ -98,9 +90,7 @@ begin
   hard_reset_proc : process (clk_main_i)
   begin
     if rising_edge(clk_main_i) then
-      -- mode_reset is a soft reset: it reaches reset_core_n (protected by prevent_reset) but never
-      -- hard_reset_n; mode_change_reset_proc only raises it while prevent_reset = '0' and aborts and
-      -- re-arms it when prevent_reset rises during the pulse
+      -- mode_reset is a soft reset like reset_soft_i: it never touches hard_reset_n
       if reset_soft_i = '1' or reset_hard_i = '1' or cart_reset_counter /= 0 or mode_reset = '1' then
         -- Due to sw_cartridge_wrapper's logic, reset_soft_i stays high longer than reset_hard_i.
         -- We need to make sure that this is not interfering with hard_reset_n
@@ -116,7 +106,7 @@ begin
         -- The idea of the hard reset is, that while reset_core_n is back at '1' and therefore the core is
         -- running (not being reset any more), hard_reset_n stays low for C_HARD_RST_DELAY clock cycles.
         -- Reason: We need to give the KERNAL time to execute the routine $FD02 where it checks for the
-        -- cartridge signature "CBM80" in $8003 onwards. In case reset_n = '0' during these tests (i.e. hard
+        -- cartridge signature "CBM80" at $8004. In case hard_reset_n = '0' during these tests (i.e. hard
         -- reset active) we will return zero instead of "CBM80" and therefore perform a hard reset.
         reset_core_int_n <= '1';
         if hard_rst_counter = 0 then
@@ -129,14 +119,12 @@ begin
   end process hard_reset_proc;
 
   -- Mode-change reset: soft-reset the C64 once per change of c64_ntsc_i, so that the KERNAL re-detects
-  -- PAL/NTSC. MiSTer resets while its PLL relocks; we have four permanently running MMCMs instead, so
-  -- the reset is generated here. A change that arrives while prevent_reset = '1' (a virtual drive still
-  -- writes back) stays pending and fires afterwards; several changes inside that window give one reset.
-  -- If prevent_reset rises while the pulse runs, hard_reset_proc releases reset_core_int_n at once and
-  -- the C64 would see only a few cycles of reset; the pulse is therefore aborted and re-armed, so that a
-  -- complete pulse follows as soon as prevent_reset = '0' again.
+  -- PAL/NTSC. MiSTer resets while its PLL relocks; our four MMCMs never stop, so we make the reset here.
+  -- In contrast to the other soft resets it is not dropped while prevent_reset = '1' (a virtual drive
+  -- writes back) but waits. A pulse that prevent_reset cuts short is repeated in full afterwards.
   -- c64_ntsc_i is a registered OSM bit, so no synchronizer is needed. ntsc_d starts as PAL, which makes
   -- the restore of a saved NTSC setting after power-on an ordinary mode change.
+  -- Details: doc/developers/clocks-and-resets.md, section "Switching between PAL and NTSC"
   mode_change_reset_proc : process (clk_main_i)
   begin
     if rising_edge(clk_main_i) then

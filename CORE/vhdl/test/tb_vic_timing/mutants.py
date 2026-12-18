@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Mutant runner for the VIC-II timing regression (issue #260).
+"""Mutant runner for the VIC-II timing regression (GitHub issue #260).
 
 usage: mutants.py [--full] [--only ID,ID,...] [--list]
 
@@ -21,6 +21,8 @@ the reason, and they must survive. The runner prints a table and
 
 Environment: JOBS (default 4; simulations in parallel within one run.sh
 call), NVC and PYTHON as for run.sh.
+
+done by sy2002 in 2026 and licensed under GPL v3
 """
 import os
 import re

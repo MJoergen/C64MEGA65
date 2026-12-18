@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Runner for the mode-change reset bench (issue #181).
+# Runner for the mode-change reset bench (GitHub issue #181). Background:
+# doc/developers/clocks-and-resets.md, section "Switching between PAL and NTSC".
 #
 #   CORE/vhdl/test/tb_ntsc/run_w3.sh
 #
@@ -15,6 +16,8 @@
 # Environment: GHDL (default /usr/local/bin/ghdl).
 # Prints every bench output and a final "RESULT: PASS" or "RESULT: FAIL ..."
 # line; exit status 0 only on PASS. Build products go to a temporary directory.
+#
+# done by sy2002 in 2026 and licensed under GPL v3
 set -u
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 REPO="$(cd "$HERE/../../../.." && pwd -P)"

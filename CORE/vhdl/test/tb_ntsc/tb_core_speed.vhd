@@ -17,11 +17,12 @@
 --   * NTSC: low -> "11", high -> "10"
 --   * flicker-free off: "00" in PAL and "10" in NTSC, whatever low and high do
 --   * neither low nor high keeps the value
---   * low and high in the same cycle: high wins (same priority as the
---     PAL-only process this one replaces)
+--   * low and high in the same cycle: high wins
 --   * a change of the standard flips bit 1 in the next hr_clk cycle
 --
 -- Prints a final "RESULT: PASS" or "RESULT: FAIL <reason>" line.
+--
+-- done by sy2002 in 2026 and licensed under GPL v3
 -------------------------------------------------------------------------------
 
 library ieee;

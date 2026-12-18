@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Turbo-mode core bench (issue #87): verdicts for the scenario logs written by run.sh.
+"""Turbo mode core bench (GitHub issue #87): verdicts for the scenario logs written by run.sh.
 
 Usage: evaluate.py <build_dir> <set> [<set> ...]      evaluate the logs
        evaluate.py --jobs <set> [<set> ...]            print the job list "set name scenario-line"
@@ -8,7 +8,9 @@ Usage: evaluate.py <build_dir> <set> [<set> ...]      evaluate the logs
 Each scenario log is <build_dir>/<set>/<scenario>/log.txt with "TB: key=value" lines.
 Prints one summary line per scenario and one PASS/FAIL line per check; exit status 0 only if
 every check passes. The expectations differ per source set: on the baseline sources the
-cartridge timing gap F2 must be reproduced, on the new sources it must be gone.
+cartridge timing gap F2 must show, on the new sources it must be gone.
+
+done by sy2002 in 2026 and licensed under GPL v3
 """
 import gzip
 import os
@@ -56,10 +58,9 @@ MUTANTS = {
     "mut_crt4": "1 2 1 0 0 15000 1 1 4 6 0 0",   # SIMCRT cache 4 clocks: must be detected
 }
 TURBO_SETS = ("baseline", "d6048db", "new")
-# Pin time of a hardware-cartridge access: from the last change of an address pin, R/W or a select to the
-# edge at which PHI2 falls and the data bus is sampled. The selects are asserted one tick after the address
-# and R/W (issue #259, doc/dev-idun/README.md "The price": every time that starts at a select is one tick
-# shorter): 13 ticks (412 ns PAL) on the port of reu1764 and of this tree; 14 on the port before it.
+# Pin time of a hardware cartridge access: from the last change of an address pin, R/W or a select to the
+# edge at which PHI2 falls and the data bus is sampled. 13 ticks (412 ns in PAL), because the selects fall
+# one tick after the address (issue #259), and every time that starts at a select is one tick shorter.
 PIN_CLK = 13
 
 

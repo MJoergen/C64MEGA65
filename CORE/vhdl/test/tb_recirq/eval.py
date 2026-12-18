@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Evaluate the tb_recirq runs (issue #259).
+"""Evaluates the tb_recirq runs (GitHub issue #259).
 
 usage: eval.py <builddir> <mode> <tag> [<tag> ...]
 
@@ -36,7 +36,9 @@ the FPGA releases its port drivers per /DMA tick N, and the result of the test p
 Its verdict: no release of the control transceiver with /IO1, /IO2 or R/W low, and 0 everywhere.
 Runs named v_<name> are REC timing variants: a table of what each one changes, no verdict.
 
-Ends with RESULT: PASS or RESULT: FAIL."""
+Ends with RESULT: PASS or RESULT: FAIL.
+
+done by sy2002 in 2026 and licensed under GPL v3"""
 import sys, os, re, collections
 
 build, mode, tags = sys.argv[1], sys.argv[2], sys.argv[3:]

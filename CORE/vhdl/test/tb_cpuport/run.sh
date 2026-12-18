@@ -3,20 +3,20 @@
 #
 #   CORE/vhdl/test/tb_cpuport/run.sh [quick|all] [--keep]
 #
-#   quick   the six scenarios on the working tree ("new") and on the same sources with the
-#           assignment of ramDout as it was before the fix ("base"): new has to pass the two VICE
-#           test programs and the checks of the bench, base has to fail the test programs, and
-#           both have to give the same outputs in every clock in the scenarios that do not show
-#           the two RAM cells
+#   quick   the six scenarios on the working tree ("new") and on the same sources with
+#           ramDout <= cpuDo ("base"): new has to pass the two VICE test programs and the checks of
+#           the bench, base has to fail the test programs, and both have to give the same outputs
+#           in every clock in the scenarios that do not show the two RAM cells
 #   all     quick, plus the nine mutants of the assignment, each of which has to be noticed
 #           (default)
 #   --keep  keep the build directory (sources, logs) and print its path
 #
-# Environment: NVC (default /usr/local/bin/nvc, 1.21), JOBS (parallel simulations, default 2),
-# CL65 (default cl65; only used to compare portloop.prg with a fresh build, skipped if missing).
-# Prints the result of every check and a last line "RESULT: PASS" or "RESULT: FAIL ..."; exit
-# status 0 only on PASS. One simulation takes about 5 minutes (2 with the turbo) on an idle machine;
-# quick: 12 simulations, all: 21.
+# Environment: NVC (default /usr/local/bin/nvc), JOBS (parallel simulations, default 2), CL65
+# (default cl65; only to compare portloop.prg with a fresh build, skipped if missing). Ends with
+# "RESULT: PASS" (exit status 0) or "RESULT: FAIL ...". One simulation takes about 5 minutes (2 with
+# the turbo); quick has 12 simulations, all 21.
+#
+# done by sy2002 in 2026 and licensed under GPL v3
 set -u
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 REPO="$(cd "$HERE/../../../.." && pwd -P)"

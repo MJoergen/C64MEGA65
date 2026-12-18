@@ -1,7 +1,16 @@
--- Re-verification testbench for the hardened rrnet.vhd (WIP-V6-A19X1).
--- Unlike the suite checked into the branch, this one FIRST programs the MAC
--- address through PacketPage $0158/$015A/$015C exactly like cs8900a.asm's
--- reset routine, so the new receive filter actually lets frames through.
+----------------------------------------------------------------------------------
+-- Commodore 64 for MEGA65
+--
+-- Bench of rrnet.vhd alone, driven as the driver does it. It first programs the
+-- MAC address through PacketPage $0158/$015A/$015C as the reset routine of
+-- cs8900a.asm does, so that the receive filter lets frames through. G_TEST
+-- selects the case, the Makefile runs them all: M0 (a frame is received),
+-- FILT (the filter matrix), R1 (oversized Rx frame), P1 (Skip_1), R5
+-- (autoincrement read), R4 (Tx near the Rx header), R3 (oversized TxLength),
+-- P2 (TxCMD through the PacketPage), P7 (reset values).
+--
+-- done by MJoergen in 2026 and licensed under GPL v3
+----------------------------------------------------------------------------------
 
 library ieee;
   use ieee.std_logic_1164.all;
@@ -206,7 +215,7 @@ begin
 
     ------------------------------------------------------------------
     elsif G_TEST = "FILT" then
-      -- Acceptance matrix for the new one-octet MAC filter.
+      -- Acceptance matrix for the one-octet MAC filter.
       report "=== FILT: first octet " & integer'image(G_FIRST) & " ===";
       set_mac;
       rx_frame(64, G_FIRST, true, 3);
@@ -258,7 +267,7 @@ begin
 
     ------------------------------------------------------------------
     elsif G_TEST = "P1" then
-      -- skipframe must now release the buffer.
+      -- skipframe must release the buffer.
       report "=== P1: skipframe (RxCFG $0102 bit 6) ===";
       set_mac;
       rx_frame(100, 16#FF#, true, 3);

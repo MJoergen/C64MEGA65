@@ -1,54 +1,34 @@
 #!/usr/bin/env python3
 """
-Headless test: the key repeat ("typematic repeat") of cursor up and cursor
-down in M2M/rom/keyboard.asm (C64MEGA65 issue #273, specification:
-doc/dev-scroll/SPEC.md, section 2).
+Emulator test of the key repeat of cursor up and cursor down in
+M2M/rom/keyboard.asm (GitHub issue #273; how it works:
+doc/developers/firmware.md).
 
 KEYB$SCAN and KEYB$SCAN_ACC measure the repeat with the cycle counter
-IO$CYC_MID and follow a repeat profile, a table of intervals in the source:
-KEYB_REP_STD for KEYB$SCAN, KEYB_REP_ACC (accelerating) for KEYB$SCAN_ACC.
+IO$CYC_MID (one tick = 65536 / 50 MHz = 1.31 ms) and follow a repeat profile,
+a table of intervals in ticks: KEYB_REP_STD for KEYB$SCAN, the accelerating
+KEYB_REP_ACC for KEYB$SCAN_ACC (file browser only).
 
-1. Profiles (section 2.2): the script reads both tables from keyboard.asm and
-   checks their structure (length word, every interval at least 1), the shape
-   that the specification states, that the generator formula of section 2.2
-   reproduces the acceleration phase exactly, and the table of section 2.2
-   (lines after 1.5 to 5 seconds, 1000 entries in 15 seconds).
-2. Callers (section 2.5): a static check over the firmware sources that
-   KEYB$SCAN_ACC is called exactly where the specification says and that
-   every other caller calls KEYB$SCAN.
-3. Emulator: the script generates a testbed that runs the real KEYB$INIT,
-   KEYB$SCAN, KEYB$SCAN_ACC and KEYB$GETKEY of a copy of keyboard.asm, with
-   the real variables of keyboard_vars.asm. The emulator has neither the
-   keyboard register M2M$KEYBOARD nor a cycle counter that can be set, so the
-   copy reads the variables TB_KEYB and TB_CYC of the testbed instead: the
-   script replaces the two symbols in the code (not in the comments) of the
-   copy and stops with an error if one of them is not found, or if the code
-   of the copy still refers to any other register of the IO area (a symbol
-   IO$... or M2M$... other than the key bits M2M$KEY_..., or a literal
-   0xFFxx moved into a register). The script of each scenario (keyboard
-   word, counter value, entry point and how many keys are fetched, per call)
-   is a data file that the emulator loads next to the testbed. After every call the testbed prints a
-   trace line: the inputs, KEYB_PRESSED, KEYB_NEWKEYS, the four state words
-   KEYB_CDN_T, KEYB_CDN_N, KEYB_CUP_T, KEYB_CUP_N, the values that
-   KEYB$GETKEY returned, and the register contract: before every call R0 to
-   R12 and R0 to R7 of the bank two above the caller get distinct patterns;
-   after the call the testbed reports every register of the caller that
-   changed (R8 excepted for KEYB$GETKEY, which returns its result there), a
-   changed stack pointer, a changed register bank and a change in the bank two
-   above (the routine may use one bank of its own). It also prints both
-   profiles as the assembler placed them, which must equal the tables that
-   the script read from the source.
-4. Model: an independent Python model of the scanner, written from the
-   numbered steps of section 2.4, produces the expected trace, which must
-   match the trace of the emulator line by line. On top, every scenario has
-   checks of its own that state the specification in numbers (step times
-   against the profile, no burst, one bit and no queue, the order of
-   KEYB$GETKEY, ...) on the trace of the real code; they count time in
-   absolute ticks (with the time since the last step modulo 65536, as
-   section 2.1 says) instead of the 16-bit values of the model.
-5. Mutants: deliberate defects in the copy of keyboard.asm; each must make
-   the trace differ from the model. The run of a mutant stops at the first
-   line that differs.
+1. Profiles: reads both tables from keyboard.asm and checks their structure,
+   their shape, that the formula of generator() gives the acceleration phase
+   and the numbers that the user feels (lines after 1.5 to 5 s, 1000 entries
+   in 15 s).
+2. Callers: a static check of the firmware sources that only _S_INPUT_LOOP
+   (selectfile.asm) calls KEYB$SCAN_ACC and the other callers in CALLERS call
+   KEYB$SCAN.
+3. Emulator: runs the real KEYB$INIT, KEYB$SCAN, KEYB$SCAN_ACC and
+   KEYB$GETKEY of a copy of keyboard.asm in which M2M$KEYBOARD and IO$CYC_MID
+   are variables of the testbed (TB_KEYB, TB_CYC); the copy must not use any
+   other IO register. Each scenario is a data file of calls. After every call
+   the testbed prints a trace line: inputs, KEYB_PRESSED, KEYB_NEWKEYS, the
+   four state words, the keys from KEYB$GETKEY and every register of the
+   caller that changed (also SP, the bank and the bank two above).
+4. Model: an independent Python model of the scanner produces the expected
+   trace, line by line. Each scenario also has checks of its own on the trace
+   of the real code (step times against the profile, no burst, one bit and no
+   queue, the order of KEYB$GETKEY, ...) that count in absolute ticks.
+5. Mutants: defects in the copy of keyboard.asm; each must make the trace
+   differ from the model.
 
 Usage:  python3 keyrepeat_test.py [--keep] [--no-mutants]
         --keep        keeps the work folder with the testbed and the traces
@@ -81,7 +61,6 @@ QMONDEF = os.path.join(QNICE, "dist_kit", "monitor.def")
 M2MSYSDEF = os.path.join(REPO, "M2M", "rom", "sysdef.asm")
 KEYBOARD = os.path.join(REPO, "M2M", "rom", "keyboard.asm")
 KEYB_VARS = os.path.join(REPO, "M2M", "rom", "keyboard_vars.asm")
-SPEC = os.path.join(REPO, "doc", "dev-scroll", "SPEC.md")
 
 TICK = 65536 / 50000000          # one count of IO$CYC_MID in seconds
 TB_DATA = 0xA000                  # the script of a run
@@ -176,9 +155,11 @@ def rewired_copy(text):
 
 
 # ---------------------------------------------------------------------------
-# 1. The profiles (SPEC.md section 2.2)
+# 1. The profiles
 # ---------------------------------------------------------------------------
-# What section 2.2 of the specification states
+# A profile is the amount of intervals L, then the intervals I(1) to I(L) in
+# ticks; I(L) is used for all further repeats. These are the numbers that we
+# want:
 SPEC_STD = [229, 38]
 SPEC_ACC_L = 83
 SPEC_ACC_FIRST = 229                 # as KEYB_REP_STD
@@ -187,15 +168,18 @@ SPEC_ACC_PHASE = (56, 36, 11)        # 56 intervals from 36 down to 11
 SPEC_ACC_LAST = 10
 SPEC_TABLE = [(1.5, 26), (2, 38), (3, 90), (4, 166), (5, 243)]
 SPEC_1000 = (1000, 15)               # 1000 entries in 15 seconds
-# section 1: "after 25 repeats at 20 steps per second (1.5 seconds after the
-# key press) the speed doubles every 0.75 seconds until it reaches 76 steps
-# per second, 2.9 seconds after the key press"
+# after 25 repeats at 20 steps per second (1.5 s after the key press) the
+# speed doubles every 0.75 s until it reaches 76 steps per second, 2.9 s after
+# the key press
 SPEC_ACC_START_S = 1.5
 SPEC_ACC_END_S = 2.9
 
 
 def generator():
-    """The acceleration phase as section 2.2 defines it"""
+    """The acceleration phase: the speed starts at one step per 38 ticks and
+    doubles every 0.75 s; the phase ends before the first interval of 10 or
+    less, and 10 is the last entry. Its first value is 38 again, that is why
+    KEYB_REP_ACC has 25 and not 24 intervals of 38."""
     v0 = 1 / (38 * TICK)
     t, seq = 0.0, []
     while True:
@@ -242,18 +226,18 @@ def check_profiles(std_words, acc_words):
     std, acc = std_words[1:], acc_words[1:]
     # standard profile
     if std != SPEC_STD:
-        bad.append("KEYB_REP_STD is %s, section 2.2 says %s" % (std, SPEC_STD))
+        bad.append("KEYB_REP_STD is %s, SPEC_STD says %s" % (std, SPEC_STD))
     if round(0.3 / TICK) != SPEC_STD[0] or "%.1f" % (SPEC_STD[1] * TICK * 1000) != "49.8" \
             or "%.2f" % (1 / (SPEC_STD[1] * TICK)) != "20.08":
-        bad.append("the numbers of section 2.2 for KEYB_REP_STD (300 ms, 49.8 ms, 20.08 steps per second) "
+        bad.append("the numbers for KEYB_REP_STD (300 ms, 49.8 ms, 20.08 steps per second) "
                    "do not fit its intervals")
     # profile for long lists
     n_c, v_c = SPEC_ACC_CONST
     n_p, hi_p, lo_p = SPEC_ACC_PHASE
     if len(acc) != SPEC_ACC_L:
-        bad.append("KEYB_REP_ACC has %d intervals, section 2.2 says %d" % (len(acc), SPEC_ACC_L))
+        bad.append("KEYB_REP_ACC has %d intervals, SPEC_ACC_L says %d" % (len(acc), SPEC_ACC_L))
     if 1 + n_c + n_p + 1 != SPEC_ACC_L:
-        bad.append("section 2.2: 1 + %d + %d + 1 is not L = %d" % (n_c, n_p, SPEC_ACC_L))
+        bad.append("SPEC_ACC_*: 1 + %d + %d + 1 is not L = %d" % (n_c, n_p, SPEC_ACC_L))
     if acc[:1] != [SPEC_ACC_FIRST] or acc[:1] != std[:1]:
         bad.append("KEYB_REP_ACC: the first interval %s is not %d, the first interval of KEYB_REP_STD"
                    % (acc[:1], SPEC_ACC_FIRST))
@@ -267,36 +251,36 @@ def check_profiles(std_words, acc_words):
     if any(b > a for a, b in zip(acc[1:], acc[2:])):
         bad.append("KEYB_REP_ACC: an interval after the first one is longer than the one before it")
     if "%.1f" % (SPEC_ACC_LAST * TICK * 1000) != "13.1" or "%.1f" % (1 / (SPEC_ACC_LAST * TICK)) != "76.3":
-        bad.append("the numbers of section 2.2 for the last interval (13.1 ms, 76.3 steps per second) do not fit")
+        bad.append("the numbers for the last interval (13.1 ms, 76.3 steps per second) do not fit")
     gen = generator()
     if gen[0] != v_c:
         bad.append("generator: the first value is %d, not %d" % (gen[0], v_c))
     if acc[n_c:] != gen:
-        bad.append("generator: KEYB_REP_ACC from interval %d on is not the sequence of section 2.2\n"
+        bad.append("generator: KEYB_REP_ACC from interval %d on is not the sequence of generator()\n"
                    "      table:     %s\n      generator: %s" % (n_c + 1, acc[n_c:], gen))
-    # section 1: the start and the end of the acceleration
+    # the start and the end of the acceleration
     t25 = sum(acc[:n_c]) * TICK              # time of the 25th repeat
     tend = sum(acc[:-1]) * TICK              # the last interval starts
     if round(t25, 1) != SPEC_ACC_START_S or round(tend, 1) != SPEC_ACC_END_S:
-        bad.append("section 1: 25 repeats after %.3f s (spec %.1f s), 76 steps per second after %.3f s (spec %.1f s)"
+        bad.append("25 repeats after %.3f s (wanted %.1f s), 76 steps per second after %.3f s (wanted %.1f s)"
                    % (t25, SPEC_ACC_START_S, tend, SPEC_ACC_END_S))
-    # the table of section 2.2
+    # lines after 1.5 to 5 s
     got = [(s, lines_after(acc, s)) for s, _ in SPEC_TABLE]
     if got != SPEC_TABLE:
-        bad.append("the table of section 2.2: %s, the profile gives %s" % (SPEC_TABLE, got))
+        bad.append("SPEC_TABLE: %s, the profile gives %s" % (SPEC_TABLE, got))
     t1000 = time_to_bottom(acc, SPEC_1000[0])
     if round(t1000) != SPEC_1000[1]:
-        bad.append("1000 entries take %.2f s, section 2.2 says %d s" % (t1000, SPEC_1000[1]))
+        bad.append("1000 entries take %.2f s, SPEC_1000 says %d s" % (t1000, SPEC_1000[1]))
     for b in bad:
         fail("profiles: " + b)
     if not bad:
-        ok("profiles: structure, shape and the generator of section 2.2 (KEYB_REP_STD %s, KEYB_REP_ACC %d "
+        ok("profiles: structure, shape and generator() (KEYB_REP_STD %s, KEYB_REP_ACC %d "
            "intervals); lines after 1.5/2/3/4/5 s: %s; 1000 entries in %.2f s"
            % (std, len(acc), "/".join(str(n) for _, n in got), t1000))
 
 
 # ---------------------------------------------------------------------------
-# 2. The callers (SPEC.md section 2.5)
+# 2. The callers
 # ---------------------------------------------------------------------------
 CALLERS = {
     ("M2M/rom/selectfile.asm", "_S_INPUT_LOOP"): "KEYB$SCAN_ACC",
@@ -339,54 +323,41 @@ def check_callers():
     if found != want:
         for k in sorted(set(found) | set(want)):
             if found.get(k) != want.get(k):
-                bad.append("%s at %s: calls %s, section 2.5 says %s" % (k[0], k[1], found.get(k, "nothing"),
+                bad.append("%s at %s: calls %s, CALLERS says %s" % (k[0], k[1], found.get(k, "nothing"),
                                                                        want.get(k, "nothing")))
-    # the table above must be the one of the specification
-    spec = open(SPEC).read()
-    m = re.search(r"^### 2\.5 .*?(?=^##)", spec, re.M | re.S)
-    if not m:
-        bad.append("SPEC.md has no section 2.5")
-    else:
-        for (rel, label), name in CALLERS.items():
-            if "`%s`" % label not in m.group(0) or os.path.basename(rel) not in m.group(0) \
-                    or "`%s`" % name not in m.group(0):
-                bad.append("CALLERS of keyrepeat_test.py: %s in %s is not named in SPEC.md section 2.5" % (label, rel))
     for b in bad:
         fail("callers: " + b)
     if not bad:
         ok("callers: KEYB$SCAN_ACC only at _S_INPUT_LOOP (selectfile.asm); KEYB$SCAN at the %d other callers "
-           "of section 2.5; no other use" % (len(CALLERS) - 1))
+           "in CALLERS; no other use" % (len(CALLERS) - 1))
 
 
 # ---------------------------------------------------------------------------
-# 3. The model (SPEC.md section 2.4)
+# 3. The model
 # ---------------------------------------------------------------------------
 class Model:
-    """KEYB$INIT, KEYB$SCAN/KEYB$SCAN_ACC and KEYB$GETKEY as section 2 of
-    the specification describes them. profiles: {"S": intervals of
-    KEYB_REP_STD, "A": intervals of KEYB_REP_ACC}; keys: (cursor down,
-    cursor up)."""
+    """KEYB$INIT, KEYB$SCAN/KEYB$SCAN_ACC and KEYB$GETKEY, written from the
+    rules, not from the code. profiles: {"S": intervals of KEYB_REP_STD,
+    "A": intervals of KEYB_REP_ACC}; keys: (cursor down, cursor up)."""
 
     def __init__(self, profiles, keys):
         self.prof, self.keys = profiles, keys
         self.init()
 
     def init(self):
-        # Section 2.3: KEYB$INIT clears the four state words. The values of
-        # KEYB_PRESSED and KEYB_NEWKEYS after KEYB$INIT are not stated in the
-        # specification; these are the values of the code before issue #273,
-        # whose meaning section 4 keeps (KEYB_PRESSED all ones: a key that is
-        # held when KEYB$INIT runs does not count as new, section 2.4).
+        # KEYB$INIT clears the four state words (T and N of both keys) and
+        # sets KEYB_PRESSED to all ones: a key that is held when KEYB$INIT
+        # runs does not count as new.
         self.pressed, self.new = 0xFFFF, 0
         self.T, self.N = [0, 0], [0, 0]
 
     def scan(self, e, K, C):
         I = self.prof[e]
         L = len(I)
-        H = ~K & 0xFFFF                                       # step 1
-        self.new |= H & ~self.pressed & 0xFFFF                # step 2
-        self.pressed = H                                      # step 3
-        for j, k in enumerate(self.keys):                     # step 4
+        H = ~K & 0xFFFF                                       # held keys
+        self.new |= H & ~self.pressed & 0xFFFF                # a key that went down is new
+        self.pressed = H
+        for j, k in enumerate(self.keys):                     # T: time of the last step, N: interval
             if not H & k:
                 self.N[j] = 0
             elif self.N[j] == 0:
@@ -500,7 +471,7 @@ def parse(line):
 
 
 # ---------------------------------------------------------------------------
-# Checks that state the specification in numbers, on the trace of a scenario
+# Checks that state the rules in numbers, on the trace of a scenario
 # ---------------------------------------------------------------------------
 def steps_of(recs, key):
     """(absolute tick, index of the record) of every call that returned key;
@@ -516,15 +487,14 @@ def steps_of(recs, key):
 
 
 def follows_profile(recs, key, prof_of):
-    """The rules of section 2.4 for one key, in absolute time, for scenarios
-    in which every call fetches all keys and the profile of a call is
-    prof_of(record): a press is new (unless KEYB$INIT ran since the last scan,
-    see section 2.4), a held key steps at the first scan at which the interval
-    is over and never before, interval n of a hold is I(n) (I(L) after the
-    end of the profile), one step per call at most, nothing after a release.
-    The time since the last step counts modulo 65536 (section 2.1): a caller
-    that does not scan for 65536 ticks or more gets the step up to one
-    interval later."""
+    """The rules for one key, in absolute time, for scenarios in which every
+    call fetches all keys and the profile of a call is prof_of(record): a
+    press is new (unless KEYB$INIT ran since the last scan), a held key steps
+    at the first scan at which the interval is over and never before,
+    interval n of a hold is I(n) (I(L) after the end of the profile), one step
+    per call at most, nothing after a release. The time since the last step
+    counts modulo 65536: a caller that does not scan for 65536 ticks or more
+    gets the step up to one interval later."""
     bad = []
     t = 0
     last_c = None
@@ -550,7 +520,7 @@ def follows_profile(recs, key, prof_of):
         elif down:
             prof = prof_of(r)
             iv = prof[min(n, len(prof)) - 1]
-            due = (t - last_step) % 65536 >= iv           # section 2.1: modulo 65536
+            due = (t - last_step) % 65536 >= iv           # time differences are modulo 65536
             if bool(cnt) != due:
                 bad.append("call %d (C %s): %s %d ticks after the last step, interval %d is %d ticks"
                            % (i, h(r["C"]), "step" if cnt else "no step", t - last_step, n, iv))
@@ -601,13 +571,13 @@ def check_step_times(key, prof, until):
 
 
 def check_table(key, prof_name):
-    """The table of section 2.2 on the trace: lines that the cursor moved
-    after 1.5, 2, 3, 4 and 5 seconds"""
+    """SPEC_TABLE on the trace: lines that the cursor moved after 1.5, 2, 3,
+    4 and 5 seconds"""
     def f(recs):
         st = steps_of(recs, key)
         t0 = st[0][0]
         got = [(s, sum(1 for t, _ in st if t - t0 <= s / TICK)) for s, _ in SPEC_TABLE]
-        return [] if got == SPEC_TABLE else ["%s: lines after 1.5..5 s %s, section 2.2 says %s"
+        return [] if got == SPEC_TABLE else ["%s: lines after 1.5..5 s %s, SPEC_TABLE says %s"
                                              % (prof_name, got, SPEC_TABLE)]
     return f
 
@@ -653,11 +623,11 @@ def scenarios(prof, keys):
     S.append(s)
 
     # -- the same with the profile for long lists, through the whole profile
-    #    and beyond 5 seconds (the table of section 2.2)
+    #    and beyond 5 seconds (SPEC_TABLE)
     total = int(5.2 / TICK)
     assert total > sum(ACC) + 50 * ACC[-1]
     s = Scenario("hold_acc", "KEYB$SCAN_ACC, a scan on every tick for %d ticks: step k exactly sum(I(1..k)) "
-                             "ticks after the press, then every I(L); the table of section 2.2" % total)
+                             "ticks after the press, then every I(L); SPEC_TABLE" % total)
     s.init(0, 0x2345)
     c = s.scan("A", 0, 0x2346)
     c = s.hold("A", UP, c + 1, total)
@@ -685,7 +655,7 @@ def scenarios(prof, keys):
         s.checks += [check_follows(DOWN, prof)]
         S.append(s)
 
-    # -- a time difference of exactly 65536 ticks is 0 (section 2.1)
+    # -- a time difference of exactly 65536 ticks is 0
     s = Scenario("gap_65536", "differences are taken modulo 65536: no step at the same counter value and after a "
                               "gap of exactly 65536 ticks")
     s.init(0, 0x0400)
@@ -779,7 +749,7 @@ def scenarios(prof, keys):
     #    not see
     s = Scenario("init_held", "a key held at KEYB$INIT is not new and repeats I(1) after the first scan, so is a "
                               "key pressed between KEYB$INIT and the first scan; a key pressed between two scans "
-                              "after a scan that saw it released is new (section 2.4, step 2)")
+                              "after a scan that saw it released is new")
     s.init(DOWN, 0x8000)
     i_first = s.n
     c = s.scan("A", DOWN, 0x8000 + 50)

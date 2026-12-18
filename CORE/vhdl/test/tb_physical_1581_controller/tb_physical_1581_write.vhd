@@ -1,68 +1,29 @@
 -------------------------------------------------------------------------------
--- tb_physical_1581_write.vhd
+-- tb_physical_1581_write.vhd: the write path of the controller in a loop
 --
--- Closed-loop write test of physical_1581_controller (issue #244, WRITE-SPEC
--- 10.1): controller (with its MFM encoder and writer) + physical_1581_rdfifo
--- (read bytes, drive side) + physical_1581_wfifo (write bytes: write side on
--- a 31.5 MHz drive clock, read side on the 50 MHz controller clock) + a
--- drive-side model + mech_model_1581 with G_WRITABLE = true (the live
--- rotating flux store). Everything that reaches the disk goes through the
--- real encoder and writer; everything read back goes through the real
--- decoder.
+-- Real RTL: physical_1581_controller with all its parts, physical_1581_rdfifo
+-- and physical_1581_wfifo. Models: mech_model_1581 with G_WRITABLE, and the
+-- drive side, which sends tagged requests and feeds the write FIFO like the
+-- DOS (wait for DRQ, wait G_LAT_US, write one byte). Monitors for the whole
+-- run: done tags, WGATE and the feed level only while a write is outstanding,
+-- no decoder event while WGATE is low, no refused push, no underrun. Every
+-- write seeds the track with another payload first and checks that the gate
+-- opened and that no old edge survives in the written span.
 --
--- Drive-side model: issues WD-style requests over the toggle ABI with 2-bit
--- sequence tags (the done tag is checked per op and monitored for stability)
--- and feeds the write FIFO like the 1581 DOS: wait for DRQ (= feed level,
--- 2-FF synchronized into the drive clock, and FIFO not full, and fewer than
--- 512 bytes accepted for a sector), wait the DRQ service latency, write one
--- byte. A stall mode holds byte k until the drive-side FIFO level reads 0
--- plus an extra delay (W9), a late-first mode delays byte 0 (W8).
+-- G_GROUP selects a run from power-up (the groups can run in parallel):
+--   1  W13 reads only, no gate; W1 a Write Sector read back; W10 precomp modes
+--   2  W2 the side flush of the DOS (ten Write Sectors), read back
+--   3  W4 write protect, W5 disk change, W6 Force Interrupt, mid-sector
+--   4  W7 drive reset, W8 first byte late, W9 one byte 40 us late
+--   5  W3 Write Track with the token stream of the DOS, W12 index loss
+--   6  R1 to R3: a read after a write never gets data from before the write
+--   7  R4 the side flush and the verify of the DOS: nine sectors from the buffer
+-- Files for wr_twin.py: wr_g<group>_l<lat>_{flux,stream}_<tag>.txt
 --
--- Monitors over the whole run: rd_done_seq only changes with a rd_done
--- toggle; WGATE is low and the feed level is high only while a write op is
--- outstanding (W13: never during a read); no decoder event while WGATE is
--- low (the model echoes WDATA onto RDATA there, so an unheld decoder would
--- decode the written field); the model fatally asserts WDATA low while WGATE
--- is high; the writer's refused-push and underrun counters must stay 0.
+-- Run: run_tb_write.sh. Result: "ALL TESTS PASSED"; errors are "FAIL: ...".
+-- Details: doc/developers/the-1581-book.md, section "Writing"
 --
--- Scenario groups (generic G_GROUP; each group is its own run so they can run
--- in parallel; each one starts from power-up):
---   1  reads on the store model (W13), W1, W10
---   2  W2 (the DOS side flush) with DRQ service latency G_LAT_US
---   3  W4 (write protect), W5 (disk change), W6 (Force Interrupt)
---   4  W7 (drive reset), W8 (first byte late), W9 (one byte 40 us late)
---   5  W3 (Write Track, stock DOS token stream), W12 (index loss)
---   6  write, then read: the read-ahead buffer of issue #257 must never
---      serve data that was captured before a write. R1 (control): the sector
---      after a live read is served from the buffer. R2: Write Track while
---      the buffer holds sector 10 of the old track (no data mark passes the
---      head between that sector and the index); sector 10 then reads the new
---      format, live. R3: a sector held in the buffer is written and read
---      back: the new data, live. (Two rules of the design stand behind these
---      results, and either one is enough here: every write operation
---      switches the read-ahead engine off, and the engine releases a held
---      sector 24 ms after its data mark. tb_physical_1581_rdahead_ctl has
---      the scenarios in which only one of the two acts.)
---   7  R4: ten Write Sectors, then Read Address and ten Read Sectors in the
---      DOS's verify order and timing: all ten as written, nine of them
---      served from the buffer
--- Every writing scenario re-seeds the track with its own seed key (a payload
--- that differs from the one written) and asserts positively that WGATE
--- opened and that no seed edge survives inside the written span.
---
--- Files written into the working directory for wr_twin.py:
---   wr_g<group>_l<lat>_flux_<tag>.txt   track dumps (mech_model_1581)
---   wr_g<group>_l<lat>_stream_<tag>.txt the byte/token streams of the writes
---
--- Run (B = absolute scratch workdir, from a scratch directory; analysis order
--- as in tb_mech_model_1581 plus inputs, rdfifo, wfifo, encoder, writer,
--- rdahead, controller):
---   ghdl --elab-run --std=08 --workdir=B tb_physical_1581_write \
---     -gG_GROUP=1 --assert-level=error
---   python3 CORE/vhdl/test/tb_physical_1581_controller/wr_twin.py \
---     --stream wr_g1_l15_stream_1.txt --dump wr_g1_l15_flux_1.txt
---
--- C64MEGA65 project, GPLv3.
+-- done by sy2002 in 2026 and licensed under GPL v3
 -------------------------------------------------------------------------------
 library ieee;
 use ieee.std_logic_1164.all;
@@ -321,8 +282,8 @@ begin
       g_p := f_wgate;
       assert wr_feed = '0' or wr_outstanding
         report "FAIL: wr_feed high outside a write op" severity error;
-      -- WRITE-SPEC 6.4: the decoder is held in reset while the head writes
-      -- (the model echoes WDATA onto RDATA under WGATE)
+      -- the decoder is held in reset while the head writes (the model echoes
+      -- WDATA onto RDATA under WGATE)
       assert f_wgate = '1' or (d_id_valid = '0' and d_data_end = '0' and d_a1_train = '0' and d_gap_err = '0')
         report "FAIL: decoder activity while WGATE is open (decoder not held in reset)" severity error;
       if d_id_valid = '1' then idv_pos <= m_pos; end if;
@@ -617,7 +578,7 @@ begin
       end loop;
     end procedure;
 
-    -- the stock 1581 DOS format stream of one side (WRITE-SPEC 4.4)
+    -- the format stream of one side as the 1581 DOS sends it
     procedure build_format(c, sd, fill : integer) is
     begin
       ntk := 0;
@@ -659,10 +620,9 @@ begin
       phys_active <= '1'; cia_motor_on <= '1'; cia_side <= '1';
       wait for 50 us;
       do_step('1');                                -- Restore: head at track 0
-      -- The store model starts its revolution with the index pulse, and the
-      -- drive is ready with that first index edge: long before the Restore
-      -- step has returned. A wait for a level that is already there would
-      -- sit out its whole timeout, so each one is skipped when it holds.
+      -- The drive is ready with the first index edge, long before the Restore
+      -- step returns: skip each wait whose level is already there, it would
+      -- sit out its timeout.
       if st_media_ready /= '1' then wait until st_media_ready = '1' for 2 sec; end if;
       assert st_media_ready = '1' report "FAIL: media never ready" severity failure;
       if st_head_settled /= '1' then wait until st_head_settled = '1' for 100 ms; end if;
@@ -1014,10 +974,9 @@ begin
     -------------------------------------------------------------------------
     elsif G_GROUP = 5 then
     -------------------------------------------------------------------------
-      -- W3: Write Track with the stock DOS token stream for one side
-      -- (WRITE-SPEC 4.4: 32 x 4E, ten records with gap3 = 35 x 4E, 4E until
-      -- the index), then Read Address x 10 and Read Sector 1..10 through the
-      -- real decoder (fill byte 00)
+      -- W3: Write Track with the token stream of the DOS for one side (32 x 4E,
+      -- ten records with gap 3 = 35 x 4E, 4E up to the index), then Read
+      -- Address x 10 and Read Sector 1..10 (fill byte 00)
       m_seed(0, 0, 30);
       build_format(0, 0, 16#00#);
       g0 := gate_falls;
@@ -1083,13 +1042,11 @@ begin
     -------------------------------------------------------------------------
     elsif G_GROUP = 6 then
     -------------------------------------------------------------------------
-      -- Write, then read. A Read Address before every part switches the
-      -- read-ahead engine off, so the Read Sector that follows it is live
-      -- and arms the engine at a known place: the sector after it ends
-      -- 19.3 ms later and stays held until the next data mark (2.9 ms). The
-      -- index gap lies between sector 10 and sector 1: sector 1 ends 26.0 ms
-      -- after sector 10, and sector 10 stays held for 7.5 ms, until its data
-      -- mark is 24 ms old (the data mark of sector 1 comes 9.6 ms after it).
+      -- Write, then read. A Read Address switches the read-ahead engine off, so
+      -- the Read Sector after it is live and arms the engine at a known place:
+      -- the next sector ends 19.3 ms later and stays held until the next data
+      -- mark (2.9 ms). Across the index gap, sector 10 stays held for 7.5 ms,
+      -- until its data mark is 24 ms old.
       m_seed(0, 0, 40);
 
       -- R1 (control): the sector after a live read is held in the buffer
@@ -1112,12 +1069,12 @@ begin
       report "  R1: sector " & integer'image(s1) & " served from the read-ahead buffer " & time'image(now - t0)
            & " after the request";
 
-      -- R2: Write Track while the buffer holds sector 10 of the old track.
-      -- The write waits for the index, which comes before any other data
-      -- mark, and the decoder is held in reset while the head writes: no
-      -- capture replaces the held sector. The write operation switches the
-      -- engine off (and the sector would be released by its age, 24 ms after
-      -- its data mark, long before the read that follows the write).
+      -- R2: Write Track while the buffer holds sector 10 of the old track. No
+      -- capture replaces it (the write starts at the index and the decoder is
+      -- held while the head writes). Two rules keep the old sector away from
+      -- the read after the write: every write switches the engine off, and
+      -- the age limit releases it 24 ms after its data mark. Either is enough
+      -- here; tb_physical_1581_rdahead_ctl tests them one by one.
       read_addr(0, r0);
       exp_seed(40, 0, 0, 9);
       read_check(0, 9, "R2 sector 9");
@@ -1168,10 +1125,10 @@ begin
     -------------------------------------------------------------------------
     elsif G_GROUP = 7 then
     -------------------------------------------------------------------------
-      -- R4: the DOS side flush (ten Write Sectors, as W2) and its verify:
-      -- Read Address, 2.26 ms, then Read Sector R+1 .. R. The WD presents a
-      -- sector for 513 byte-times after the done and the DOS issues the next
-      -- command 67 us after BUSY fell (read_check has used 200 us of that).
+      -- R4: the side flush of the DOS (as W2) and its verify: Read Address,
+      -- 2.26 ms, then Read Sector R+1 .. R. The WD presents a sector for 513
+      -- byte times after the done, and the next command comes 67 us after
+      -- BUSY fell (read_check has used 200 us of that).
       m_seed(0, 0, 41);
       read_addr(0, r0);
       s := r0;

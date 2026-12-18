@@ -1,26 +1,27 @@
 #!/usr/bin/env python3
-"""Generate the bench tb_idun from the real RTL (method of CORE/vhdl/test/tb_ef3reset/gen_tb.py).
+"""Generates the bench tb_idun from the real RTL (the method of tb_ef3reset/gen_tb.py).
 
 usage: gen_tb.py <main.vhd> <rtl dir of the core submodule> <repo dir> <bench template .vhd.in> <outdir> [<data dir>]
 
 Generated in <outdir>:
-  fpga64_sid_iec_tb.vhd   the WHOLE fpga64_sid_iec.vhd, SID/CIA1/CIA2/RGB LUT replaced by stubs, power-up '0'
-                          for registers without initial value, read-only probes. REAL cpu_6510/T65, VIC-II,
-                          bus logic (with the real ROMs of the submodule), cycle generator, PHI2, reset sampling.
-  video_vicII_656x_tb.vhd the VIC-II with power-up '0' values.
-  tb_idun_pkg.vhd         probes.
-  tb_idun.vhd             the bench; spliced verbatim from main.vhd: hard_reset_proc .. c64_ram_we_o, the
-                          fpga64_sid_iec_inst, everything from its end to the end of
-                          handle_cores_expansion_port_signals_proc (the Expansion Port: output pipeline, quiet
-                          port, pin process), cartridge_heuristics_inst and handle_cartridge_triggered_resets_proc;
-                          [turbo work, issue #87: core_turbo_mode and turbo_ef3_pause are spliced, the
-                          turbo is tied off, and a monitor requires core_cpu_deferred = '0' in every tick
-                          after the power-up cycle]
-                          declarations extracted from main.vhd. Every anchor that is missing stops the generator.
-  rom.txt, tab4.txt, tab5.txt, io.txt   the cartridge's values (see make_data below): synthetic, or the real
-                          tables of the Idun cartridge from <data dir> (idun_rom.txt, cog4.txt, cog5.txt).
-  ram.hex                 the C64 RAM at power-on (CORE/ram_init.hex) with the screen ($0400..$07E7) set to $00.
-  roms/                   the ROM images of the bus logic (copies of <rtl>/roms/*.mif.hex).
+  fpga64_sid_iec_tb.vhd   the whole fpga64_sid_iec.vhd with stubs for SID, CIA 1, CIA 2 and the RGB table,
+                          power-up '0' for registers without an initial value, probes. The CPU (cpu_6510,
+                          T65), VIC-II, bus logic with the real ROMs, cycle generator, PHI2 and the reset
+                          sample are real.
+  video_vicII_656x_tb.vhd the VIC-II with power-up '0' values
+  tb_idun_pkg.vhd         probes
+  tb_idun.vhd             the bench. Cut out of main.vhd: hard_reset_proc to c64_ram_we_o,
+                          fpga64_sid_iec_inst, everything from there to the end of
+                          handle_cores_expansion_port_signals_proc (output pipeline, quiet port, pins),
+                          cartridge_heuristics_inst and handle_cartridge_triggered_resets_proc, with their
+                          declarations. In a text with the turbo (issue #87) also core_turbo_mode and
+                          turbo_ef3_pause, with the turbo tied off. A missing anchor stops the generator.
+  rom.txt, tab4.txt, tab5.txt, io.txt   the values of the cartridge (see make_data below): synthetic, or the
+                          real tables of the Idun from <data dir> (idun_rom.txt, cog4.txt, cog5.txt)
+  ram.hex                 the C64 RAM at power-on (CORE/ram_init.hex), the screen $0400-$07E7 set to $00
+  roms/                   the ROM images of the bus logic (copies of <rtl>/roms/*.mif.hex)
+
+done by sy2002 in 2026 and licensed under GPL v3
 """
 import re, sys, os
 
@@ -222,11 +223,10 @@ trig = between(main, "  handle_cartridge_triggered_resets_proc : process (clk_ma
 pieces = [("hard_reset_proc .. c64_ram_we_o", reset_region), ("fpga64_sid_iec_inst", sid_inst),
           ("end of fpga64_sid_iec_inst .. end of handle_cores_expansion_port_signals_proc", port_region),
           ("cartridge_heuristics_inst", heur), ("handle_cartridge_triggered_resets_proc", trig)]
-# The turbo mode (issue #87), in a text that has it: the turbo mode as the core gets it is spliced (otherwise
-# core_turbo_mode would be tied to a default without being visible), its inputs are tied OFF in TIE below, and
-# exp_port_we, the write enable of the port, must be in the port region. With the turbo off, a monitor (end of
-# the spliced text) requires core_cpu_deferred = '0' and exp_port_we = c64_ram_we in every tick after the
-# power-up cycle; a violation stops the simulation (no END line: the run fails).
+# The turbo (issue #87): core_turbo_mode is cut out (or it would get a hidden tie-off), its inputs are tied
+# off in TIE below, and exp_port_we must be in the port region. A monitor at the end of the cut-out text
+# requires core_cpu_deferred = '0' and exp_port_we = c64_ram_we in every tick after the power-up cycle;
+# a violation stops the simulation, so the END line is missing and the run fails.
 TURBO_TEXT = re.search(r'^\s*signal\s+core_cpu_deferred\s*:', strip_comments(main), re.M) is not None
 if TURBO_TEXT:
     if "  exp_port_we <= " not in port_region:

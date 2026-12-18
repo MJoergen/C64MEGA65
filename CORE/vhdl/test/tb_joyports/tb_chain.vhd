@@ -5,67 +5,33 @@
 --       --joy_*_n_o--> debouncer (DUT) --sock_pull--> tb_pin x 10 <--> device models
 --       --pins--> debouncer --dbnce_joy*--> keyboard --cia1_pai_o, cia1_pbi_o--> CIA pa_in, pb_in
 --
--- The connections between the CIA and keyboard.vhd are those of main.vhd and fpga64_sid_iec.vhd (the
--- lines marked "--SRC <file>|" are checked by run.sh). A "CPU" process performs bus cycles on the CIA
--- with the cycle counts of the real routines: every instruction is a number of cycles without an
--- access to the CIA followed by the cycle that accesses it (6502 timing; the routines of Joyride cross no
--- page, the routine of the KERNAL has the cycles of each of its instructions).
+-- The connections between the CIA and keyboard.vhd are those of main.vhd and fpga64_sid_iec.vhd
+-- (run.sh checks the lines marked "--SRC <file>|"). A "CPU" process performs bus cycles on the CIA
+-- with the cycle counts of the real routines: every instruction is its cycles without an access,
+-- followed by the cycle that accesses the CIA.
 --
 -- Checked in every clock cycle, in every part:
---   * the ten outputs of keyboard.vhd against the model of SPEC.md section 3 (flag set at the first
---     edge at which the CIA shows bits 0 to 4 of both ports at '1'; '1' while the flag is '0', the CIA
---     bit otherwise, in and out of reset)
---   * the pin outputs of the debouncer: the outputs of keyboard.vhd one clock cycle earlier, port 1
---     on the socket that the port switcher connects to it
+--   * the ten outputs of keyboard.vhd against a model of the power-up guard
+--   * the pin outputs of the debouncer: the outputs of keyboard.vhd one clock cycle earlier,
+--     routed by the port switcher
 --
 -- Parts (G_PART); G_FLIP is the port switcher, G_PORT the C64 port of the device:
---   guard     power-up with the CIA's registers at 0 until its first enableCia_p, with and without
---             the C64 in reset at the start; then 256 resets while a program pulls all ten lines, at
---             every phase of the C64 cycle, of 1 to 31, 32 to 64 and 65 to 200 clock cycles: through
---             a reset that reaches the CIA (always one of at least 32 clock cycles) every pin changes
---             exactly once, to released, at the latest 66 clock cycles after the start of the reset,
---             and stays released; through a reset that does not reach the CIA no pin changes
---             (SPEC.md section 7 item 6); reports the longest time to the release
---   snes      a SNES pad as the Trap Them controller (two CD4021 shift registers: latch on pin 6,
---             clock on pin 4, data on pin 3) read with the routine of Joyride (display-trapthem.s):
---             no button, all, each alone, random patterns; released lines rise within 2 us (item 7)
---   multijoy  MultiJoy (74LS138 and diodes, the device only pulls low), the routine of Joyride
---             (multijoy.s): the address on one C64 port, the joystick read 4 cycles after the write
---             on the other; eight joysticks with different states; G_VARIANT 0 the original (control
---             on C64 port 1), 1 the Protovision variant; control lines rise within 1 us (TTL inputs
---             of the 74LS138), data lines within 2 us (item 8)
---   keypad    the Atari CX21 keypad (A2600-Keyboard) on C64 port 1, the routine of Joyride
---             (keypad-cx21.s, extra_read_pots): rows on bits 0 to 3, the third column on the fire line
---             read as Joyride does; the two other columns are checked as the levels of the paddle pins
---             at the moment Joyride reads the SID (item 9)
---   protopad  the handshake of the Protopad (display-protopad.s): the five lines low, bits 0 to 2
---             released, read 10 cycles later: low with a pad, high with a released passive joystick;
---             with a pad also the four groups of three buttons that follow the toggles of bit 3
---             (item 10)
---   kernal    the interrupt of the KERNAL with its keyboard scan, translated instruction by
---             instruction from the ROM of the core (the STOP key in UDTIM at $F69B, SCNKEY at $EA87:
---             $00 to $DC00, $DC01 read 4 cycles later, the column walk with the double reads of
---             $DC01, the store of $7F at $EB44) between reads of $DC00 and $DC01 of a program, with
---             a joystick on C64 port 2 that changes at random and keys pressed at random (RUN/STOP
---             among them): every read equals what keyboard_ref (8398d05) returns for the same CIA outputs
---             and keys and the joystick without any delay (a bit whose joystick line changed less
---             than its rise time plus 4 clock cycles before the sample may have either value); the
---             pins of the socket of C64 port 2 show the scan, those of the other socket stay
---             released (item 11); asserts the timing of the ROM: a scan without a key holds the
---             lines low for 38 C64 cycles, a step of the walk through a column without a pressed key
---             takes 157 C64 cycles (154 for the first column); G_TRACE names a file for the trace of
---             the executed instructions, which run.sh checks against the ROM
---   filter    the five lines of C64 port 2 held low for 5 ms by the program, released, read four
---             cycles later with a released joystick: all released (item 12)
---   timing    the numbers of RESEARCH-board.md section 10 and SPEC.md section 4.2, measured in the
---             model: the write, the change of pa_out, the pin, the sample of the read 4 cycles later;
---             the longest rise time of a released line that the read still sees as high (a sweep);
---             the read 2 cycles after the write (turbo) gets the value from before the pull-down
+--   guard     power-up, then 256 resets of 1 to 200 clock cycles at every phase while a program pulls
+--             all ten lines: a reset that reaches the CIA releases every pin once, at the latest 66
+--             clock cycles after its start; a reset that does not reach the CIA changes no pin
+--   snes      a SNES pad on the Trap Them adapter, Joyride (display-trapthem.s)
+--   multijoy  MultiJoy, Joyride (multijoy.s); G_VARIANT 0 original, 1 Protovision
+--   keypad    the Atari CX21 keypad on C64 port 1, Joyride (keypad-cx21.s, extra_read_pots)
+--   protopad  the handshake of the Protopad (display-protopad.s) and its button groups
+--   kernal    the interrupt of the KERNAL, translated instruction by instruction from the ROM of the
+--             core (every such line is marked "--ROM $<address> <bytes>"), between reads of a
+--             program, with a joystick on C64 port 2 and random keys: every read has to equal
+--             keyboard_ref fed with the devices directly. G_TRACE: file for the trace (romcheck.py)
+--   filter    the lines of port 2 held low for 5 ms, released and read 4 cycles later: released
+--   timing    write of the CIA, change of pa_out, pin and read 4 cycles later, in clock cycles; a
+--             sweep of the rise time; the read 2 cycles after the write (turbo)
 --
--- G_CLK_HZ is the clock of the bench (the PAL core clock by default; NTSC 32,727,273). The debouncer has
--- no mapping of G_GUARD: it runs with the default of its entity, as in framework.vhd. G_KBCHECK false
--- leaves out the check of the outputs of keyboard.vhd in every cycle, so that a mutant of the guard has
--- to be found by the checks of the pins alone.
+-- The debouncer runs with the default of G_GUARD, as in framework.vhd.
 --
 -- done by sy2002 in 2026 and licensed under GPL v3
 ----------------------------------------------------------------------------------
@@ -80,7 +46,7 @@ entity tb_chain is
    generic (
       G_PART     : string   := "snes";
       G_SEED     : positive := 1;
-      G_CLK_HZ   : positive := 31_527_778;
+      G_CLK_HZ   : positive := 31_527_778;  -- PAL core clock; NTSC 32_727_273
       G_FLIP     : natural  := 0;          -- port switcher: 0 off, 1 on
       G_PORT     : natural  := 2;          -- the C64 port of a device on one port
       G_VARIANT  : natural  := 0;          -- multijoy: 0 original, 1 Protovision
@@ -846,7 +812,7 @@ begin
       end procedure;
 
       ---------------------------------------------------------------------------------------------
-      -- guard (item 6)
+      -- guard
       ---------------------------------------------------------------------------------------------
       procedure prog_guard is
          constant C_EPISODES : natural := 256;
@@ -973,7 +939,7 @@ begin
       end procedure;
 
       ---------------------------------------------------------------------------------------------
-      -- snes (item 7): Joyride, display-trapthem.s; xr = 0: port A (C64 port 2), 1: port B (port 1)
+      -- snes: Joyride, display-trapthem.s; xr = 0: port A (C64 port 2), 1: port B (port 1)
       ---------------------------------------------------------------------------------------------
       procedure trapthem(xr : natural; bits : out std_logic_vector(1 to 24)) is
          variable d, yy : natural;
@@ -1049,7 +1015,7 @@ begin
       end procedure;
 
       ---------------------------------------------------------------------------------------------
-      -- multijoy (item 8): Joyride, multijoy.s (G_VARIANT 0) and protovision_multijoy_top (1)
+      -- multijoy: Joyride, multijoy.s (G_VARIANT 0) and protovision_multijoy_top (1)
       ---------------------------------------------------------------------------------------------
       procedure prog_multijoy is
          variable ctrl_ddr, ctrl_pr, data_ddr, data_pr : natural;
@@ -1132,7 +1098,7 @@ begin
       end procedure;
 
       ---------------------------------------------------------------------------------------------
-      -- keypad (item 9): Joyride, read_cx21 and extra_read_pots
+      -- keypad: Joyride, read_cx21 and extra_read_pots
       ---------------------------------------------------------------------------------------------
       procedure prog_keypad is
          variable keys : std_logic_vector(11 downto 0);
@@ -1205,7 +1171,7 @@ begin
       end procedure;
 
       ---------------------------------------------------------------------------------------------
-      -- protopad (item 10): Joyride, display-protopad.s
+      -- protopad: Joyride, display-protopad.s
       ---------------------------------------------------------------------------------------------
       procedure prog_protopad is
          variable xr, got, v : natural;
@@ -1279,7 +1245,7 @@ begin
       end procedure;
 
       ---------------------------------------------------------------------------------------------
-      -- kernal (item 11)
+      -- kernal
       ---------------------------------------------------------------------------------------------
       -- The interrupt of the KERNAL with the keyboard scan, translated from the ROM of the core
       -- (CORE/C64_MiSTerMEGA65/rtl/roms/std_C64.mif, the KERNAL at offset $2000): one statement per
@@ -1829,7 +1795,7 @@ begin
       end procedure;
 
       ---------------------------------------------------------------------------------------------
-      -- filter (item 12)
+      -- filter
       ---------------------------------------------------------------------------------------------
       procedure prog_filter is
          variable got, v : integer;
@@ -1860,7 +1826,7 @@ begin
       end procedure;
 
       ---------------------------------------------------------------------------------------------
-      -- timing (RESEARCH-board.md section 10, SPEC.md section 4.2)
+      -- timing: from a write of the CIA to the next read, in clock cycles
       ---------------------------------------------------------------------------------------------
       procedure prog_timing is
          constant LN : natural := 5 * C_S2;          -- line 0 (up) of the socket of C64 port 2
@@ -1895,7 +1861,7 @@ begin
               ") to rise before the first synchronizer stage takes the value that the CIA reads (the sweep below " &
               "measures it)");
          if d_pa /= 3 or d_smp /= 125 or d_pin /= 124 then
-            err("timing: expected 3, 125 and 124 clock cycles (RESEARCH-board.md section 10, SPEC.md section 4.2)");
+            err("timing: expected 3, 125 and 124 clock cycles");
          end if;
          -- 2. the longest rise time of the released line that this read still sees as high
          for i in SWEEP'range loop

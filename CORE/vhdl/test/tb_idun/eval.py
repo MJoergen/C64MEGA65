@@ -1,21 +1,22 @@
 #!/usr/bin/env python3
-"""Evaluate the logs of tb_idun (see run.sh).
+"""Evaluates the logs of tb_idun (see run.sh).
 
 usage: eval.py <check> <log> [<log> ...]
-  check = green     the code under test: no wrong byte and no start of a wrong handler at any gap of the logs,
-                    every CPU read right, self-check 0, cartridge started, both directions covered, and every
-                    select of a CPU access (/ROML and /IO1 must occur) falls at least one full clk_main_i tick
-                    (the period of the run, tick_fs of the SELW lines) after the last change of an address pin
-                    or of R/W
-          red       negative control (the base): no false start for a gap <= 0; for 0 < gap <= 9 ns the false
-                    starts of the ROM handlers at gap / 10 ns (+-0.05) per read at risk; every wrong byte is
+  check = green     the code under test: no wrong byte and no start of a wrong handler at any gap, every CPU
+                    read right, self-check 0, cartridge started, both directions covered, and every select of
+                    a CPU access (/ROML and /IO1 must occur) falls at least one full tick (tick_fs of the SELW
+                    lines) after the last change of an address pin or of R/W
+          red       negative control (the reference): no false start for a gap <= 0; for 0 < gap <= 9 ns the
+                    ROM handlers start falsely at gap / 10 ns (+-0.05) per read at risk; every wrong byte is
                     right byte OR junk byte (gaps up to 30 ns: beyond 40 ns the wrong handler, which samples the
                     address 40 ns after its start, sees the old address itself)
-          margin    report: the smallest gap with a false start per class; PASS if no false start of a ROM
-                    handler below 25 ns
+          margin    report: the smallest gap with a false start per class; PASS if no ROM handler starts
+                    falsely below 25 ns
           report    tables only, PASS
-A log without observer lines (OBS) or without select statistics (SELW) is a failure for every check.
+A log without observer lines (OBS) or without select statistics (SELW) fails every check.
 Prints the tables and "CHECK <check>: PASS" or "CHECK <check>: FAIL ..."; exit status 0 only on PASS.
+
+done by sy2002 in 2026 and licensed under GPL v3
 """
 import collections
 import sys

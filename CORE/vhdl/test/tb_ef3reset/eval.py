@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Evaluate the IT lines of tb_ef3reset (issue #233).
+"""Evaluates the IT lines of tb_ef3reset (GitHub issue #233).
 
 usage: eval.py <all_it.txt> <expect_quiet 0|1> [<summary.json>]
        eval.py --compare <base summary.json> <new summary.json>
@@ -11,7 +11,9 @@ positions of the first live cycle after the EF3's reset (all 63 cycles of a PAL 
   V     cycle of the CPU's $FFFC fetch relative to L
   M     V - REL: whole cycles from the cycle of the release to the cycle of the fetch (the margin)
 Prints the tables and "RESULT: PASS" / "RESULT: FAIL ..."; with a third argument it also writes a summary
-that --compare puts side by side with another one (base against new)."""
+that --compare puts side by side with another one (base against new).
+
+done by sy2002 in 2026 and licensed under GPL v3"""
 import json, os, re, sys
 from collections import defaultdict
 

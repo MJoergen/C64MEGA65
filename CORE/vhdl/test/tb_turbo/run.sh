@@ -1,42 +1,37 @@
 #!/usr/bin/env bash
-# Runner for the turbo-mode benches (issue #87, doc/dev-turbo/TURBO-SPEC.md section 6,
-# doc/dev-turbo/TEST-PLAN.md section 2).
+# Turbo mode benches (GitHub issue #87), see README.md
 #
 #   CORE/vhdl/test/tb_turbo/run.sh [baseline|d6048db|new|smart|static|all] [--keep]
 #
-#   baseline  core bench (tb_turbo_core) on the baseline sources (git show of c1ddab15 = branch
-#             reu1764, the Expansion Port of WIP-V6-A24X4 without the turbo work, and of the submodule
-#             at 98492d1 with the VIC-II of 1d3585b), plus the latency mutants: S1-S5, S7, I5, I6, data integrity of
-#             every source at its real latency, and F2 must be REPRODUCED (real-cartridge accesses
-#             directly after turbo accesses, short pin time, wrong data with a 150 ns cartridge)
-#   d6048db   baseline versus baseline + upstream d6048db (S8): per-clock traces must be identical
-#   new       core bench on the working tree; same checks, but F2 must be GONE; I1: the per-clock
-#             trace with turbo Off equals the baseline trace; latency mutants on the new sources
-#   smart     tb_turbo_smart: the Smart detector process of CORE/vhdl/main.vhd (the copy in the
-#             bench must equal the text between the marker lines), two clock speeds, two mutants
-#   static    GHDL analysis of main.vhd, mega65.vhd and the core files, working tree versus
-#             baseline: no new errors or warnings
+#   baseline  core bench (tb_turbo_core) on the baseline sources (below) plus the latency mutants:
+#             S1-S5, S7, I5, I6, the data of every source at its real latency, and the faults of the
+#             baseline in turbo must show (F2: a hardware cartridge access right after a turbo access,
+#             short pin time, wrong data with a 150 ns cartridge)
+#   d6048db   baseline against baseline + upstream d6048db (S8): the traces must be identical
+#   new       core bench on the working tree, the same checks, but F2 must be gone; I1: with the turbo
+#             Off the trace of every clock equals the one of the baseline; latency mutants
+#   smart     tb_turbo_smart: the Smart detector of CORE/vhdl/main.vhd (the copy in the bench must equal
+#             the text between the marker lines), two clock speeds, two mutants
+#   static    GHDL analysis of main.vhd, mega65.vhd and the core files, working tree against baseline:
+#             no new errors or warnings
 #   all       everything above (default)
 #   --keep    keep the build directory (logs, traces) and print its path
 #
-# Environment: NVC (default /usr/local/bin/nvc, 1.21; the core bench uses VHDL-2008 external
-# names, which GHDL 5.1.1 cannot elaborate), GHDL (default /usr/local/bin/ghdl, static target),
-# JOBS (parallel simulations, default 2, max 4); MAIN (the main.vhd under test, default the working
-# tree's) and CORE_VHD (the bench, default tb_turbo_core.vhd next to this script): for mutants, both
-# changed in the same way, so that the copied blocks still match.
-# Prints every bench result and a final "RESULT: PASS" or "RESULT: FAIL ..." line; exit status 0
-# only on PASS. Build products go to a temporary directory.
+# Environment: NVC (default /usr/local/bin/nvc; the core bench uses VHDL-2008 external names, which
+# GHDL 5.1 cannot elaborate), GHDL (default /usr/local/bin/ghdl, for static), JOBS (parallel
+# simulations, default 2, at most 4), MAIN and CORE_VHD (another main.vhd and core bench, for mutants:
+# change both in the same way, so that the copied blocks still match). Needs a clone with history.
+# Ends with "RESULT: PASS" (exit status 0) or "RESULT: FAIL ...".
+#
+# done by sy2002 in 2026 and licensed under GPL v3
 set -u
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 REPO="$(cd "$HERE/../../../.." && pwd -P)"
 SUB="$REPO/CORE/C64_MiSTerMEGA65"
-# The baseline is the tree without the turbo work that has the Expansion Port of this tree: branch
-# reu1764 (WIP-V6-A24X4: selects one tick after the address, quiet port in reset, issue #259/#233),
-# submodule 98492d1 (dma_grace, unconnected here). Until the merge of reu1764 into develop it was the
-# merge base 55918e6 / 650c6b5, whose port had neither.
-# The VIC-II of the baseline is the one of the VIC-II fix of issue #260 (submodule 1d3585b, a commit that
-# changes only rtl/video_vicII_656x.vhd and is not turbo work): it changes the VIC-II's fetches in NTSC, so
-# that I1 in NTSC compares the turbo work alone. In PAL the trace is the same with either VIC-II file.
+# The baseline: the core without the turbo, with the Expansion Port of this tree (selects one tick after
+# the address, quiet port in reset, issues #259 and #233); submodule 98492d1 (dma_grace, unconnected here).
+# Its VIC-II is the one of issue #260 (1d3585b, changes only the NTSC fetches), so that I1 in NTSC compares
+# the turbo alone.
 MAIN_REV=c1ddab15
 SUB_REV=98492d1
 VIC_REV=1d3585b
@@ -358,7 +353,7 @@ if want static; then
          if [ $v = base ]; then git -C "$REPO" show "$MAIN_REV:CORE/vhdl/$f.vhd" > "$L/$f.vhd"
          else cp "$REPO/CORE/vhdl/$f.vhd" "$L/$f.vhd"; fi
       done
-      "$G" -a $F --work=xpm --workdir="$L/xpm" "$REPO/doc/dev-ntsc/tools/stubs/xpm_vcomponents.vhd" > /dev/null 2>&1
+      "$G" -a $F --work=xpm --workdir="$L/xpm" "$REPO/CORE/vhdl/test/common/stubs/xpm_vcomponents.vhd" > /dev/null 2>&1
       "$G" -a $F --workdir="$L/lib" -P"$L/xpm" "$REPO/M2M/QNICE/vhdl/tools.vhd" "$REPO/M2M/vhdl/av_pipeline/video_modes_pkg.vhd" \
          "$REPO/CORE/vhdl/globals.vhd" "$L/vdrives_pkg.vhd" "$REPO/M2M/vhdl/controllers/HDMI/types_pkg.vhd" \
          "$REPO/CORE/vhdl/c1581_error_led.vhd" > /dev/null 2>&1

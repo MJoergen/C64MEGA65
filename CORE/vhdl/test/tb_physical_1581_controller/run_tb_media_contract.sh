@@ -1,43 +1,29 @@
 #!/usr/bin/env bash
 # --------------------------------------------------------------------------------------------------
-# run_tb_media_contract.sh -- media state of the physical 1581 controller (issues #90 and #257)
+# run_tb_media_contract.sh: the media state of the internal 1581 controller (GitHub issue #257)
 #
 #   CORE/vhdl/test/tb_physical_1581_controller/run_tb_media_contract.sh [--keep]
 #
-# Runs tb_physical_1581_media_contract.vhd against physical_1581_controller.vhd (READY with the
-# first index edge of a motor-on interval, independent of the disk-change latch, falling after
-# 500 ms of settled time without an index edge; the latch itself; Read Address without sector 11;
-# no read and no write gate after a disk was taken out while READY is still up), then against 31
-# mutants of the controller, each of which the bench has to reject:
+# Runs tb_physical_1581_media_contract.vhd on physical_1581_controller.vhd (READY, the disk change
+# latch, Read Address without sector 11, no read and no write after a disk was pulled while READY
+# is still up), then on mutants of the controller that the bench has to reject:
 #
-#   READY   gated by the change latch; only after two edges; from an edge that arrived while the
-#           motor was off; at motor-on without an edge (unchanged medium); kept at motor-off (the
-#           flag, the level); kept on disable; dropped by a step; dropped by a raw change while the
-#           motor runs; dropped for one clock at every edge
-#   stale   no drop when the edges stop; a drop for one clock only; an edge that does not restart
-#           the interval; an interval that is 3 percent too long
-#   latch   following the raw line; cleared by the release of the raw line; cleared by an index
-#           edge
-#   moving  the time of a step and of the settle time after it counted (no suspension); the
-#           interval held during a step but not started anew after it; a suspension that ends
-#           only with the next index edge; a suspension while the step engine works but not in
-#           the settle time; one in the settle time but not while the step engine works; an index
-#           edge ignored during a step; READY that cannot rise while the head moves; the drop held
-#           back until the head rests, with the moving time counted; a suspension also while a
-#           step is deferred or the side settles
-#   inputs  of the rule that the clocked reference of the bench takes from the controller itself:
-#           head_settled left low after reset and disable; the settle time one clock and 40
-#           clocks short
-#   guards  the read engine that does not abort on the level of the disk-change line; the write
-#           engine that does not abort when READY falls
+#   READY   gated by the latch, two edges, an edge from motor-off time, no edge, kept at motor
+#           off or disable, dropped by a step, by the change line or for one clock at an edge
+#   stale   no drop, a drop for one clock, an edge that does not restart the count, 3 % too long
+#   latch   follows the line, cleared by its release, cleared by an index edge
+#   moving  variants of the settled-time rule: no suspension, no restart, wrong conditions,
+#           index ignored or READY blocked while the head moves, deferred drop
+#   inputs  of the reference: head_settled low after reset and disable, settle time 1 and 40 short
+#   guards  a read that does not end on the change line, a write that does not end without READY
 #
-# The reference runs with nvc and, for comparison, with GHDL (both have to pass, at the same end
-# time); the mutants run with nvc. SIM=ghdl runs everything with GHDL; without nvc that is the
-# default. JOBS (default 1) is the number of simulations at the same time.
-#
+# The bench runs with nvc and GHDL (both have to pass with the same end time), the mutants with
+# nvc. SIM=ghdl runs everything with GHDL (the default without nvc). JOBS (default 1) is the number
+# of simulations at the same time. --keep keeps the build directory. Needs GHDL 5.1.1 ($GHDL,
+# default /usr/local/bin/ghdl), nvc 1.21 ($NVC) if there, python3. About 40 min with JOBS=1.
 # Ends with "RESULT: PASS" (exit status 0) or "RESULT: FAIL ..." (exit status 1).
-# Requirements: GHDL 5.1.1 (/usr/local/bin/ghdl or $GHDL), nvc 1.21 (or $NVC) if present, python3.
-# Runtime with JOBS=1: 40 minutes, 16 of them for the GHDL reference (measured on a busy machine).
+#
+# done by sy2002 in 2026 and licensed under GPL v3
 # --------------------------------------------------------------------------------------------------
 
 set -u
@@ -180,7 +166,7 @@ M = [
     (DECL, DECL + "\n  signal chg_prev_m : std_logic := '0';"),
     (LATCH, "        chg_prev_m <= change_c;\n        if change_c = '1' then\n          change_latched <= '1';\n        elsif chg_prev_m = '1' then\n          change_latched <= '0';\n        end if;\n")]),
  ("latch_cleared_by_index", [(EDGE, EDGE + "            if change_c = '0' then change_latched <= '0'; end if;\n")]),
- # the rule for a moving head (issue #257, part E)
+ # the rule for a moving head (issue #257)
  ("moving_no_suspension", [(SUSP, "")]),
  ("moving_suspension_without_restart", [(SUSP, SUSP.replace("            idx_gap_cnt <= (others => '0');\n", "            null;\n"))]),
  ("moving_suspension_until_index", [

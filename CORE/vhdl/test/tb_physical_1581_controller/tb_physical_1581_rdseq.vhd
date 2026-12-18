@@ -1,29 +1,25 @@
 -------------------------------------------------------------------------------
--- tb_physical_1581_rdseq.vhd
+-- tb_physical_1581_rdseq.vhd: how fast the DOS fills its track cache
 --
--- Sequential-read latency of the physical internal 1581 (issue #257): the
--- controller, the production read FIFO and the mechanism model, driven the way
--- the stock 1581 DOS fills its track cache through the WD1772 front end
--- (fdc1772.v, delivery v2):
---   * Read Address, then Read Sector R+1 .. R, wrapping 10 -> 1 (ROM $C900),
---   * the front end releases a sector only after the controller's clean done
---     (CRC quarantine) and then presents it at disk pace, one byte per
---     byte-time (252 ticks of the 7.88 MHz WD clock enable),
---   * BUSY drops one byte-time after the last byte, and the DOS issues the
---     next Read Sector G_GAP_US later (measured on the genuine ROM: 66 to
---     67.5 us between two Read Sectors, 93.5 us at the wrap from sector 10
---     to sector 1, 2.26 ms after a Read Address).
--- The bench checks every presented byte against the golden disk and reports
--- how long the G_NSEC sectors took, how many of them the controller served
--- from its read-ahead buffer (diag_rd_ahead_o), how many adoptions it gave up
--- (diag_rd_ahead_drop_o) and how many sectors waited for the next revolution.
--- A real 1581 reads a track side in little more than one revolution;
--- G_MAX_MS /= 0 makes the bench fail if the fill takes longer than that many
--- milliseconds.
+-- Real RTL: physical_1581_controller and physical_1581_rdfifo (production
+-- depth). Model: mech_model_1581. The bench plays the 1581 DOS behind
+-- fdc1772.v: a Read Address, then Read Sector R+1, R+2, ... with the wrap from
+-- 10 to 1 (ROM $C900); each sector is presented at disk pace after its done,
+-- BUSY drops one byte time after the last byte, and the next command comes
+-- G_GAP_US later (the genuine ROM needs 66 to 67.5 us, 93.5 us at the wrap,
+-- 2.26 ms after a Read Address). Every byte is compared with the golden disk.
+-- The report line "RDSEQ: ..." gives the time of the G_NSEC sectors, how many
+-- came from the read-ahead buffer, the dropped adoptions and the sectors that
+-- waited a revolution. G_MAX_MS /= 0 fails a fill that takes longer (a real
+-- 1581 needs little more than one revolution); G_GAP_US moves the request
+-- through every phase of the next record.
+-- Details: doc/developers/the-1581-book.md, section "The read-ahead buffer"
 --
--- G_GAP_US moves the request through every phase of the following record
--- (before its ID, inside the ID, in the gap, inside the data field, after the
--- data field): whatever the phase, the data must be the golden sector.
+-- Run: analyze as reg_setup.sh of regression_1581 does, then for example
+--   ghdl --elab-run --std=08 --workdir=B tb_physical_1581_rdseq -gG_MAX_MS=260 --assert-level=error
+-- Result: "ALL TESTS PASSED", errors are reported as "FAIL: ...".
+--
+-- done by sy2002 in 2026 and licensed under GPL v3
 -------------------------------------------------------------------------------
 library ieee;
 use ieee.std_logic_1164.all;
@@ -174,8 +170,8 @@ begin
       wait for 160 ns;                          -- done toggle through the WD's synchronizer
     end procedure;
 
-    -- the WD front end's paced presentation of n bytes; cmp = compare with
-    -- the golden sector (cyl, side 0, secn)
+    -- the WD front end presents n bytes at disk pace; cmp = compare with the
+    -- golden sector (cyl, side 0, secn)
     procedure wd_present(n : integer; cmp : boolean; cyl, secn : integer) is
       variable t0 : time;
     begin
