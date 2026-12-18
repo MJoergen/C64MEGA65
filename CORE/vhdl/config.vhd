@@ -87,8 +87,12 @@ constant CORE_VERSION : string := "WIP-V6-A32";
 -- window contains the amount of pages, so each zero-terminated string can be up to 4095 bytes = 4094 characters long.
 --
 -- The text does not touch the frame: A line has at most 42 characters including the space at its beginning, and the
--- text uses the lines 2 to 30. The help pages mention menu items, default keys and file names, so after you changed
--- a page or the menu, run M2M/rom/tests/help_test.py.
+-- text uses the lines 2 to 30. The line of a page that contains == is its title and is shown in yellow.
+--
+-- The first help page shows the version and the name of the config file. Both are built from CORE_VERSION, so they
+-- follow every alpha, beta and release without an edit: do not write them into a page as fixed text. The help pages
+-- also mention menu items, default keys and file names, so after you changed a page or the menu, run
+-- M2M/rom/tests/help_test.py.
 
 constant SCR_WELCOME : string :=
 
@@ -146,19 +150,19 @@ constant HELP_2 : string :=
 
    "\n Keys ================================ 2/7\n\n" &
 
-   " In the menu -----------------------------\n" &
+   " In the menu:\n" &
    " Help               Open or close the menu\n" &
    " Cursor left/right  First or last line\n" &
    " Space              Eject disk or CRT\n" &
    " Run/Stop           Back or close the menu\n\n" &
 
-   " In the file browser ---------------------\n" &
+   " In the file browser:\n" &
    " Cursor left/right  Page up or down\n" &
    " Enter              Open, mount or load\n" &
    " Run/Stop           Cancel\n" &
    " F1 / F3            Bottom / back SD card\n\n" &
 
-   " While the C64 is running ----------------\n" &
+   " While the C64 is running:\n" &
    " F9                 Freeze (for CRT files)\n" &
    " F10 (Shift+F9)     Load CRT\n" &
    " F11                Mount drive 8\n" &
@@ -178,8 +182,7 @@ constant HELP_3 : string :=
 
    "\n Disk drives ========================= 3/7\n\n" &
 
-   " Drive Settings --------------------------\n" &
-   " Drive 8 and drive 9 can each be:\n" &
+   " Drive Settings, for drive 8 and 9:\n" &
    " Disk Image     D64 (1541) or D81 (1581)\n" &
    "   If mounted   On while a disk is mounted\n" &
    "   Always       Always on. Some programs\n" &
@@ -193,30 +196,30 @@ constant HELP_3 : string :=
    " reset ejects the disks. To keep them,\n" &
    " switch off ""Unmount on reset"".\n\n" &
 
-   " Drive LED -------------------------------\n" &
+   " Drive LED:\n" &
    " Green          Reading or writing\n" &
    " Blinking       Disk error\n" &
    " Yellow         Saving to the SD card. Do\n" &
    "                not switch off, reset or\n" &
    "                remove the card.\n\n" &
 
-   " Real drives and printers ----------------\n" &
+   " Real drives and printers:\n" &
    " Select ""IEC: Use hardware port"". If your\n" &
    " drive is number 8, set drive 8 to Off.\n" &
 
-   "\n Cursor left/right: Page      Space: Close";
+   "\n\n Cursor left/right: Page      Space: Close";
 
 constant HELP_4 : string :=
 
    "\n Cartridges and REU ================== 4/7\n\n" &
 
-   " Real cartridges -------------------------\n" &
+   " Real cartridges:\n" &
    " Select ""Use hardware slot"". Insert and\n" &
    " remove them only while the MEGA65 is off.\n" &
    " MEGA65s built before 2024 might need a\n" &
    " newer MEGA65 core in slot 0.\n\n" &
 
-   " Cartridge files (CRT) -------------------\n" &
+   " Cartridge files (CRT):\n" &
    " CRT:<Load> starts a cartridge. Space on\n" &
    " this line ejects it. Games cannot save\n" &
    " into a CRT file.\n\n" &
@@ -225,12 +228,12 @@ constant HELP_4 : string :=
    " Final Cartridge III or a Super Snapshot,\n" &
    " F9 is the freeze button.\n\n" &
 
-   " Simulate 1750 REU 512KB -----------------\n" &
+   " Simulate 1750 REU 512KB:\n" &
    " A RAM expansion for GEOS and some games.\n" &
    " Many other programs crash with it, so\n" &
    " switch it off again after use.\n\n" &
 
-   " Advanced Settings > RR-Net --------------\n" &
+   " Advanced Settings > RR-Net:\n" &
    " Connects the C64 to your network. Switch\n" &
    " it on for network software only.\n" &
 
@@ -240,11 +243,11 @@ constant HELP_5 : string :=
 
    "\n Picture ============================= 5/7\n\n" &
 
-   " HDMI Display Mode -----------------------\n" &
+   " HDMI Display Mode:\n" &
    " 16:9 is right for most displays. 4:3 and\n" &
    " 5:4 are for displays of that shape.\n\n" &
 
-   " HDMI Frame Sync -------------------------\n" &
+   " HDMI Frame Sync:\n" &
    " A PAL C64 makes 50.12 pictures a second,\n" &
    " HDMI only 50. One of them has to adapt:\n" &
    " Flicker-free  The C64 adapts. Smooth.\n" &
@@ -254,14 +257,14 @@ constant HELP_5 : string :=
    "               VGA, but HDMI shows a tear\n" &
    "               line every 8 seconds.\n\n" &
 
-   " VGA -------------------------------------\n" &
+   " VGA:\n" &
    " Set HDMI Frame Sync to Off (or Raw).\n" &
    " Otherwise the picture can flicker.\n" &
    " The 15 kHz modes are for old TVs and RGB\n" &
    " monitors. Select the mode first and only\n" &
    " then connect: ""Standard"" can damage them.\n\n" &
 
-   " Model > PAL or NTSC ---------------------\n" &
+   " Model > PAL or NTSC:\n" &
    " European games and demos need PAL, some\n" &
    " American games NTSC. The C64 resets when\n" &
    " you change it.\n" &
@@ -272,7 +275,7 @@ constant HELP_6 : string :=
 
    "\n Sound and speed ===================== 6/7\n\n" &
 
-   " SID -------------------------------------\n" &
+   " SID:\n" &
    " 6581 is right for classic games, 8580 for\n" &
    " most music and demos made after 2000.\n" &
    " Stereo needs music made for two SIDs.\n\n" &
@@ -281,7 +284,7 @@ constant HELP_6 : string :=
    " L: 6581 R: 8580, ""Same as left SID port"".\n" &
    " Headphones: Volume > Stereo > Wide Stereo\n\n" &
 
-   " Model > Turbo mode ----------------------\n" &
+   " Model > Turbo mode:\n" &
    " C128       Speeds up programs that know\n" &
    "            the fast mode of a C128. Most\n" &
    "            others run as usual.\n" &
@@ -291,7 +294,7 @@ constant HELP_6 : string :=
    "            too fast or crash.\n" &
    " Caps Lock  Smart 4x on / off\n\n" &
 
-   " Kernal > JiffyDOS -----------------------\n" &
+   " Kernal > JiffyDOS:\n" &
    " Loads much faster. Buy it and put these\n" &
    " files into /c64 (see the user's guide):\n" &
    " jd-c64.bin    Always needed\n" &
@@ -304,29 +307,29 @@ constant HELP_7 : string :=
 
    "\n If something does not work ========== 7/7\n\n" &
 
-   " A program crashes or runs too fast ------\n" &
+   " A program crashes or runs too fast:\n" &
    " Caps Lock is the turbo key: Is it off?\n" &
    " Switch off Turbo, REU, RR-Net, JiffyDOS\n" &
    " and the GEOS clock. Remove the cartridge.\n\n" &
 
-   " A game or demo does not run -------------\n" &
+   " A game or demo does not run:\n" &
    " Try ""CIA: Use 8521 (C64C)"", NTSC and the\n" &
    " drive mode ""Disk Image: Always"".\n\n" &
 
-   " A program survives the reset ------------\n" &
+   " A program survives the reset:\n" &
    " Hold the reset button for 1.5 seconds:\n" &
    " The power LED turns blue. With a real\n" &
    " cartridge, switch off and on instead.\n\n" &
 
-   " The joystick does not work --------------\n" &
+   " The joystick does not work:\n" &
    " Most games use port 2. ""Flip joystick\n" &
    " ports"" swaps the two ports.\n\n" &
 
-   " The mouse or a paddle does not work -----\n" &
+   " The mouse or a paddle does not work:\n" &
    " An Amiga mouse and Atari CX30 paddles\n" &
    " must be selected in Advanced Settings.\n\n" &
 
-   " The core forgets your settings ----------\n" &
+   " The core forgets your settings:\n" &
    " The config file must be in /c64 (page 1).\n" &
    " Close the menu before you switch off.\n" &
 
