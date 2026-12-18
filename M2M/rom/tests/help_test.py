@@ -8,7 +8,8 @@ Test of the built-in help pages ("About & Help", HELP_* in config.vhd).
 
    * layout: one empty character between the text and the frame on all four
      sides, also for the welcome screen; one title line per page, with "=="
-     and the page number; the footer in the same line on every page
+     and the page number; no lines of dashes; the footer in the same line on
+     every page
    * content: the menu items that the pages mention exist, at the place in
      the menu that the pages give (NAMES); the default shortcut keys, the
      defaults of the drives, the folder and the file names are right
@@ -18,17 +19,22 @@ Test of the built-in help pages ("About & Help", HELP_* in config.vhd).
 
 2. Other versions. The same checks with the version names of VERSIONS in
    place of CORE_VERSION: the first page shows the version and the name of
-   the config file, and both have to follow CORE_VERSION without an edit.
+   the config file, and both have to follow CORE_VERSION without an edit. No
+   page may still show the old version then.
 
 3. The title color. The script cuts _WHS_TITLE out of whs.asm and runs it in
    the QNICE emulator on every page and on a few made-up pages. The devices
    are in RAM, and behind every write through a register a trap acts like the
-   hardware: the attribute RAM gets the write only while it is selected. One
-   line of the screen has to get the title color, the line with "==", and the
+   hardware: the 4k window shows the device and the window that are selected,
+   and the attribute RAM gets a write only while it is selected. One line of
+   the screen has to get the title color, the first one with "==", and the
    registers, the device and the 4k window have to be as before the call.
+   Static checks: WHS_SHOW_PAGES calls _WHS_TITLE after the screen was
+   cleared and before the page is printed, and SCR$PRINTSTR, whose rules for
+   new lines _WHS_TITLE follows, is the one that this test knows.
 
-Then it applies mutants to config.vhd and to _WHS_TITLE; each one must be
-caught.
+Then it applies mutants to config.vhd, to _WHS_TITLE and to its call; each
+one must be caught.
 
 Usage:  python3 help_test.py [--show] [--no-mutants]
         --show prints the pages
@@ -38,6 +44,7 @@ Needs:  ghdl (or the path of it in the environment variable GHDL) and the
 done by sy2002 in 2026 and licensed under GPL v3
 """
 
+import hashlib
 import os
 import re
 import shutil
@@ -51,6 +58,8 @@ import warnings_test as W           # instrumentation of the extracted code
 CONFIG = os.path.join(M.REPO, "CORE", "vhdl", "config.vhd")
 GLOBALS = os.path.join(M.REPO, "CORE", "vhdl", "globals.vhd")
 WHS = os.path.join(M.REPO, "M2M", "rom", "whs.asm")
+SCREEN = os.path.join(M.REPO, "M2M", "rom", "screen.asm")
+PRINTSTR = "bfff70f3a995fea4"           # see check_printstr
 EMULATOR = os.path.join(W.QNICE, "emulator", "qnice")
 MONITOR = os.path.join(W.QNICE, "monitor", "monitor.out")
 GHDL = os.environ.get("GHDL") or shutil.which("ghdl")
@@ -58,7 +67,7 @@ GHDL = os.environ.get("GHDL") or shutil.which("ghdl")
 # The window has 45 x 33 characters including the frame (SHELL_M_DXDY)
 DX, DY = 45, 33
 FIRST_LINE, LAST_LINE, LAST_COL = 2, DY - 3, DX - 3
-VERSIONS = ("V6", "WIP-V6-A99X99")
+VERSIONS = ("V0", "WIP-V0-A00X00")      # a short and a long one that no core has
 GUIDE = "https://c64.mega65.org"
 
 # What the pages say without quotes, and the menu lines that it stands for:
@@ -214,8 +223,10 @@ def check_pages(config, raw=None):
                 continue
             if not all(32 <= ord(c) < 127 and c != "\\" for c in line):
                 bad(y, "unexpected character")
-            if line[0] != " " or len(line.rstrip()) > LAST_COL or not FIRST_LINE <= y <= LAST_LINE:
+            if line[0] != " " or len(line) > LAST_COL or not FIRST_LINE <= y <= LAST_LINE:
                 bad(y, "touches the frame")
+            if "---" in line:
+                bad(y, "a line of dashes")
         titles = [line for line in lines if "==" in line]
         if num == 0:
             if titles:
@@ -301,18 +312,25 @@ def check_pages(config, raw=None):
 # ---------------------------------------------------------------------------
 
 def check_versions(config):
-    """check_pages with other values of CORE_VERSION"""
+    """check_pages with other values of CORE_VERSION; a version that is fixed
+    text stays on its page"""
     src, err = open(config, encoding="latin-1").read(), []
     rx = re.compile(r'(constant\s+CORE_VERSION\s*:\s*string\s*:=\s*")[^"]*(")')
     if len(rx.findall(src)) != 1:
         return ["CORE_VERSION not found in config.vhd"]
+    real = constant(config, "CORE_VERSION")
     work = tempfile.mkdtemp(prefix="help_test_")
     try:
         path = os.path.join(work, "config.vhd")
         for version in VERSIONS:
             with open(path, "w", encoding="latin-1") as f:
                 f.write(rx.sub(lambda m: m.group(1) + version + m.group(2), src))
-            err += ["with CORE_VERSION %s: %s" % (version, e) for e in check_pages(path)[1]]
+            raw = read_pages(path)
+            found = check_pages(path, raw)[1]
+            if real not in version:
+                found += ["%s still shows %s" % ("page %d" % n if n else "the welcome screen", real)
+                          for n, text in enumerate(raw) if real in text]
+            err += ["with CORE_VERSION %s: %s" % (version, e) for e in found]
     finally:
         shutil.rmtree(work, ignore_errors=True)
     return err
@@ -335,6 +353,7 @@ PAGES_FW = [
     " =\\= and =\r=\\n\\\\n ==",
     " ends with a backslash \\",
     " no title = here\\n nor = = here",
+    " the first one ==\\n not this one ==",
 ]
 
 TESTBED = r"""
@@ -351,6 +370,8 @@ TB_BADW             .EQU 0xB004     ; writes into the window that are wrong
 TB_PTR              .EQU 0xB005     ; next entry of TB_CASES
 TB_SP               .EQU 0xB006
 TB_SR               .EQU 0xB007
+TB_PDEV             .EQU 0xB008     ; device and 4k window that show the..
+TB_PSEL             .EQU 0xB009     ; ..page of this case
 M2M$RAMROM_DATA     .EQU 0xC000
 TB_WIN_END          .EQU 0xD000
 TB_ATR              .EQU 0xD000
@@ -358,9 +379,8 @@ TB_ATR_SIZE         .EQU 0x0800
 TB_COPY             .EQU 0xE000
 M2M$VRAM_ATTR       .EQU {vram_attr}
 M2M$SA_COL_TTLE     .EQU {col_ttle}
+M2M$CONFIG          .EQU {config}
 TB_STD              .EQU {col_std}
-TB_CONFIG           .EQU {config}
-TB_SEL              .EQU 0x1100
 
                 .ORG    0x8000
 
@@ -375,20 +395,20 @@ TB_NEXT         MOVE    TB_PTR, R0
                 MOVE    @R0, R1
                 MOVE    @R1++, R2               ; R2: page of this case
                 RBRA    TB_END, Z
+                MOVE    TB_PDEV, R3             ; its device and 4k window
+                MOVE    @R1++, @R3
+                MOVE    TB_PSEL, R3
+                MOVE    @R1++, @R3
                 MOVE    R1, @R0
 
-                ; the window and its copy: zeros, then the page
-                MOVE    M2M$RAMROM_DATA, R3
+                ; the copy of the page: zeros, then the page
                 MOVE    TB_COPY, R4
                 MOVE    0x1000, R5
-TB_CLR          MOVE    0, @R3++
-                MOVE    0, @R4++
+TB_CLR          MOVE    0, @R4++
                 SUB     1, R5
                 RBRA    TB_CLR, !Z
-                MOVE    M2M$RAMROM_DATA, R3
                 MOVE    TB_COPY, R4
-TB_CPY          MOVE    @R2, @R3++
-                MOVE    @R2++, @R4++
+TB_CPY          MOVE    @R2++, @R4++
                 RBRA    TB_CPY, !Z
 
                 MOVE    TB_ATR, R3
@@ -397,10 +417,13 @@ TB_ATRCLR       MOVE    TB_STD, @R3++
                 SUB     1, R5
                 RBRA    TB_ATRCLR, !Z
 
-                MOVE    M2M$RAMROM_DEV, R3      ; the page is selected
-                MOVE    TB_CONFIG, @R3
-                MOVE    M2M$RAMROM_4KWIN, R3
-                MOVE    TB_SEL, @R3
+                MOVE    TB_PDEV, R3             ; the page is selected
+                MOVE    M2M$RAMROM_DEV, R4
+                MOVE    @R3, @R4
+                MOVE    TB_PSEL, R3
+                MOVE    M2M$RAMROM_4KWIN, R4
+                MOVE    @R3, @R4
+                RSUB    TB_MAPWIN, 1
                 MOVE    TB_BADW, R3
                 MOVE    0, @R3
 
@@ -525,16 +548,68 @@ S_BLANK         .ASCII_W " "
 S_END           .ASCII_W "END\n"
 
 ; ----------------------------------------------------------------------------
+; The 4k window shows what is selected: the page (TB_PDEV, TB_PSEL), the
+; attribute RAM (M2M$VRAM_ATTR, window 0), or nothing. Keeps all registers.
+; ----------------------------------------------------------------------------
+TB_MAPWIN       MOVE    R0, @--SP
+                MOVE    R1, @--SP
+                MOVE    R2, @--SP
+                MOVE    R3, @--SP
+                MOVE    R4, @--SP
+                MOVE    M2M$RAMROM_DATA, R0     ; R0: runs through the window
+                MOVE    0x1000, R2              ; R2: words to go
+                MOVE    M2M$RAMROM_DEV, R1
+                MOVE    @R1, R1                 ; R1: selected device
+                MOVE    M2M$RAMROM_4KWIN, R3
+                MOVE    @R3, R3                 ; R3: selected window
+                MOVE    TB_PDEV, R4
+                CMP     @R4, R1
+                RBRA    _TBM_ATR, !Z
+                MOVE    TB_PSEL, R4
+                CMP     @R4, R3
+                RBRA    _TBM_ATR, !Z
+                MOVE    TB_COPY, R4             ; the page
+_TBM_PAGE       MOVE    @R4++, @R0++
+                SUB     1, R2
+                RBRA    _TBM_PAGE, !Z
+                RBRA    _TBM_RET, 1
+_TBM_ATR        CMP     M2M$VRAM_ATTR, R1
+                RBRA    _TBM_NONE, !Z
+                CMP     0, R3
+                RBRA    _TBM_NONE, !Z
+                MOVE    TB_ATR, R4              ; the attribute RAM..
+                MOVE    TB_ATR_SIZE, R2
+_TBM_ATR_1      MOVE    @R4++, @R0++
+                SUB     1, R2
+                RBRA    _TBM_ATR_1, !Z
+                MOVE    0x1000, R2              ; ..and nothing behind it
+                SUB     TB_ATR_SIZE, R2
+_TBM_NONE       MOVE    0, @R0++
+                SUB     1, R2
+                RBRA    _TBM_NONE, !Z
+_TBM_RET        MOVE    @SP++, R4
+                MOVE    @SP++, R3
+                MOVE    @SP++, R2
+                MOVE    @SP++, R1
+                MOVE    @SP++, R0
+                RET
+
+; ----------------------------------------------------------------------------
 ; The trap behind every write through a register in the extracted code. The
-; entries push SR and R0 and load R0 with the address of the write. A write
-; into the window reaches the attribute RAM if it is selected, with the 4k
-; window 0; every other write into the window is counted in TB_BADW. Then
-; the window shows the page again, as the hardware does.
+; entries push SR and R0 and load R0 with the address of the write. After a
+; write to the device or to the window register, the window shows what is
+; selected now. A write into the window reaches the attribute RAM if it is
+; selected, with the 4k window 0; every other write into the window is
+; counted in TB_BADW and has no effect.
 ; ----------------------------------------------------------------------------
 {trap_entries}
 
 _TBW_COMMON     MOVE    R1, @--SP
                 MOVE    R2, @--SP
+                CMP     M2M$RAMROM_DEV, R0
+                RBRA    _TBW_MAP, Z
+                CMP     M2M$RAMROM_4KWIN, R0
+                RBRA    _TBW_MAP, Z
                 CMP     M2M$RAMROM_DATA, R0
                 RBRA    _TBW_RET, N             ; below the window
                 CMP     TB_WIN_END, R0
@@ -549,14 +624,12 @@ _TBW_COMMON     MOVE    R1, @--SP
                 RBRA    _TBW_BAD, !Z
                 CMP     TB_ATR_SIZE, R1
                 RBRA    _TBW_BAD, !N            ; behind the attribute RAM
-                MOVE    R1, R2
-                ADD     TB_ATR, R2
-                MOVE    @R0, @R2
-                RBRA    _TBW_FIX, 1
+                ADD     TB_ATR, R1
+                MOVE    @R0, @R1
+                RBRA    _TBW_RET, 1
 _TBW_BAD        MOVE    TB_BADW, R2
                 ADD     1, @R2
-_TBW_FIX        ADD     TB_COPY, R1
-                MOVE    @R1, @R0
+_TBW_MAP        RSUB    TB_MAPWIN, 1
 _TBW_RET        MOVE    @SP++, R2
                 MOVE    @SP++, R1
                 MOVE    @SP++, R0
@@ -571,7 +644,10 @@ _TBW_RET        MOVE    @SP++, R2
 ; ----------------------------------------------------------------------------
 ; The pages
 ; ----------------------------------------------------------------------------
-TB_CASES        .DW     {cases}, 0
+; per case: the page, its device and its 4k window
+TB_CASES
+{cases}
+                .DW     0
 {pages}
 """
 
@@ -612,11 +688,15 @@ def check_title(raw, code=None):
         if not os.path.exists(tool):
             raise RuntimeError("%s is missing: build the QNICE tools, see README.md" % tool)
     texts = list(raw) + PAGES_FW
+    # device and 4k window of each page: the real ones for the real pages; the
+    # made-up pages are on two devices, with a window of their own each
+    config = W.asm_equ(W.MSYSDEF, "M2M$CONFIG")
+    where = [(config, 0x1000 if n == 0 else 0x1100 + n - 1) if n < len(raw) else
+             ((config, 0x0007)[n % 2], 0x1200 + n) for n in range(len(texts))]
     traps = set()
     code = W.instrument(code or title_code(), traps)
     pages = "\n".join("TB_P%d\n%s" % (n, W.dw_lines([ord(c) for c in text] + [0]))
                       for n, text in enumerate(texts))
-    config = W.asm_equ(W.MSYSDEF, "M2M$CONFIG")
     src = TESTBED.format(
         qsysdef=W.QSYSDEF, mondef=W.MONDEF, dx=DX, dy=DY,
         vram_attr="0x%04X" % W.asm_equ(W.MSYSDEF, "M2M$VRAM_ATTR"),
@@ -624,7 +704,9 @@ def check_title(raw, code=None):
         col_std="0x%04X" % W.asm_equ(W.MSYSDEF, "M2M$SA_COL_STD"),
         config="0x%04X" % config,
         trap_entries=W.trap_entries(traps), code=code,
-        cases=", ".join("TB_P%d" % n for n in range(len(texts))), pages=pages)
+        cases="\n".join("                .DW     TB_P%d, 0x%04X, 0x%04X" % (n, dev, sel)
+                        for n, (dev, sel) in enumerate(where)),
+        pages=pages)
     work = tempfile.mkdtemp(prefix="help_test_")
     try:
         env = dict(os.environ, QNICE_ASM_NO_ROM="1")
@@ -656,13 +738,46 @@ def check_title(raw, code=None):
     for n, (text, result) in enumerate(zip(texts, got)):
         y = title_line(text)
         cells = [DX - 2, y * DX + 1, y * DX + DX - 2, 0] if y else [0, 0xFFFF, 0xFFFF, 0]
-        want = ["%04X" % v for v in [0, config, 0x1100, 0] + cells]
+        want = ["%04X" % v for v in [0, where[n][0], where[n][1], 0] + cells]
         if result != want:
             what = ("the welcome screen" if n == 0 else "page %d" % n if n < len(raw)
                     else "made-up page %d %r" % (n - len(raw), text[:30]))
             err.append("_WHS_TITLE, %s: title in line %s: got %s, expected %s" %
                        (what, y, " ".join(result), " ".join(want)))
     return err
+
+
+def check_call(whs=None):
+    """WHS_SHOW_PAGES calls _WHS_TITLE at the right place: the screen is
+    cleared, R8 points to the page, and the page is not printed yet"""
+    m = re.search(r"^(_WHS_SP_0\b.*?)^_WHS_SP_1\b", whs or open(WHS).read(), re.S | re.M)
+    if not m:
+        return ["WHS_SHOW_PAGES: nothing found between _WHS_SP_0 and _WHS_SP_1"]
+    code = [line.split(";")[0].rstrip() for line in m.group(1).split("\n")]
+    calls = [c.group(1) for c in (re.search(r"\bRSUB\s+([\w$]+)", line) for line in code) if c]
+    if calls != ["FRAME_FULLSCR", "WHS_PAGE_GET", "_WHS_TITLE", "SCR$PRINTSTR"]:
+        return ["WHS_SHOW_PAGES calls %s between _WHS_SP_0 and _WHS_SP_1" % ", ".join(calls)]
+    first = next(n for n, line in enumerate(code) if "WHS_PAGE_GET" in line)
+    last = next(n for n, line in enumerate(code) if "SCR$PRINTSTR" in line)
+    return ["WHS_SHOW_PAGES changes R8 between WHS_PAGE_GET and SCR$PRINTSTR: " + line.strip()
+            for line in code[first + 1:last]
+            if re.search(r",\s*@?(--)?R8(\+\+)?$", line) and not re.match(r"\s*CMP\b", line)]
+
+
+def printstr_rules():
+    """The code of SCR$PRINTSTR without comments, as one number"""
+    m = re.search(r"^SCR\$PRINTSTR\b.*?^_PS_RET\b", open(SCREEN).read(), re.S | re.M)
+    code = [" ".join(line.split(";")[0].split()) for line in m.group(0).split("\n")] if m else []
+    return hashlib.sha256("\n".join(c for c in code if c).encode()).hexdigest()[:16]
+
+
+def check_printstr():
+    """_WHS_TITLE and title_line() find the lines of a page as SCR$PRINTSTR
+    does. They were written for the SCR$PRINTSTR with this number."""
+    if printstr_rules() == PRINTSTR:
+        return []
+    return ["SCR$PRINTSTR changed: if it starts a new line in another way now, change _WHS_TITLE and "
+            "title_line(), too; then set PRINTSTR to %r" % printstr_rules()]
 
 
 # ---------------------------------------------------------------------------
@@ -685,6 +800,9 @@ MUTANTS = [
     ("a page without a title line",
      '"\\n Picture ============================= 5/7\\n\\n" &', '"\\n Picture:\\n\\n" &'),
     ("a second line with ==", '" In the menu:\\n"', '" In the menu ==\\n"'),
+    ("a subheadline with a line of dashes", '" In the menu:\\n"', '" In the menu ---------\\n"'),
+    ("spaces that reach the frame",
+     '" Enter              Open, mount or load\\n"', '" Enter              Open, mount or load    \\n"'),
     ("a welcome screen with ==",
      '" Powered by MiSTer2MEGA65\\n\\n\\n" &', '" Powered by MiSTer2MEGA65 ==\\n\\n\\n" &'),
     ("two pages in the wrong order", "(HELP_1_START, HELP_2_START, HELP_3_START,",
@@ -712,6 +830,10 @@ MUTANTS = [
      '"    c64mega65-" & CORE_VERSION & ".cfg\\n"', '"    c64mega65-<version>.cfg\\n"'),
     ("the version in the first line as fixed text",
      '"\\n Commodore 64 for MEGA65 " & CORE_VERSION & "\\n" &', '"\\n Commodore 64 for MEGA65 <version>\\n" &'),
+    ("the version as fixed text on page 7",
+     '" The config file must be in /c64 (page 1).\\n"', '" The file of <version> is in /c64?\\n"'),
+    ("the version as fixed text in the welcome screen",
+     '"\\n Commodore 64 for MEGA65 " & CORE_VERSION & "\\n\\n" &', '"\\n Commodore 64 for MEGA65 <version>\\n\\n" &'),
 ]
 
 # (description, old text, new text) in _WHS_TITLE
@@ -741,6 +863,24 @@ MUTANTS_FW = [
     ("the 4k window is not selected again", "                MOVE    R7, @R6\n", ""),
     ("the registers of the caller are used", ("_WHS_TITLE      INCRB\n", "_WHS_TL_RET     DECRB\n"),
      ("_WHS_TITLE      XOR     R0, R0\n", "_WHS_TL_RET     XOR     R0, R0\n")),
+    ("the config device is selected again, whatever was selected",
+     "MOVE    R5, @R4                 ; show the page again", "MOVE    M2M$CONFIG, @R4         ; show the page again"),
+    ("the page is read while the attribute RAM is selected",
+     ("_WHS_TITLE      INCRB\n", "_WHS_TL_RET     DECRB\n"),
+     ("_WHS_TITLE      INCRB\n                MOVE    M2M$RAMROM_DEV, R4\n                MOVE    @R4, @--SP\n"
+      "                MOVE    M2M$VRAM_ATTR, @R4\n",
+      "_WHS_TL_RET     MOVE    M2M$RAMROM_DEV, R4\n                MOVE    @SP++, @R4\n                DECRB\n")),
+]
+
+# (description, old text, new text) in whs.asm, for the call of _WHS_TITLE
+CALL = "                RSUB    _WHS_TITLE, 1           ; title color for the title\n"
+MUTANTS_CALL = [
+    ("no call", CALL, ""),
+    ("before the screen is cleared", ("_WHS_SP_0       RSUB    FRAME_FULLSCR, 1\n", CALL),
+     ("_WHS_SP_0       RSUB    _WHS_TITLE, 1\n                RSUB    FRAME_FULLSCR, 1\n", "")),
+    ("after the page is printed", (CALL, "                RSUB    SCR$PRINTSTR, 1         ; show page content\n"),
+     ("                RSUB    SCR$PRINTSTR, 1         ; show page content\n", CALL)),
+    ("R8 does not point to the page any more", CALL, "                MOVE    R2, R8\n" + CALL),
 ]
 
 
@@ -793,6 +933,14 @@ def mutate(raw):
                 survived += 1
                 continue
             survived += report("_WHS_TITLE: " + name, check_title(raw, text))
+        whs = open(WHS).read()
+        for name, old, new in MUTANTS_CALL:
+            text = apply(whs, old, new)
+            if text is None:
+                print("SETUP ERROR: %s" % name)
+                survived += 1
+                continue
+            survived += report("the call of _WHS_TITLE: " + name, check_call(text))
     finally:
         shutil.rmtree(work, ignore_errors=True)
     return survived
@@ -809,7 +957,7 @@ def main():
             for line in lines[1:] + [""]:
                 print("|" + line.ljust(DX - 2) + "|")
         print("+" + "-" * (DX - 2) + "+")
-    err += check_versions(CONFIG) + check_title(raw)
+    err += check_versions(CONFIG) + check_title(raw) + check_call() + check_printstr()
     for e in err:
         print("FAIL: " + e)
     survived = 0 if err or "--no-mutants" in sys.argv else mutate(raw)
