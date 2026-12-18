@@ -10,6 +10,8 @@ to contribute:
 * FPGA development using VHDL or Verilog and the Vivado toolchain
 * MiSTer2MEGA framework: https://github.com/sy2002/MiSTer2MEGA65
 * QNICE: https://github.com/sy2002/QNICE-FPGA
+* Our [developer documentation](doc/developers.md): It shows how to build the
+  core and explains how it works
 
 We do not have a lot of rules, neither do we have a detailed written code of
 conduct or even written coding guidelines. As written above: This is meant to
@@ -28,6 +30,11 @@ Style
   behavior instead of behaviour, favorite instead of favourite,
   center instead of centre, fiber instead of fibre,
   license instead of licence, etc.
+
+* Comments in the source code are short. If something needs a longer
+  explanation, then it belongs into a chapter of the
+  [developer documentation](doc/developers.md), and the comment refers to it.
+  If you change how something works, please update the chapter, too.
 
 Branches
 --------

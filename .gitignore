@@ -46,3 +46,5 @@ __pycache__
 .claude
 .codex
 M2M/rom/tests/shortcuts_tbgen_*.asm
+/local/
+/tests/reu/reu-tests5.zip

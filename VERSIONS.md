@@ -350,6 +350,13 @@ Version 6 - MONTH DAY, 2026
   - The C64 Emulator Test Suite V2.15 failed on TRAP16 test and hung on
     TRAP17 (GitHub issue https://github.com/MJoergen/C64MEGA65/issues/133).
 
+## For Developers
+
+* There is a new [developer documentation](doc/developers.md). It explains
+  topic by topic how the core works and why it is built like this: cartridges
+  and DMA, video and HDMI, the drives, the menu and more.
+  (GitHub issue https://github.com/MJoergen/C64MEGA65/issues/245)
+
 Version 5.2 - April 28, 2025
 ============================
 

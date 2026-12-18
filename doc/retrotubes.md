@@ -12,7 +12,7 @@ use a horizontal+vertical syncronization signal or a composite syncronization si
    you need to [buy a cable with a built-in resistor](#scart).
 
 3. When using retro gear via the MEGA65' VGA port: **Make sure that you select `Off` (or `Raw`) under `HDMI Frame Sync` instead of `Flicker-free`** otherwise you might run into a bunch of
-problems. Learn more in the [user's manual](../README.md#important-advice-for-users-of-analog-vga-and-retro-15-khz-rgb-over-vga).
+problems. Learn more in the [user's manual](https://c64.mega65.org/hdmi-and-analog-output.html#retro-15-khz-for-cathode-ray-tubes).
 
 ## BNC
 

@@ -12,7 +12,7 @@ of the C64 core.
 If you are in a hurry or have issues, read the
 [FAQ - Frequently Asked Questions](FAQ.md). If you are a developer
 and want to build the C64 core by yourself then head to our
-[developer documentation](doc/developer.md).
+[developer documentation](doc/developers.md).
 You can also
 [learn more what's new in Version 6](VERSIONS.md).
 Otherwise, enjoy the [user's guide](https://c64.mega65.org).
@@ -47,9 +47,8 @@ guide for the C64 core.
 
 You might want to bookmark [https://c64.mega65.org](https://c64.mega65.org).
 
-Developers might find some additional resources in the
-[doc folder](https://github.com/MJoergen/C64MEGA65/tree/master/doc)
-interessting.
+If you want to know how the core works inside or if you want to change it, then
+have a look at our [developer documentation](doc/developers.md).
 
 Features of the C64 for MEGA65 core
 -----------------------------------
@@ -144,7 +143,7 @@ on HDMI displays that accept this rate (see the
 So keep the hole **open** on every original and on every disk you could not replace. For writing, use blank disks or disks whose contents you would not miss: writing real disks is the youngest part of the core.
 
 * Use **double density (DD)** disks, the kind with one square hole. High-density (HD) disks, with two holes and usually marked "HD", do not work.
-* `25, WRITE ERROR` means that the 1581 DOS read the sectors back after writing them and they did not match what it wrote. Try another disk first; a worn or dirty disk is the usual cause. If it happens with fresh disks, please report it together with a dump of the [diagnostic device](doc/1581_dd_debug_device.md). The DOS only reads back if its "verify" switch is on for the disk, and that switch is stored on the disk: it is on for disks formatted by a 1581 or by this core and off for disks formatted by the MEGA65 core (`HEADER`). `OPEN 15,8,15,"U0>V1":CLOSE 15` switches it on until you change the disk or initialize it again.
+* `25, WRITE ERROR` means that the 1581 DOS read the sectors back after writing them and they did not match what it wrote. Try another disk first; a worn or dirty disk is the usual cause. If it happens with fresh disks, please report it together with a dump of the [diagnostic device](doc/developers/1581-diagnostics.md). The DOS only reads back if its "verify" switch is on for the disk, and that switch is stored on the disk: it is on for disks formatted by a 1581 or by this core and off for disks formatted by the MEGA65 core (`HEADER`). `OPEN 15,8,15,"U0>V1":CLOSE 15` switches it on until you change the disk or initialize it again.
 * Rarely, the drive mechanism itself starts up in a bad state: right after switching on, it knocks and reads nothing, not even a disk that worked before. This is the small controller inside the drive, not the core and not your disk: switch the MEGA65 off and on again.
 
 ### Constraints and Roadmap
