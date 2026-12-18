@@ -182,7 +182,7 @@ constant HELP_3 : string :=
 
    "\n Disk drives ========================= 3/7\n\n" &
 
-   " Drive Settings, for drive 8 and 9:\n" &
+   " Drive Settings (drives 8 and 9):\n" &
    " Disk Image     D64 (1541) or D81 (1581)\n" &
    "   If mounted   On while a disk is mounted\n" &
    "   Always       Always on. Some programs\n" &
@@ -280,7 +280,7 @@ constant HELP_6 : string :=
    " most music and demos made after 2000.\n" &
    " Stereo needs music made for two SIDs.\n\n" &
 
-   " For a stereo effect with all other music:\n" &
+   " Other music gets a stereo effect with\n" &
    " L: 6581 R: 8580, ""Same as left SID port"".\n" &
    " Headphones: Volume > Stereo > Wide Stereo\n\n" &
 
@@ -317,8 +317,8 @@ constant HELP_7 : string :=
    " drive mode ""Disk Image: Always"".\n\n" &
 
    " A program survives the reset:\n" &
-   " Hold the reset button for 1.5 seconds:\n" &
-   " The power LED turns blue. With a real\n" &
+   " Hold the reset button for 1.5 seconds\n" &
+   " (the power LED turns blue). With a real\n" &
    " cartridge, switch off and on instead.\n\n" &
 
    " The joystick does not work:\n" &

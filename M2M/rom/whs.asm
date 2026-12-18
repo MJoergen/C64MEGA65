@@ -198,11 +198,12 @@ _WHS_SP_RET     RSUB    SCR$OSM_OFF, 1          ; Hide OSM
 ; Call it between FRAME_FULLSCR and SCR$PRINTSTR: Only the attributes of the
 ; line are changed (without the frame), and SCR$PRINTSTR only writes the
 ; characters. The page starts in line 1 of the screen, and a new line starts
-; where SCR$PRINTSTR starts one.
+; where SCR$PRINTSTR starts one: keep the two routines in step. Like
+; WARN$OPEN, the routine expects that the frame fills the whole screen.
 ;
 ; Input:  R8: pointer to the page as returned by WHS_PAGE_GET
-; Output: None; all registers, the selected device and the selected 4k
-;         window stay unchanged
+; Output: None; R0 to R12, the selected device and the selected 4k window
+;         stay unchanged
 ; ----------------------------------------------------------------------------
 
 _WHS_TITLE      INCRB
