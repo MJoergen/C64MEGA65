@@ -63,7 +63,7 @@ type WHS_RECORD_ARRAY_TYPE is array (0 to WHS_RECORDS - 1) of WHS_RECORD_TYPE;
 
 -- Version of the core: used by the welcome and help screens, by CORENAME (debug console) and by CFG_FILE
 -- (name of the config file). make_release.py reads it as the version of the release.
-constant CORE_VERSION : string := "WIP-V6-A32";
+constant CORE_VERSION : string := "WIP-V6-A33";
 
 -- Define all your screens as string constants. They will be synthesized as ROMs.
 -- You can name these string constants as you want to, as long as you make them part of the WHS array (see below).

@@ -5,6 +5,17 @@ Before releasing a new version we strive to run all regression tests described
 here. Since running through all the [demos](demos.md) takes some serious
 effort, it might be that we are not always doing it.
 
+The sections below are a log, newest version first. Some of them mention notes in `doc/dev-...` and `doc/fix-...` that are not part of the repository any more. `git show f4179b06:doc/dev-idun/README.md` shows such a file.
+
+Version WIP-V6-A33 - TBD
+------------------------
+
+@TODO: WIP-V6-A33 has no new feature. It brings the new developer documentation in `doc/developers.md` and `doc/developers/` and short comments in all source files (issue #245). A tool compared the code of all files before and after: only comments changed, and the ROM of the Shell is byte-identical. One thing is visible: in the warning windows (issue #213) the text does not touch the frame and the separator any more. Everything of WIP-V6-A32 below still applies.
+
+* @TODO Vivado build: all four boards meet timing, and the synthesis log has no new critical warning and no new `does not have driver`. LUTs and flip-flops are about the same as in WIP-V6-A32.
+* @TODO Smoke test on R3/R3A and on R6: the core starts, the menu opens, a game from a `*.d64`, a `*.crt` and a hardware cartridge start, sound and picture are there on HDMI and VGA.
+* @TODO One look at a warning window, for example `Simulate 1750 REU 512KB`: the text does not touch the frame.
+
 Version WIP-V6-A32 - TBD
 ------------------------
 
@@ -27,7 +38,7 @@ Version WIP-V6-A31 - TBD
 
 The Expansion Port, as in WIP-V6-A24X4:
 
-* @TODO Genuine 1764/1750 on R3/R3A or R6, display on, after a cold start: the programs of `doc/fix-issue-259/tests/round5/reu-tests5.d64` and the CMD `REUTEST` report what they reported on WIP-V6-A24X3, in particular `13-SWAPCHK`: `RUNS OK: 20 OF 20, WRONG C64: 0 REU: 0`. This is also the retest of the genuine REU that was still open for WIP-V6-A24X4.
+* @TODO Genuine 1764/1750 on R3/R3A or R6, display on, after a cold start: the programs of `tests/reu/reu-tests5.d64` and the CMD `REUTEST` report what they reported on WIP-V6-A24X3, in particular `13-SWAPCHK`: `RUNS OK: 20 OF 20, WRONG C64: 0 REU: 0`. This is also the retest of the genuine REU that was still open for WIP-V6-A24X4.
 * @TODO Kung Fu Flash 2 on R6: it starts (its LED stays on, its menu appears a few seconds after the core started); start a PRG and an EasyFlash CRT from its menu.
 * @TODO Idun on R6: 10 resets with the cartridge's button, and the cartridge starts every time.
 
@@ -123,7 +134,7 @@ Test folder: on an SD card formatted with the MEGA65 (4 KB clusters), create a n
 * @TODO Open the test folder in the file browser: all 126 files are listed, no error (WIP-V6-A27 stops with "SD Card: Unknown error while trying to browse. Error code: 2704"). Replace `T126.PRG` by a D64 with a short upper-case name (for example `GAME.D64`), mount it from the test folder and load a program from it.
 * @TODO Regression check with ordinary folders: browse folders and subfolders, go up with `..`, mount D64 and D81 images, save to a mounted disk image (yellow drive LED, then reload the image and check the saved data), load PRG and CRT files, load JiffyDOS, and check that the settings are saved and restored after a power cycle.
 
-Internal 1581 (issue #257, part E), on R3/R3A and R6. Use DD disks that may be overwritten. Where a step asks for a dump, dump the diagnostic device in the same visit of the console (`MD 7000 703F`, `MD 7040 707F` and `MD 7080 70A5`, map v10, see `doc/1581_dd_debug_device.md`; select the device again at every visit); `doc/dev-fdd/tools/diag_dump_decode.py` decodes the dumps and the trace ring. Background and numbers: `doc/dev-fdd/ISSUE257-PART-E-FIXES.md`.
+Internal 1581 (issue #257, part E), on R3/R3A and R6. Use DD disks that may be overwritten. Where a step asks for a dump, dump the diagnostic device in the same visit of the console (`MD 7000 703F`, `MD 7040 707F` and `MD 7080 70A5`, map v10, see `doc/developers/1581-diagnostics.md`; select the device again at every visit); `CORE/vhdl/test/tb_physical_1581_diag/diag_dump_decode.py` decodes the dumps and the trace ring. Background and numbers: `doc/dev-fdd/ISSUE257-PART-E-FIXES.md`.
 
 MFCWT and `74, DRIVE NOT READY` (in WIP-V6-A25, MFCWT 1.6 under JiffyDOS reported `REREAD DIRECTORY FIRST` or `REREAD TARGET DIRECTORY` at almost every check, with `74,DRIVE NOT READY` in the error channel):
 
@@ -153,8 +164,8 @@ Formats:
 
 The words of map v10 of the diagnostic device:
 
-* @TODO In the dumps of the steps above (`MD 7080 70A5`), report per board and per mechanism: `IDX_GAP_MAX_MS` (`0xA2`), the longest time between two index pulses with the motor on, in milliseconds: about 200 (`00C7` or `00C8`, one revolution) means that the mechanism delivers its index pulses while the head steps; a whole multiple of a revolution from 2 to 5, about 400, 600, 800 or 1000, that it withholds them, which is what the READY fix assumes and what no one has measured yet. The clean reading is the dump of the power-cycle step under "The step rate": the power cycle clears the word, and the DOS recalibrates once. There a mechanism that withholds its index pulses reads 400, 600 or 800 (up to about 1000 if the head was on cylinder 47 or further in before the power cycle), never 200, and one that delivers them reads about 200 (`doc/1581_dd_debug_device.md`, section 2.4). A short press of the reset button does not clear the word, and a disk taken out and put back with the motor on can leave any value from a few hundred milliseconds on; so do not change the disk before that dump, and report `CNT_CHANGE` (`0x22`) with it. `CNT_RDY_STALE` (`0xA3`): 0, unless a disk was out for more than half a second while the motor ran; withheld index pulses do not count here. `CNT_TOL_HIT` (`0xA4`): how often the decoder accepted a mark behind a weak sync byte, 0 or small on a healthy disk; report it together with `CNT_A1_CAND` (`0x38`) and `CNT_A1_TRAIN` (`0x3A`) of the same dump. `RD_CTRL` (`0xA5`): `0000`.
-* @TODO The off switch of the decoder's tolerance (`doc/1581_dd_debug_device.md`, section 3.6): in the console, select the device and dump it, then `MC` `70A5` `0001` switches the tolerance off, and `ME` `70A5` reads `0001` back. Leave the console, read the directory and load a file: the drive works as before. In the next dump `RD_CTRL` reads `0001` and `CNT_TOL_HIT` has the value of the dump before the switch. `MC` `70A5` `0000`, or a power cycle, switches the tolerance on again; a short press of the reset button does not (it resets the C64, not the diagnostic device).
+* @TODO In the dumps of the steps above (`MD 7080 70A5`), report per board and per mechanism: `IDX_GAP_MAX_MS` (`0xA2`), the longest time between two index pulses with the motor on, in milliseconds: about 200 (`00C7` or `00C8`, one revolution) means that the mechanism delivers its index pulses while the head steps; a whole multiple of a revolution from 2 to 5, about 400, 600, 800 or 1000, that it withholds them, which is what the READY fix assumes and what no one has measured yet. The clean reading is the dump of the power-cycle step under "The step rate": the power cycle clears the word, and the DOS recalibrates once. There a mechanism that withholds its index pulses reads 400, 600 or 800 (up to about 1000 if the head was on cylinder 47 or further in before the power cycle), never 200, and one that delivers them reads about 200 (`doc/developers/1581-diagnostics.md`, section "Reading the numbers"). A short press of the reset button does not clear the word, and a disk taken out and put back with the motor on can leave any value from a few hundred milliseconds on; so do not change the disk before that dump, and report `CNT_CHANGE` (`0x22`) with it. `CNT_RDY_STALE` (`0xA3`): 0, unless a disk was out for more than half a second while the motor ran; withheld index pulses do not count here. `CNT_TOL_HIT` (`0xA4`): how often the decoder accepted a mark behind a weak sync byte, 0 or small on a healthy disk; report it together with `CNT_A1_CAND` (`0x38`) and `CNT_A1_TRAIN` (`0x3A`) of the same dump. `RD_CTRL` (`0xA5`): `0000`.
+* @TODO The off switch of the decoder's tolerance (`doc/developers/1581-diagnostics.md`, section "The two switches"): in the console, select the device and dump it, then `MC` `70A5` `0001` switches the tolerance off, and `ME` `70A5` reads `0001` back. Leave the console, read the directory and load a file: the drive works as before. In the next dump `RD_CTRL` reads `0001` and `CNT_TOL_HIT` has the value of the dump before the switch. `MC` `70A5` `0000`, or a power cycle, switches the tolerance on again; a short press of the reset button does not (it resets the C64, not the diagnostic device).
 
 Regression:
 
@@ -263,7 +274,7 @@ Vivado build:
 Version WIP-V6-A25 - TBD
 ------------------------
 
-@TODO: Test the three changes for the `Internal 1581` that came out of the hardware test of issue #257, on R3/R3A and R6: the first access after inserting a disk, the speed of reading (format, load, verify), and the error blink of the drive LED. Use DD disks that may be overwritten. Where a step asks for a dump, dump the diagnostic device in the same visit of the console (`MD 7000 703F` and `MD 7080 70A1`, map v9, see `doc/1581_dd_debug_device.md`; select the device again at every visit). Everything of WIP-V6-A22X3 below still applies, and so do the write tests of WIP-V6-A21. Background and numbers: `doc/dev-fdd/ISSUE257.md`.
+@TODO: Test the three changes for the `Internal 1581` that came out of the hardware test of issue #257, on R3/R3A and R6: the first access after inserting a disk, the speed of reading (format, load, verify), and the error blink of the drive LED. Use DD disks that may be overwritten. Where a step asks for a dump, dump the diagnostic device in the same visit of the console (`MD 7000 703F` and `MD 7080 70A1`, map v9, see `doc/developers/1581-diagnostics.md`; select the device again at every visit). Everything of WIP-V6-A22X3 below still applies, and so do the write tests of WIP-V6-A21. Background and numbers: `doc/dev-fdd/ISSUE257.md`.
 
 First access after inserting a disk (in WIP-V6-A21X1 to A22X3 it failed with `74, DRIVE NOT READY` whenever the drive delivered its first index pulse late; a `SAVE` was then lost without a message on the C64):
 
@@ -300,7 +311,7 @@ Version WIP-V6-A24X4 - TBD
 * @TODO Idun on R6 (and on R3/R3A if available), PAL and NTSC: 20 resets with the cartridge's button and 5 starts of the core: the cartridge starts every time (WIP-V6-A24X2: one start in ten, WIP-V6-A24X3: none). The reload of its ROM by NMI works. A longer session with file transfers runs without a freeze.
 * @TODO Kung Fu Flash 2 on R6, NTSC first, then PAL, with its PHI2 offset at 0 (its diagnostic screen shows any other value in yellow): the launcher (browse, start a PRG, mount a D64 and load from it), an EasyFlash CRT, a normal 8K or 16K CRT, an Ultimax CRT, a Magic Desk or Ocean CRT, a freezer CRT (Action Replay, Final Cartridge III or Super Snapshot) including a freeze, its REU emulation; once more on a warm machine. A regression would show as sporadic wrong bytes (garbage in the launcher, corrupted loads, crashes), not as a cartridge that does not start. To measure the margin, store negative PHI2 offsets step by step in its diagnostic tool and note the first one that fails, on WIP-V6-A24X3 and on this version (about 9 counts apart are expected; if both fail at the same offset, the release of the read data is what limits it, which this version does not change).
 * @TODO Kung Fu Flash 1 on R3/R3A and on R6: the same list, NTSC first.
-* @TODO Genuine 1764/1750: the round-5 disk (`doc/fix-issue-259/tests/round5/reu-tests5.d64`), `17-START` of the C128 core's test disk and the CMD `REUTEST` report what they reported on WIP-V6-A24X3. The REU's registers are now selected through an /IO2 that is one tick shorter and falls at a rising edge of the port's dot clock (before: one tick ahead of it).
+* @TODO Genuine 1764/1750: the round-5 disk (`tests/reu/reu-tests5.d64`), `17-START` of the C128 core's test disk and the CMD `REUTEST` report what they reported on WIP-V6-A24X3. The REU's registers are now selected through an /IO2 that is one tick shorter and falls at a rising edge of the port's dot clock (before: one tick ahead of it).
 * @TODO EasyFlash 1 and EasyFlash 3 on R3/R3A and R6: start EasyFlash images with bank switching (Eye of the Beholder, Sam's Journey with saving to the flash), flash an image with EasyProg, the EasyFlash 3's menu, slots and buttons.
 * @TODO Plain ROM cartridges, 8K, 16K and Ultimax (for example Jupiter Lander, Radar Rat Race, Pinball Spectacular): they start, and Ultimax games show their graphics without stray pixels (the VIC-II fetches them from the cartridge with a /ROMH that falls one tick later).
 * @TODO TeensyROM+ and SideKick64: menu, a CRT, a PRG by DMA, the REU emulation, and one Ultimax game each in PAL and NTSC.
@@ -313,7 +324,7 @@ Version WIP-V6-A24X3 - TBD
 
 @TODO: Fix for the last byte of a REU swap of issue #259, on top of WIP-V6-A24X2. When the VIC-II pulls BA low right after the write half of a swap and the byte that follows is the last one of the transfer, a MOS 8726 REC reads it in the first BA-low cycle and writes it to the C64 in the second; WIP-V6-A24X2 served that cycle as a read, so the C64 kept its old byte (about one swap in 800 with the display on). The core now senses R/W in the second BA-low cycle after a swap's write and serves a write there. Second change: when a cartridge takes the bus, the core keeps driving BA, R/W, /IO1 and /IO2 at their inactive levels for four ticks before it releases them; WIP-V6-A24X2 released them at once, possibly while /IO2 and R/W were still low from the CPU's write to the REU's command register.
 
-* @TODO Genuine 1764/1750, display on, after a cold start: every program of `doc/fix-issue-259/tests/round5/reu-tests5.d64` reports what it reported on WIP-V6-A24X2 (`doc/fix-issue-259/STATUS.md` section 1e), in particular `13-SWAPCHK`: `RUNS OK: 20 OF 20, WRONG C64: 0 REU: 0`.
+* @TODO Genuine 1764/1750, display on, after a cold start: every program of `tests/reu/reu-tests5.d64` reports what it reported on WIP-V6-A24X2 (`doc/fix-issue-259/STATUS.md` section 1e), in particular `13-SWAPCHK`: `RUNS OK: 20 OF 20, WRONG C64: 0 REU: 0`.
 * @TODO Genuine 1764/1750: `17-START` of the C128 core's test disk (`doc/fix-issue-259/PROTOCOL-round6.md`), three runs: `0 0` in every line, in particular `SWAP ON: 0 0 / 0 0 OF 2000`. On WIP-V6-A24X2 the second number of that line is above zero in most runs.
 * @TODO The CMD `REUTEST`, at least ten runs with the display on: OK in every step; count `Interrupt Register: err 1` (about one run in five on WIP-V6-A24X2). The second change is a candidate for its cause, not a proven one.
 * @TODO Modern DMA cartridges (REU Grande, RAD, TeensyROM+, 1541 Ultimate II+; for the Kung Fu Flash 2 see below): no change against WIP-V6-A24X2. Two differences at the port: for the first four ticks after a cartridge pulled /DMA low the core still drives BA, R/W, /IO1 and /IO2 (R/W high); and in the second BA-low cycle after a cartridge write that followed a cartridge read the core no longer drives read data from the start of that cycle, lets go of BA and R/W for two ticks (about 63 ns) in the middle of PHI2 high, accepts a write there and otherwise drives the read data for the rest of the cycle.
@@ -335,7 +346,7 @@ Version WIP-V6-A24X2 - TBD
 
 @TODO: Fix for REU swaps of issue #259, on top of WIP-V6-A24X1. When the VIC-II pulls BA low right after the write half of a swap, a MOS 8726 REC reads the next byte in the first BA-low cycle and keeps that read on the bus for the next two cycles, latching the data lines again in each; WIP-V6-A24X1 served only the first cycle, so the REU stored `$FF` for that byte (one byte per VIC-II bus pause, the C64 side was correct). The core now serves all three cycles after a swap's write, exactly as after any other cartridge read. Everything listed under WIP-V6-A24X1 and WIP-V6-A23 applies unchanged; in addition:
 
-* @TODO Genuine 1764/1750, display on, after a cold start: every program of `doc/fix-issue-259/tests/round5/reu-tests5.d64` (`PROTOCOL-round5.md`) prints `REU CHECK OK` at its start and at its end; `15-HEALTH` reports `REU AWAKE`; `16-SOAK` reports no wrong register write in 30 minutes; `3-VERIFY` and `9-VALUES` report zero faults; `12-POSITION` shows `80 255 1` in every run with about 318 cycles at line 50 and 275 at line 52; `13-SWAPCHK` ends with `RUNS OK: 20 OF 20, WRONG C64: 0 REU: 0`; `1-FETCH` and `2-STASH` end with `RUNS OK: 20 OF 20, BAD BYTES: 0`; the patched CMD `REUTEST` reports OK in every step.
+* @TODO Genuine 1764/1750, display on, after a cold start: every program of `tests/reu/reu-tests5.d64` (`PROTOCOL-round5.md`) prints `REU CHECK OK` at its start and at its end; `15-HEALTH` reports `REU AWAKE`; `16-SOAK` reports no wrong register write in 30 minutes; `3-VERIFY` and `9-VALUES` report zero faults; `12-POSITION` shows `80 255 1` in every run with about 318 cycles at line 50 and 275 at line 52; `13-SWAPCHK` ends with `RUNS OK: 20 OF 20, WRONG C64: 0 REU: 0`; `1-FETCH` and `2-STASH` end with `RUNS OK: 20 OF 20, BAD BYTES: 0`; the patched CMD `REUTEST` reports OK in every step.
 * @TODO Modern DMA cartridges (REU Grande, RAD, TeensyROM+, 1541 Ultimate II+, Kung Fu Flash 2): no change against WIP-V6-A24X1. The only difference is that the core keeps driving read data in the second and third BA-low cycle when the cartridge's last two accesses were a read and then a write (a swap).
 
 Version WIP-V6-A24X1 - TBD
@@ -438,7 +449,7 @@ A file that the core rejects leaves the mounted disk image alone:
 * @TODO The same with one drive only: `<Saving>`, then the name again, as before.
 * @TODO A drive that was mounted by a keyboard shortcut: mount a disk image on drive 8 with the key for `Mount drive 8` (or change it with `Next disk drive 8`) and do NOT open the menu. Save a file from BASIC and press `Help` while the drive still saves: the line shows `8:<Saving>`; when the saving is done it shows `8:` followed by the name of the image. Repeat it with an image whose name is longer than the menu is wide (the name ends with `...`). The line must never show the name without `8:`, and a long name must not run over the right border of the menu.
 
-String ROM: the message strings of the QNICE firmware moved from the firmware ROM into a block RAM of their own (see "Message strings and the string ROM" in `doc/developer.md`), so every text that the firmware prints on the serial terminal or on the screen takes a new path. Nothing changes for the user: all texts need to look exactly as in WIP-V6-A22X2. Connect a serial terminal (115200 baud, 8-N-1) for the items that mention the serial log.
+String ROM: the message strings of the QNICE firmware moved from the firmware ROM into a block RAM of their own (see "The string ROM" in `doc/developers/firmware.md`), so every text that the firmware prints on the serial terminal or on the screen takes a new path. Nothing changes for the user: all texts need to look exactly as in WIP-V6-A22X2. Connect a serial terminal (115200 baud, 8-N-1) for the items that mention the serial log.
 
 String ROM, build:
 
@@ -546,7 +557,7 @@ OSM and settings:
 Version WIP-V6-A22 - TBD
 ------------------------
 
-@TODO: Test the NTSC machine mode (issue #181) on R3 and R6 at least. NTSC is selected in `Model > NTSC`; every change of the machine mode resets the C64 automatically. In NTSC the HDMI submenu offers `16:9 720p 59.94 Hz`, `4:3 480p 59.94 Hz`, `5:4 480p 59.94 Hz` and the NTSC twin of `HDMI: Flicker-free`. The design, including the expected clocks and frame rates, is in `doc/ntsc.md` and `doc/dev-ntsc/NTSC-SPEC.md`.
+@TODO: Test the NTSC machine mode (issue #181) on R3 and R6 at least. NTSC is selected in `Model > NTSC`; every change of the machine mode resets the C64 automatically. In NTSC the HDMI submenu offers `16:9 720p 59.94 Hz`, `4:3 480p 59.94 Hz`, `5:4 480p 59.94 Hz` and the NTSC twin of `HDMI: Flicker-free`. The design, including the expected clocks and frame rates, is in `doc/developers/vic-ii.md` and `doc/developers/video.md`.
 
 * @TODO PAL regression: power on in PAL, all three PAL HDMI modes, `HDMI: Flicker-free` on and off, VGA `Standard` and both 15 kHz modes, the usual demo set. Nothing may differ from WIP-V6-A21.
 * @TODO Switch to NTSC in `Model`: the C64 resets automatically and `PRINT PEEK(678)` (`$02A6`) prints 0; switch back to PAL: it prints 1. The HDMI submenu shows only the items of the active machine mode.
@@ -562,12 +573,12 @@ Version WIP-V6-A22 - TBD
 * @TODO GEOS real-time clock in NTSC (`GEOS Real-Time-Clock` on): GEOS shows the correct time after 10 minutes.
 * @TODO Mode change while a D64 write-back is pending (drive LED yellow, `<Saving>` shown): the reset happens after the write-back and the image on the SD card is intact.
 * @TODO Hardware cartridge in NTSC (an EF3 menu, a 1541 Ultimate II+ or similar): the cartridge starts after the automatic reset.
-* @TODO HyperRAM bandwidth on R3/R3A (risk 4 in `doc/dev-ntsc/NTSC-SPEC.md`): NTSC, `16:9 720p 59.94 Hz`, `HDMI: Flicker-free` on, simulated REU on. Run a REU-heavy demo (for example Treu Love with `TreuLove_ForReal1750Reu.d64`, or the REU demo Zelda, see "Dedicated REU tests" in the Version 5.2 section below) for 10 minutes; then a bank-switching EasyFlash `.crt` loaded from the SD card for 10 minutes; then the Final Cartridge III freezer with simulated REU (the workflow of `doc/issue_214_simreu_hyperram.md`). Expected: no picture tearing, no REU errors, no cartridge hangs, flicker-free stays locked. Repeat everything with `4:3 480p 59.94 Hz`.
+* @TODO HyperRAM bandwidth on R3/R3A (risk 4 in `doc/dev-ntsc/NTSC-SPEC.md`): NTSC, `16:9 720p 59.94 Hz`, `HDMI: Flicker-free` on, simulated REU on. Run a REU-heavy demo (for example Treu Love with `TreuLove_ForReal1750Reu.d64`, or the REU demo Zelda, see "Dedicated REU tests" in the Version 5.2 section below) for 10 minutes; then a bank-switching EasyFlash `.crt` loaded from the SD card for 10 minutes; then the Final Cartridge III freezer with simulated REU (issue #214). Expected: no picture tearing, no REU errors, no cartridge hangs, flicker-free stays locked. Repeat everything with `4:3 480p 59.94 Hz`.
 
 Version WIP-V6-A21 - TBD
 ------------------------
 
-@TODO: Test writing to real disks with the `Internal 1581` (issue #244). WIP-V6-A21X1 writes sectors (`SAVE`, scratch, rename, `VALIDATE`, copy programs, GEOS) and formats real disks (`N0:`, the WD1772 Write Track). Media: new old stock DD blanks only, labelled; originals and anything irreplaceable stay write-protected (tab hole open). Board order: R3 first, then R6. Every step names its expected observation; an observation outside it stops the round, which goes back to simulation with the dump. Dump the diagnostic device in the same session as the step (`MD 7000 703F` and `MD 7080 709D`, see `doc/1581_dd_debug_device.md`). The full protocol, including what to suspect when a step fails, is in `doc/dev-fdd/WRITE-PLAN.md`, sections 5 and 6.
+@TODO: Test writing to real disks with the `Internal 1581` (issue #244). WIP-V6-A21X1 writes sectors (`SAVE`, scratch, rename, `VALIDATE`, copy programs, GEOS) and formats real disks (`N0:`, the WD1772 Write Track). Media: new old stock DD blanks only, labelled; originals and anything irreplaceable stay write-protected (tab hole open). Board order: R3 first, then R6. Every step names its expected observation; an observation outside it stops the round, which goes back to simulation with the dump. Dump the diagnostic device in the same session as the step (`MD 7000 703F` and `MD 7080 709D`, see `doc/developers/1581-diagnostics.md`). The full protocol, including what to suspect when a step fails, is in `doc/dev-fdd/WRITE-PLAN.md`, sections 5 and 6.
 
 Bench round 1 (WIP-V6-A21X1, sector writes):
 
@@ -766,7 +777,7 @@ below a yellow `RR-Net` headline: `Off` (the default), `On: MK2`,
 `856x/HMOS` and `856x/old HMOS` options. The submenu was never wired, so the
 picture must be bit-identical to before: the core keeps the hardcoded old-HMOS
 `variant` that paich64 regression-tested, and `mode6567old`/`mode6572` stay at
-`'0'`. Background is in `doc/vic_ii_variants.md`.
+`'0'`. Background is in `doc/developers/vic-ii.md`.
 
 * Confirm "Advanced Settings" now reads `GEOS Real-Time-Clock`, `OSM: %s`,
   `CIA: Use 8521 (C64C)`, the `RR-Net` block and then `Back` - with no VIC-II
@@ -843,7 +854,7 @@ build (R3/R4/R5/R6; functional read testing is on R3):
   write-protected disk is reported as protected; confirm the assumed pin
   polarities on R3 (see the change_o / write-protect NOTEs in
   physical_1581_inputs.vhd)
-* QNICE `0x0108` diagnostic device: follow doc/1581_dd_debug_device.md to read
+* QNICE `0x0108` diagnostic device: follow doc/developers/1581-diagnostics.md to read
   the register bank from the QNICE monitor - SIGNATURE reads `0x1581`, the index
   period settles near one revolution while the motor is on, CNT_READOP climbs on
   each load and LAST_RESULT is `0x0000` after a clean read; use CNT_RNF,
