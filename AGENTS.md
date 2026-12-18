@@ -487,9 +487,15 @@ on `main_clk`). M2M splits it:
   waits until the data is saved. `doc/dev-warnings/SPEC.md` is the
   specification.
 - Screens (Welcome, Help) are also in `config.vhd`, in the `WHS` array
-  (record of pages of strings). Their text does not touch the frame. The help
-  pages mention menu items, default shortcut keys and file names: run
-  `M2M/rom/tests/help_test.py` after a change of a page or of the menu.
+  (record of pages of strings). Their text does not touch the frame. The line
+  of a page that contains `==` is its title, and the Shell shows it in the
+  title color (`_WHS_TITLE` in `M2M/rom/whs.asm`). The first help page shows
+  the version of the core and the name of the config file. Both are built from
+  `CORE_VERSION`, so they follow every alpha, beta and release without an
+  edit: never write them into a page as fixed text. The help pages also
+  mention menu items, default shortcut keys and file names: run
+  `M2M/rom/tests/help_test.py` after a change of a page, of the menu or of
+  `_WHS_TITLE`.
 - The framework's address-decoding process at the bottom of `config.vhd`
   (after the **DO NOT TOUCH** banner) maps QNICE reads to all of this.
 
@@ -1543,7 +1549,7 @@ the numbers are in the README or the header of each runner):
 | any Shell or Monitor code (`M2M/rom/`, `CORE/m2m-rom/`, the QNICE monitor) | `make_rom.sh`, `bankdepth_test.py`, `strrom_test.py`, plus the tests of the area: menu (`menu.asm`, `menu_struct.asm`, menu parts of `options.asm`) → `menu_test.py run`; settings saving and loading, invisible settings → `rosm_save_test.py`, `cfm_test.py`, `config_file_test.py`; summaries → `summary_test.py`; shortcuts, mounting, `<Saving>`, hidden redraw → `shortcuts_test.py`, `next_disk_test.py`, `mount_reject_test.py`, `saving_text_test.py`, `hidden_redraw_test.py`; key repeat of cursor up/down (`keyboard.asm`, a new caller of `KEYB$SCAN`) → `keyrepeat_test.py`; what the file browser draws and how it scrolls (`selectfile.asm`, `screen.asm`, `llist.asm`, the read path of the video RAM in `qnice_wrapper.vhd`) → `browser_scroll_test.py`; ROM and CRT loading → `jiffy_test.py`, `crt_unload_test.py`; warning windows and everything in `OSM_SEL_PRE`, `OSM_SEL_POST` and `OPTM_CB_SEL` → `warnings_test.py`. The whole firmware group is cheap enough to run in one go before a commit |
 | `strrom.asm`, `asm_strrom.sh`, the string ROM in `qnice_wrapper.vhd`, `IO$PUTS`, `LOG_STR`, `SCR$PRINTSTR` | `strrom_tool_test.py`, `strrom_sim_test.py` |
 | the FAT32 or SD card library of the QNICE Monitor (`M2M/QNICE/monitor/fat32_library.asm`, `sd_library.asm`), the SD card of the emulator (`M2M/QNICE/emulator/sd.c`) | `M2M/QNICE/test_programs/fat32_chain.py` (about 15 s), `fat32_lba.py`, `fat32_multiwrite.py`, plus the firmware group (the Shell contains the Monitor) |
-| help pages (`HELP_*` in `config.vhd`) | `help_test.py` |
+| help pages (`HELP_*` in `config.vhd`, `_WHS_TITLE` in `whs.asm`) | `help_test.py` |
 | menu definition (`config.vhd` `OPTM_*`, `C_MENU_*` in `mega65.vhd`) | `menu_test.py verify` and `run`, `help_test.py`, `tb_hdmi_raw_menu`; a setting that a warning window depends on (see `_WRN_STATE`) → `warnings_test.py` |
 | simulated cartridges (`crt_*.vhd`, `sw_cartridge_*.vhd`, `cartridge.vhd`) | `tb_crt_cacher`, `tb_crt_eject`; for the Action Replay (case 1 of `cartridge.vhd`) and for `cpu_data_in_proc`, `crt_we_o`, `crt_ioe_we_o`, `crt_iof_we_o` and `crt_ar_ram` in `main.vhd`: `tb_actionreplay` (`quick` while iterating, `all` and `negative` once), and the replay of `doc/dev-actionreplay/tools/` when a load from a drive matters. `cpu_data_in_proc` is also spliced by the benches of the hardware cartridge port (next rows): a new signal in it needs a tie-off in their generators |
 | clocks, NTSC, mode-change reset (`clk.vhd`, `video_modes_pkg.vhd`, `hr_core_speed`, `mode_change_reset_proc`) | `tb_ntsc`, which has four runners: `run.sh` (raster of the real VIC-II, dividers), `run_w1.sh` (clocks, `hr_core_speed`), `run_w2.sh` (video: `modes` and `py` for the mode records and the clock tables of the modes; its other parts are in the HDMI row below), `run_w3.sh` (mode-change reset) |
