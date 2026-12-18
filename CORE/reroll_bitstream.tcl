@@ -1,23 +1,23 @@
-# Re-roll one board whose build only missed timing - normally called by
+# Re-roll one board whose build only missed timing. Normally called by
 # build_all.sh after build_bitstream.tcl reported TIMING-FAILED:
 #
 #   vivado -mode batch -source reroll_bitstream.tcl -tclargs <board> <jobs> <wns> <whs>
 #
 # <wns> and <whs> are the slacks of the failed build. Every attempt continues
-# from a checkpoint of that build, i.e. from the same synthesized and optimized
-# netlist with the same constraints; only placement, routing and phys_opt are
-# redone, with other directives. A hold miss is attacked with new placements
-# first, because the placement decides for example the fabric route of the
-# HyperRAM read strobe. A setup-only miss is attacked first with harder
-# optimization and routing of the existing placement. See doc/timing_closure.md.
+# from a checkpoint of that build (same netlist, same constraints) and redoes
+# only placement, routing and phys_opt with other directives. A hold miss gets
+# new placements first, because the placement decides the fabric route of the
+# HyperRAM read strobe. A setup-only miss gets harder optimization and routing
+# of the existing placement first. See doc/developers/timing-closure.md.
 #
-# The first attempt that meets setup and hold and passes the sign-off gates of
-# signoff_gates.tcl replaces mega65_<board>.bit and mega65_<board>.mmi in
-# CORE-<board>.runs/impl_1, and leaves mega65_<board>_reroll.dcp,
-# mega65_<board>_reroll_timing.rpt and mega65_<board>_reroll.txt next to them.
+# The first attempt that meets setup and hold and passes the sign-off gates
+# replaces mega65_<board>.bit and .mmi in CORE-<board>.runs/impl_1, and leaves
+# mega65_<board>_reroll.dcp, _reroll_timing.rpt and _reroll.txt next to them.
 # Prints one "REROLL <board> ..." line per attempt and one final
 # "RESULT <board> ..." line. Exits 0 on success, 2 if no attempt met timing and
 # 3 if a sign-off gate failed.
+#
+# done by sy2002 in 2026 and licensed under GPL v3
 
 set board [lindex $argv 0]
 set jobs  [expr {[llength $argv] > 1 ? [lindex $argv 1] : 4}]
@@ -72,9 +72,8 @@ proc describe {start place route} {
 }
 
 # The placer and router directives of the project strategy. The failed build
-# already used them, and Vivado is deterministic, so an attempt with the same
-# directive on the same checkpoint would only repeat it: they are left out of
-# the lists below. A new placement is routed with the router of the project.
+# already used them, and Vivado is deterministic, so they are left out of the
+# lists below. A new placement is routed with the router of the project.
 set proj_place Explore
 set proj_route Explore
 if {[catch {
@@ -88,10 +87,10 @@ if {[catch {
 }
 puts "REROLL $board: project strategy uses place_design $proj_place, route_design $proj_route"
 
-# Explore, the directive of Performance_ExplorePostRoutePhysOpt, heads both
-# lists for a project that uses another strategy. Then come the placer
-# directives that aim at timing; the block-placement ones come last, because
-# the misses seen so far are in fabric routing, not around block RAM or DSPs.
+# Explore (the directive of Performance_ExplorePostRoutePhysOpt) comes first,
+# for a project that uses another strategy. Then the placer directives that aim
+# at timing. The block-placement ones come last, because our misses are in
+# fabric routing, not around block RAM or DSPs.
 set placements {
     Explore
     ExtraPostPlacementOpt ExtraTimingOpt ExtraNetDelay_high ExtraNetDelay_low

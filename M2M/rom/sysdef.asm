@@ -3,7 +3,7 @@
 ;
 ; System definition file for registers and MMIO
 ;
-; done by sy2002 in 2022 and licensed under GPL v3
+; done by sy2002 in 2022 - 2026 and licensed under GPL v3
 ; ****************************************************************************
 
 ; ----------------------------------------------------------------------------
@@ -25,7 +25,7 @@ M2M$CSR                 .EQU 0xFFE0
     ; Bit       9: SD Card: Internal SD card detected
     ; Bit      10: SD Card: External SD card detected
     ; Bit      11: Ascal autoset: If set to 1: M2M$ASCAL_MODE (which is
-    ;              controlling QNICE ouput port ascal_mode_o) is automatically
+    ;              controlling QNICE output port ascal_mode_o) is automatically
     ;              kept in sync with ascal_mode_i
     ; Bits 12..15: RESERVED
     ;
@@ -120,7 +120,7 @@ M2M$ASCAL_NEAREST   .EQU 0x0000 ; Nearest neighbor
 M2M$ASCAL_BILINEAR  .EQU 0x0001 ; Bilinear
 M2M$ASCAL_SBILINEAR .EQU 0x0002 ; Sharp Bilinear
 M2M$ASCAL_BICUBIC   .EQU 0x0003 ; Bicubic
-M2M$ASCAL_POLYPHASE .EQU 0x0004 ; Polyphase filter mode (coefficients loaded via M2M$LOAD_POLYPHASE; see M2M/video_filters/README.md)
+M2M$ASCAL_POLYPHASE .EQU 0x0004 ; Polyphase filter, see M2M$LOAD_POLYPHASE
 
 ; ascal Polyphase addresses
 M2M$ASCAL_PP_HORIZ  .EQU 0x0000
@@ -147,7 +147,7 @@ M2M$GENERAL         .EQU 0xFFE5
 ; ----------------------------------------------------------------------------
 
 ; Low active realtime snapshot of the currently pressed keys (read-only)
-; (MMIO "qnice_keys_o" register of m2m_keys.vhd)
+; (MMIO "qnice_keys_o" register of m2m_keyb.vhd)
 M2M$KEYBOARD        .EQU 0xFFE8
 
 ; The typematic delay and the typematic repeat speed of the cursor up/down
@@ -204,7 +204,8 @@ M2M$VRAM_ATTR       .EQU 0x0001     ; Device for VRAM: Attributes
 M2M$CONFIG          .EQU 0x0002     ; Static Shell config data (config.vhd)
 M2M$ASCAL_PPHASE    .EQU 0x0003     ; ascal.vhd Polyphase filter RAM
 M2M$HYPERRAM        .EQU 0x0004     ; Device for the built-in 8MB of HyperRAM
-M2M$SDRAM           .EQU 0x0005     ; @TODO/RESERVED for future R4 boards 
+M2M$SDRAM           .EQU 0x0005     ; unused name: 0x0005 is the I2C device
+                                    ; 0x0006 is the RTC device (no name here)
 M2M$STRROM          .EQU 0x0007     ; String ROM, read-only (see strrom.asm)
 
 M2M$SYS_INFO        .EQU 0x00FF     ; Device for System Info
@@ -315,7 +316,7 @@ M2M$CFG_SAVEOSDCFG  .EQU 0x700F     ; Remember on-screen-menu settings
 ; M2M$CFG_ASCAL_USAGE modes
 M2M$CFG_AUSE_CFG    .EQU 0x0000     ; use ASCAL_MODE from config.vhd
 M2M$CFG_AUSE_CUSTOM .EQU 0x0001     ; controlled via custom QNICE assembly
-M2M$CFG_AUSE_AUTO   .EQU 0x0002     ; auto-sync via M2M$CFG_ASCAL_USAGE
+M2M$CFG_AUSE_AUTO   .EQU 0x0002     ; auto-sync via M2M$CSR_ASCAL_AUTO
 
 ; ----------------------------------------------------------------------------
 ; Virtual Drives Device for MiSTer "SD" interface (vdrives.vhd)
@@ -375,7 +376,7 @@ CRTROM_AUT_FILES    .EQU 0x7300     ; auto-load filesnames
 ; Type of byte streaming device for receiving the CRT/ROM data
 CRTROM_TYPE_DEVICE  .EQU 0x0000     ; any QNICE compatible device
 CRTROM_TYPE_HYPRAM  .EQU 0x0001     ; HyperRAM
-CRTROM_TYPE_SDRAM   .EQU 0x0002     ; @TODO/RESERVED for future R4 boards
+CRTROM_TYPE_SDRAM   .EQU 0x0002     ; @TODO/RESERVED: not implemented
 CRTROM_TYPE_MNDTRY  .EQU 0x0003     ; mandatory ROM
 CTRROM_TYPE_OPTNL   .EQU 0x0004     ; optional ROM
 

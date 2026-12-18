@@ -1,17 +1,17 @@
 #! /usr/bin/env python
 
 #
-# Generate a 64 kB binary file containing the initial (power-on) value of
-# all RAM cells.
+# Generate the initial (power-on) value of all 64 kB RAM cells.
 #
-# Previously, all RAM cells were cleared, which caused the game Q-Bert to fail.
-#
+# We cannot clear all RAM cells: the game Q-Bert fails then (GitHub issue #125).
 # See discussion here : https://csdb.dk/forums/?roomid=11&topicid=116800&showallposts=1
 #
 # The actual pattern chosen here is the default pattern from VICE.
 #
-# Running this script (over)writes the file ram_init, which is used in
+# Running this script (over)writes the file ram_init.hex, which is used in
 # CORE/vhdl/mega65.vhd
+#
+# done by MJoergen in 2026 and licensed under GPL v3
 #
 
 def write_pattern(f, b, l):

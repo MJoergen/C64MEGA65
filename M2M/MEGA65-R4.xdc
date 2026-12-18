@@ -1,6 +1,6 @@
 ## MiSTer2MEGA framework pin mapping
 ##
-## Done by MJoergen and sy2002 in 2023 and licensed under GPL v3
+## Done by MJoergen and sy2002 in 2023 - 2026 and licensed under GPL v3
 
 ################################
 ## Pin to signal mapping

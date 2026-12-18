@@ -3,93 +3,25 @@
 --
 -- HDMI genlock for the raw modes (GitHub issues #184 and #148)
 --
--- In the raw HDMI modes the core runs on its original clock and the HDMI side
--- runs at the core's frame rate (doc/dev-hdmi-raw/SPEC.md, sections 2 and 5).
--- The scaler (ascal) uses a single frame buffer: the HDMI side reads the picture
--- while the core writes it, so the HDMI picture has to start a little behind the
--- core's picture (at the distance target_i, or later within a band), and the two
--- frame rates have to be equal on average. This entity provides both. It lives in the HDMI clock domain and
--- controls only the line length (htotal) that the scaler gets: it makes up to 16
--- lines of the vertical back porch longer than the nominal htotal_i. Every other
--- line, and every line that carries picture, has the nominal length.
+-- In the raw modes the C64 runs on its original clock, and the HDMI side has to follow it. We run ascal
+-- with one frame buffer, so the HDMI picture has to start a little behind the C64's picture: target_i
+-- (2.0 ms), or up to 2.5 ms later than that (the band). Our only knob is the line length (htotal) that the scaler
+-- gets. Once per frame we measure the distance d and make up to 16 lines of the next vertical back porch
+-- longer. All other lines keep htotal_i.
 --
--- 1. Distance: a counter counts the clock cycles since the last ref_i (the core
---    starts a picture); it is 1 in the clock cycle after ref_i and saturates at
---    2**22 - 1 (no overflow while the reference is missing). The first rising
---    edge of de_i after a falling edge of vs_i is the start of the HDMI picture;
---    the counter value in that clock cycle is the distance d: the number of
---    clock cycles from the cycle with ref_i = '1' to the cycle in which the edge
---    of de_i is seen. A ref_i in the same cycle as that edge belongs to the next
---    measurement (d is the distance to the previous one), so d is 1 to the
---    length of a core frame. A falling edge of vs_i in the same cycle as a
---    rising edge of de_i arms the measurement for the next edge of de_i.
---    A measurement is valid only if a ref_i came since the previous measurement
---    (or since rst_i or enable_i = '0') and the counter is not saturated;
---    without a new reference the counter holds the distance to an older one.
+--               ref_i                               ref_i
+--               v                                   v
+--    C64        [####### C64 frame n #######]...    [####### C64 frame n+1 ...
+--               |<------ d ------>|
+--    HDMI                         [###### HDMI frame ######]..[16 longer lines]..
 --
--- 2. Decision, once per frame at the measurement (SPEC section 5.3), the stretch
---    k for the vertical blanking that follows, with band = target_i +
---    target_i / 4 (2.5 ms for the target of 2.0 ms):
---       measurement not valid                the stretch stays while locked, else 0
---       d <= target_i                        k = min(target_i - d, 4080)
---       target_i < d < target_i + band       k = 0
---       otherwise                            k = 4080
---    A frame without stretch is shorter than the core's frame by the surplus of
---    the mode (196.97 or 462.92 clock cycles in 720p, 0 in 576p and 480p), so d
---    falls by the surplus per frame and rises by k. From
---    target_i - 4080 <= d <= target_i the next d is target_i minus the surplus,
---    within the one clock cycle of uncertainty of the crossing of the
---    reference: in 720p k then takes the integers around the surplus, in 576p
---    and 480p k becomes 0 and the timing is static. Further below, d rises by
---    4080 minus the surplus per frame until it is in this range. Inside the band
---    nothing is stretched: in 720p d glides down to target_i by the surplus per
---    frame, in 576p and 480p it stays. Above the band the HDMI picture start
---    falls behind by 4080 minus the surplus per frame until it comes round the
---    frame to the target from below.
---    A measurement that is not valid while the genlock is locked keeps the
---    stretch of the previous frame, so that the HDMI frame keeps its length
---    while the core is paused or a reference is missing (a flywheel); while not
---    locked it gives the stretch 0.
+--    d <= target_i                       k = target_i - d extra pixel clocks, at most 4080
+--    target_i < d < target_i + band      k = 0
+--    further away                        k = 4080 (we can only make frames longer, never shorter)
+--    no new ref_i since the last d       keep k while locked, else 0
 --
--- 3. Stretch lines: the 16 lines that begin with the first rising edge of hs_i
---    at or after a falling edge of vs_i (with the scaler both edges come in the
---    same clock cycle, in the line vsend). Of a stretch k the first k mod 16 of
---    these lines get k / 16 + 1 extra clock cycles, the others k / 16. The extra
---    length of a line is set in the clock cycle in which the rising edge of hs_i
---    is seen and stays until the next one, so htotal_o is stable around the end
---    of every line (the outputs of the scaler are 11 clock cycles behind its
---    counters, and it ends a line more than 100 cycles after the start of its
---    hsync). htotal_o is htotal_i + extra, at most 4095; with enable_i = '0' it
---    is htotal_i in every clock cycle. While htotal_i is constant, a line is
---    therefore never shorter than htotal_i and at most 255 cycles longer. The
---    stretch of a frame comes from the measurement at its own picture start (or
---    from the previous frame, see above); stretch_o shows it (0 while
---    enable_i = '0').
---
--- 4. Lock: locked_o is '1' after 8 valid measurements with
---    target_i - 1024 <= d < target_i + band and no valid measurement outside
---    this window in between, and '0' after a valid measurement outside this
---    window, after rst_i and while enable_i = '0'. A measurement that is not
---    valid leaves the lock counter as it is.
---
--- rst_i (synchronous) and enable_i = '0' clear all state: no new reference,
--- stretch 0, no extra length, not locked, no armed measurement. Clearing the
--- extra length in the middle of a stretch line ends that line early, but never
--- before htotal_i. The edge detectors of hs_i, vs_i and de_i keep running. A
--- single clock cycle with enable_i = '1' between cycles with enable_i = '0'
--- leaves nothing behind: in that cycle the stretch and the extra length are 0,
--- and the next cycle clears what it may have set.
---
--- Limits: htotal_i and target_i may change at any time; a new target_i counts
--- from the next measurement, a new htotal_i at once (htotal_o follows it in
--- every clock cycle). The genlock knows nothing about the mode: the control law
--- assumes that target_i + band is well below the length of a core frame (with
--- the 2.0 ms of the specification the band ends at 4.5 ms). Without rising
--- edges of hs_i there is no stretch, without falling edges of vs_i or rising
--- edges of de_i no measurement (the stretch of the last frame stays). The
--- stretch only lengthens frames, so a picture start that lies beyond the band
--- has to come round the whole frame (SPEC section 5.3, at most 6.8 s in PAL
--- 720p).
+-- The k extra pixel clocks are spread over the 16 lines that begin when the vsync of the scaler ends.
+-- Details: doc/developers/hdmi-frame-sync.md, section "The genlock"
 --
 -- MiSTer2MEGA65 done by sy2002 and MJoergen in 2026 and licensed under GPL v3
 ----------------------------------------------------------------------------------
@@ -104,7 +36,7 @@ entity hdmi_genlock is
       rst_i       : in  std_logic;
       enable_i    : in  std_logic;                      -- '1' in the raw modes
       htotal_i    : in  natural range 0 to 4095;        -- nominal number of pixel clocks per line
-      target_i    : in  natural range 0 to 2**21 - 1;   -- wanted distance in pixel clocks, see 5.3
+      target_i    : in  natural range 0 to 2**21 - 1;   -- wanted distance in pixel clocks (2.0 ms)
       hs_i        : in  std_logic;                      -- hsync of the scaler, high active
       vs_i        : in  std_logic;                      -- vsync of the scaler, high active
       de_i        : in  std_logic;                      -- data enable of the scaler
@@ -162,7 +94,7 @@ begin
          de_d    <= de_i;
          vs_fall := vs_i = '0' and vs_d = '1';
 
-         -- distance counter
+         -- distance counter: 1 in the clock cycle after ref_i, saturates while the reference is missing
          if ref_i = '1' then
             cnt     <= 1;
             ref_new <= '1';
@@ -170,7 +102,8 @@ begin
             cnt <= cnt + 1;
          end if;
 
-         -- measurement at the start of the HDMI picture and the decision
+         -- measurement at the start of the HDMI picture (first rising edge of de_i after vs_i fell) and the
+         -- decision. Without a new ref_i the counter shows the distance to an older C64 picture: not valid.
          if vs_fall then
             armed <= '1';
          elsif de_i = '1' and de_d = '0' and armed = '1' then
@@ -207,7 +140,8 @@ begin
             end if;
          end if;
 
-         -- stretch lines: the extra length of a line is set when its hsync begins
+         -- stretch lines: the extra length of a line is set when its hsync begins. The scaler ends the line
+         -- more than 100 clock cycles later, so htotal_o is stable around the end of every line.
          if hs_i = '1' and hs_d = '0' then
             if vs_pend = '1' or vs_fall then
                idx := 0;
@@ -229,6 +163,8 @@ begin
             vs_pend <= '1';
          end if;
 
+         -- rst_i and enable_i = '0' clear all state but the edge detectors. A stretch line that is cut short
+         -- is still htotal_i long.
          if rst_i = '1' or enable_i = '0' then
             cnt      <= C_CNT_MAX;
             ref_new  <= '0';

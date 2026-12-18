@@ -5,14 +5,15 @@
 ;
 ; This On-Screen-Menu (OSM) offers various facilities that can be configured
 ; using config.vhd. The file options.asm needs the environment of shell.asm.
+; How the menu works as a whole: doc/developers/menu.md
 ;
-; done by sy2002 in 2023 and licensed under GPL v3
+; done by sy2002 in 2023 - 2026 and licensed under GPL v3
 ; ****************************************************************************
 
 ; ----------------------------------------------------------------------------
 ; Main routine
 ;
-; Expects a M2M$KEY_* in R8 and returns immediatelly, if it is not the
+; Expects a M2M$KEY_* in R8 and returns immediately, if it is not the
 ; HELP key. Otherwise it runs the whole OSM logic, manages file browsing
 ; for drive mounting and also manages M2M$CFM_DATA.
 ; ----------------------------------------------------------------------------
@@ -127,11 +128,10 @@ _HLP_SSIC1      SUB     1, R4                   ; one less menu item to go
                 ADD     OPTM_IR_LINES, R8
                 MOVE    R9, @R8
 
-                ; Copy the per-line dependency words (OPTM_DEP, see
-                ; optm_deps.asm) onto the heap and resolve them in place. The
-                ; array slot is reserved either way; when config.vhd does not
-                ; support the feature, OPTM_IR_DEPS stays 0 and the visibility
-                ; predicate (OPTM_DEP_OK) short-circuits to "always visible".
+                ; Copy the dependency word of each line (OPTM_DEP, see
+                ; optm_deps.asm) to the heap and resolve them in place. If
+                ; config.vhd does not support dependencies, OPTM_IR_DEPS stays
+                ; 0 and every line is visible.
                 MOVE    R2, R9                  ; R9: dependency array on heap
                 ADD     R3, R2                  ; R2: free word behind it
                 MOVE    HEAP, R8                ; OPTM_IR_DEPS := 0 (feature off)
@@ -181,25 +181,15 @@ _HLP_HEAP1_OK   MOVE    MENU_HEAP_SIZE, R8
                 ADD     R9, @R8
 
                 ; Check if the planned memory usage in OPTM_HEAP will not
-                ; overwrite FP_HEAP: We will use OPTM_HEAP to store the
-                ; strings that will be displayed instead of the "%s" strings
-                ; from config.vhd. The maximum length per string (rounded up)
-                ; equals to @SCR$OSM_O_DX multiplied with the maximum amount
-                ; of such kind of "%s" strings, which equals to the actual
-                ; amount of virtual drives, i.e. VDRIVES_NUM plus the amount
-                ; of submenus plus the amount of manual CRT/ROM loading items
-                ; (i.e. CRTROM_MAN_NUM).
-                ;
-                ; Behind these strings, every virtual drive needs one more
-                ; buffer of @SCR$OSM_O_DX words, its parking slot: it
-                ; remembers the text of the line of the drive and, in its
-                ; last word, the "%s is replaced" flag of the line during the
-                ; period, where OPTM_S_SAVING from config.vhd is being shown,
-                ; i.e. while the save buffer is dirty. OPTM_HEAP_LAST points
-                ; to the parking slot of drive 0; the slot of drive n is at
-                ; @OPTM_HEAP_LAST + n x @SCR$OSM_O_DX. So the demand is
-                ; (2 x VDRIVES_NUM + amount of submenus + CRTROM_MAN_NUM)
-                ; times @SCR$OSM_O_DX.
+                ; overwrite FB_HEAP: OPTM_HEAP holds the strings that replace
+                ; the "%s" of config.vhd, one buffer of @SCR$OSM_O_DX words per
+                ; virtual drive, per submenu and per manual CRT/ROM item.
+                ; Behind them, each virtual drive has a parking slot of the
+                ; same size: while OPTM_S_SAVING is shown, it keeps the text of
+                ; the line and, in its last word, the "%s is replaced" flag.
+                ; The slot of drive n is at @OPTM_HEAP_LAST + n x @SCR$OSM_O_DX.
+                ; So the demand is (2 x VDRIVES_NUM + amount of submenus +
+                ; CRTROM_MAN_NUM) times @SCR$OSM_O_DX.
                 MOVE    OPTM_SCOUNT, R11        ; R11: amount of submenus
                 MOVE    @R11, R11
                 MOVE    SCR$OSM_O_DX, R8
@@ -259,15 +249,13 @@ _HLP_RESETPOS   MOVE    OPTM_START, R0
                 RBRA    _HLP_RET, 1
 
                 ; Invisible menu session of a keyboard shortcut (C64MEGA65
-                ; issue #142): run the routine of the shortcut instead of the
-                ; interactive menu. The menu window is never shown. Saving the
-                ; settings and reconnecting keyboard and joysticks work
-                ; exactly as when the user closes the menu. The waiting time
-                ; before the reconnect is only needed if the session read a
-                ; key of the user (HM_KEYREAD: file browser or error window of
-                ; HANDLE_MOUNTING, warning window); the shortcut key itself is
-                ; not part of the C64 keyboard. The last selected line (LRS) of
-                ; the user stays untouched.
+                ; issue #142): SC$IN_SESSION runs the shortcut instead of
+                ; OPTM_RUN. Saving and reconnecting work as after a normal
+                ; session. We only need to wait before the reconnect if the
+                ; session read a key of the user (HM_KEYREAD); the shortcut key
+                ; itself is no key of the C64. The LRS stays as it is.
+                ; Details: doc/developers/menu.md,
+                ; section "Keyboard shortcuts run the menu invisibly"
 _HLP_DIRECT     RSUB    SC$IN_SESSION, 1
                 RSUB    SCR$OSM_OFF, 1          ; hide a file browser, if any
                 RSUB    ROSM_SAVE, 1            ; save settings if appropriate
@@ -327,10 +315,8 @@ HELP_MENU_INIT  SYSCALL(enter, 1)
                 MOVE    R7, @R0
 
                 ; check, if menu size in config.vhd is between 1 and 512
-                ; minus OPTM_FLAGS: the menu state is one bit per item in the
-                ; 512-bit M2M$CFM_DATA register (M2M$CFM_BANKS windows of 16
-                ; bits), followed by the invisible settings (OPTM_FLAG_* in
-                ; config.vhd)
+                ; minus OPTM_FLAGS: M2M$CFM_DATA has 512 bits, one per item,
+                ; followed by the invisible settings (OPTM_FLAG_*)
                 MOVE    1, R9
                 MOVE    R7, R8
                 MOVE    513, R10
@@ -361,22 +347,19 @@ _HLP_START      MOVE    OPTM_START, R8
                 MOVE    R0, @R8
                 MOVE    R0, @R9
 
-                ; M2M$CFM_DATA controls the QNICE register that contains all
-                ; on-screen-menu setting and therefore is responsible for many
-                ; aspects of the behavior of the core.
+                ; M2M$CFM_DATA is the QNICE register that holds all settings
+                ; of the on-screen menu. There are two ways to initialize it:
                 ;
-                ; There are two ways how M2M$CFM_DATA gets initialized:
+                ; a) If SAVE_SETTINGS (config.vhd) is true and the file CFG_FILE
+                ;    exists, is exactly OPTM_SIZE + OPTM_FLAGS bytes in size
+                ;    and its first byte is not 0xFF, then each byte of the file
+                ;    that is 1 represents a set bit (byte 0 = bit 0): first the
+                ;    menu items, then the invisible settings.
                 ;
-                ; a) In config.vhd: If SAVE_SETTINGS is true and the file
-                ;    specified by CFG_FILE exists and is exactly OPTM_SIZE
-                ;    plus OPTM_FLAGS bytes in size and the first byte of this
-                ;    file is not 0xFF, then this file is read and each byte of
-                ;    this file that is 1 represents a set bit (byte 0 = bit 0):
-                ;    first the menu items, then the invisible settings.
+                ; b) Otherwise we use the standard selectors (OPTM_G_STDSEL in
+                ;    config.vhd); all invisible settings are 0.
                 ;
-                ; b) If the conditions of (a) are not met, then M2M$CFM_DATA
-                ;    is initialized using the standard selectors specified by
-                ;    OPTM_G_STDSEL in config.vhd; all invisible settings are 0
+                ; Details: doc/developers/menu.md, section "The config file"
 
                 ; ------------------------------------------------------------
                 ; Case (a): Config file / Remember settings
@@ -578,10 +561,9 @@ _HLP_S2         SUB     1, R3                   ; one less menu item to go
                 MOVE    R5, @R1                 ; yes: update @R1
 
                 ; determine the amount of submenus (if any) and validate the
-                ; menu structure: the submenu start/end flags in OPTM_GROUPS
-                ; must form balanced brackets (submenus may nest since M2M
-                ; V2.1.0) and the OPTM_G_START item must be visible in the
-                ; main menu; see OPTM_STRUCT_VAL in menu_struct.asm
+                ; menu structure: balanced submenu brackets in OPTM_GROUPS and
+                ; an OPTM_G_START item that is visible in the main menu
+                ; (OPTM_STRUCT_VAL in menu_struct.asm)
 _HLP_S3         MOVE    M2M$RAMROM_DEV, R0
                 MOVE    M2M$CONFIG, @R0
                 MOVE    M2M$RAMROM_4KWIN, R0
@@ -606,19 +588,15 @@ _HLP_S5         MOVE    R10, R9                 ; OPTM_G_START on an item
 
 _HLP_S4         MOVE    OPTM_SCOUNT, R0         ; store amount of submenus
                 MOVE    R9, @R0
-                MOVE    OPTM_MAXHT, R0          ; store largest structural view
-                MOVE    R10, @R0                ; height for the geometry check
-                                                ; after the deps validation
+                MOVE    OPTM_MAXHT, R0          ; store the height of the
+                MOVE    R10, @R0                ; largest view (check below)
 
-                ; validate the dependent-menu-entry declarations (OPTM_DEP,
-                ; see optm_deps.asm) once at boot. The masked groups, the raw
-                ; dependency words and the special-line flags (load_rom and
-                ; help, which are not part of the masked groups window) are
-                ; materialized into transient HEAP scratch - past the init
-                ; record, and rebuilt by HELP_MENU on every open - and handed
-                ; to OPTM_DEPS_VAL. Mount-drive and cursor-start lines are NOT
-                ; special since dependency format 2: the per-drive mount lines
-                ; of C64MEGA65 issue #93 are dependent lines.
+                ; Validate the dependencies (OPTM_DEP, see optm_deps.asm) once
+                ; at start-up. OPTM_DEPS_VAL needs three arrays, which we put
+                ; on the heap behind the init record (HELP_MENU overwrites
+                ; them later): the groups, the raw dependency words and a flag
+                ; per line for LOAD_ROM and HELP lines, because the groups
+                ; window of config.vhd does not show these two flags.
 _HLP_DEPVAL     MOVE    LOG_STR_DEPS, R8
                 SYSCALL(puts, 1)
                 RSUB    OPTM_DEPS_PROBE, 1      ; does config.vhd support it?
@@ -692,20 +670,14 @@ _HLP_DEP_ON     MOVE    LOG_STR_CFG_ON, R8
 _HLP_DEPFAT     MOVE    R0, R9                  ; R9: offending index = err code
                 RBRA    FATAL_IDX, 1
 
-                ; sanity check the menu geometry: menu.asm draws without
-                ; clipping, so a menu view that is taller than the window
-                ; height (OPTM_DY) overflows the frame; this is an authoring
-                ; error in config.vhd, but a benign one, so only log it on
-                ; the serial console instead of going fatal.
-                ; Dependency-aware since format 2: mutually exclusive
-                ; dependent lines (e.g. the per-drive mount/status twins of
-                ; C64MEGA65 issue #93) must not count towards the required
-                ; height, so subtract the per-mother guaranteed-hidden
-                ; minima (OPTM_DEPS_MINHID, computed from the still-intact
-                ; validation scratch arrays). The global sum is a safe
-                ; under-approximation across views; the exact per-view
-                ; maximum is enforced at authoring time by the verify mode
-                ; of menu_test.py.
+                ; Check the menu geometry: menu.asm draws without clipping, so
+                ; a view that is taller than the window (OPTM_DY) overflows
+                ; the frame. This is a harmless error in config.vhd, so we
+                ; only log it. Dependent lines that are never visible at the
+                ; same time (e.g. the two mount lines of a drive) do not
+                ; count: OPTM_DEPS_MINHID uses the arrays of the validation
+                ; above. The height that we get can be too small, so this
+                ; check can miss an overflow; menu_test.py verify is exact.
 _HLP_HEIGHT0    XOR     R11, R11                ; dependencies off: adjust by 0
                 RBRA    _HLP_HEIGHT1, 1
 _HLP_HEIGHT     MOVE    OPTM_ICOUNT, R10        ; R10: amount of menu items
@@ -734,12 +706,9 @@ _HLP_HEIGHT1    MOVE    OPTM_MAXHT, R8          ; R8: largest structural view
 _HLP_S_RET      SYSCALL(leave, 1)
                 RET
 
-; OR the currently selected config window (one flag per line, in bit 0) into
-; the special-line scratch array at HEAP + OPTM_STRUCTSIZE + 2*OPTM_ICOUNT.
-; The caller selects the config window first; used by HELP_MENU_INIT to fold
-; the load-ROM flags into the help flags (the memcpy base of the array).
-; Mount-drive and cursor-start lines are NOT special since dependency
-; format 2, see the comment at _HLP_DEPVAL.
+; OR the selected config window (one flag per line in bit 0) into the array of
+; special lines at HEAP + OPTM_STRUCTSIZE + 2 x OPTM_ICOUNT. The caller selects
+; the window; HELP_MENU_INIT adds the LOAD_ROM flags to the HELP flags.
 _HLP_DEP_OR     INCRB
                 MOVE    OPTM_ICOUNT, R0
                 MOVE    @R0, R0                 ; R0: amount of menu items (N)
@@ -760,20 +729,16 @@ _HDO_DONE       DECRB
                 RET
 
 ; ----------------------------------------------------------------------------
-; OPTM_DEPS_PROBE: Detect whether config.vhd supports the dependency feature
+; OPTM_DEPS_PROBE: Does config.vhd support dependent menu lines?
 ;
-; Reads the magic word at the out-of-band address 0xFFF of the SEL_OPTM_DEPS
-; window. A config.vhd that knows the feature returns 0x2DEF there (dependency
-; format 2: 4-bit item MASK); an old config.vhd hits the unknown-selector
-; default and returns 0xEEEE, and a format-1 config.vhd (single item index)
-; returns 0x1DEF -- both are treated as feature-off, because this firmware
-; interprets bits 11-8 as a mask. (Lives here rather than in optm_deps.asm so
-; that file stays free of config-device dependencies and remains
-; emulator-testable in isolation.)
+; Reads the magic word at address 0xFFF of the SEL_OPTM_DEPS window: 0x2DEF
+; means dependency format 2 (bits 11-8 are an item mask). Everything else
+; means no, for example 0xEEEE (an old config.vhd that does not know the
+; window) or 0x1DEF (format 1). This routine is here and not in optm_deps.asm,
+; because it uses the config device.
 ;
 ; Input:  none
-; Output: C=1 feature available (config.vhd returned 0x2DEF), C=0 otherwise.
-;         All registers are preserved.
+; Output: C=1 feature available, C=0 otherwise; all registers are preserved
 ; ----------------------------------------------------------------------------
 
 OPTM_DEPS_PROBE INCRB
@@ -923,7 +888,7 @@ _ROSMC_C1       OR      0x0004, SR              ; changes: set Carry
 _ROSMC_RET      SYSCALL(leave, 1)
                 RET
 
-; Save the current state of M2M$CFG_DATA to the SD card
+; Save the current state of M2M$CFM_DATA to the SD card
 ; Byte 0 in the file represents bit 0 in the register, byte 1 = bit1, ...
 ; The invisible settings (OPTM_FLAG_* in config.vhd) follow the menu items
 ROSM_SAVE       SYSCALL(enter, 1)
@@ -943,11 +908,8 @@ ROSM_SAVE       SYSCALL(enter, 1)
                 MOVE    R8, R0                  ; R0: amount of vdrives
                 XOR     R1, R1                  ; R1: vdrive id. Do NOT use R8
                                                 ; as the loop counter: it is
-                                                ; overwritten by the result of
-                                                ; VD_DRV_READ, which made this
-                                                ; loop spin forever with more
-                                                ; than one (clean) vdrive --
-                                                ; upstream M2M issue #58
+                                                ; overwritten by VD_DRV_READ
+                                                ; (upstream M2M issue #58)
 _ROSMS_0        MOVE    R1, R8                  ; R8: vdrive id of curr. drv
                 MOVE    VD_CACHE_DIRTY, R9
                 RSUB    VD_DRV_READ, 1          ; get dirty flag for curr. drv
@@ -966,11 +928,10 @@ _ROSMS_NOWR     MOVE    LOG_STR_CFG_NO, R8
                 MOVE    2, @R8
                 RBRA    _ROSMS_RET, 1
 
-_ROSMS_1        ; Iterate through the windows of M2M$CFM_DATA to detect
-                ; changes because we only save if there are changes. A
-                ; keyboard shortcut that changed settings while the menu was
-                ; closed forces the save (ROSM_FORCE, see shortcuts.asm):
-                ; ROSM_CHANGES only compares with the state at menu start.
+_ROSMS_1        ; We only save if there are changes. ROSM_CHANGES compares
+                ; with the state at the start of the menu, so a keyboard
+                ; shortcut that changed settings while the menu was closed
+                ; forces the save instead (ROSM_FORCE, see shortcuts.asm).
                 MOVE    ROSM_FORCE, R8
                 CMP     0, @R8
                 RBRA    _ROSMS_1F, !Z
@@ -993,7 +954,7 @@ _ROSMS_1F       MOVE    CONFIG_FILE, R8
                 ; set-bit as a "1" and each deleted-bit as a "0".
                 ;
                 ; It might be that we need to ignore certain settings for
-                ; example the disk mount status because because these kind of
+                ; example the disk mount status because these kind of
                 ; settings are not intended to be saved. Even though
                 ; ROSM_CHANGES checks if nothing than these kind of settings
                 ; have been changed: It might be that the user for example
@@ -1382,12 +1343,11 @@ _OPTM_GK_MNT_5  ADD     1, R0
                 ; make sure that the drives are not shown as mounted any more
                 ; (this routine is also used by _OPTM_GK_CRTROM)
                 ;
-                ; Not in the invisible menu session of a keyboard shortcut
-                ; (OPTM_DIRECT, see shell_vars.asm), where HANDLE_MOUNTING
-                ; calls this routine after loading a CRT/ROM: the OSM is off
-                ; and OPTM_SHOW draws the menu anew, including the %s texts,
-                ; when the menu is opened the next time. The updates of the
-                ; menu items and of M2M$CFM_DATA above happen in both cases.
+                ; No redraw in the invisible session of a keyboard shortcut
+                ; (OPTM_DIRECT), where HANDLE_MOUNTING calls this routine after
+                ; loading a CRT/ROM: the OSM is off, and the next opening of
+                ; the menu draws everything anew. The updates above are done
+                ; in both cases.
 _OPTM_GK_MNT_S  MOVE    OPTM_DIRECT, R8         ; invisible session of a
                 CMP     0, @R8                  ; keyboard shortcut?
                 RBRA    _OPTM_GK_MNT_R, !Z      ; yes: no redraw
@@ -1475,13 +1435,11 @@ OPTM_CB_SEL     SYSCALL(enter, 1)
                 RBRA    _OPTMC_CANCEL, Z
                 RBRA    FATAL, 1
 
-                ; The core cancelled the selection, for example because the
-                ; user left a warning window: nothing happens. menu.asm has
-                ; already changed OPTM_IR_STDSEL, but M2M$CFM_DATA still has
-                ; the state from before the selection, so copy it back. The
-                ; core has used the screen, so draw the menu anew, but not in
-                ; the invisible session of a keyboard shortcut. All further
-                ; steps including OSM_SEL_POST are skipped.
+                ; The core cancelled the selection, e.g. because the user left
+                ; a warning window. menu.asm has already changed
+                ; OPTM_IR_STDSEL, so copy the old state back from M2M$CFM_DATA
+                ; and redraw the menu (not in an invisible session), because
+                ; the core has used the screen. OSM_SEL_POST is skipped.
 _OPTMC_CANCEL   MOVE    OPTM_ICOUNT, R0         ; R0: amount of menu items
                 MOVE    @R0, R0
                 MOVE    HEAP, R1                ; R1: selected state
@@ -1924,13 +1882,11 @@ _OPTM_CBS_1     MOVE    VD_CACHE_DIRTY, R9
                 SYSCALL(strcpy, 1)
 
                 ; A keyboard shortcut can mount a disk image while the menu
-                ; is invisible, so the line can still hold the bare file name
-                ; from HANDLE_MOUNTING (flag 0) instead of the complete line
-                ; (flag 1). Park the flag, too, in the last word of the
-                ; parking slot, so that case #2b can complete a bare file name
-                ; when it restores it. This word is free: a complete line ends
-                ; before it, and the longest bare file name has its zero
-                ; terminator there, which equals the flag 0.
+                ; is invisible, so the line may still hold the bare file name
+                ; of HANDLE_MOUNTING (flag 0) instead of the complete line
+                ; (flag 1). Park the flag, too, in the last word of the slot,
+                ; so that case #2b can complete a bare file name. (Why this
+                ; word is free: see case #2b.)
                 MOVE    SCR$OSM_O_DX, R8
                 MOVE    @R8, R8
                 SUB     1, R8                   ; R8: offset of the flag
@@ -1960,19 +1916,14 @@ _OPTM_CBS_1     MOVE    VD_CACHE_DIRTY, R9
                 ; _OPTM_CBS_REPL can do its job
 
                 ; Check, if we already did replace "%s" during a former
-                ; callback: we use the last word of the slot of the line
-                ; (index @SCR$OSM_O_DX - 1) as flag. We can do this, because
-                ; a complete line has at most @SCR$OSM_O_DX - 2 characters
-                ; plus its zero terminator, so the last word is free. The
-                ; bare file name that HANDLE_MOUNTING stores can be one
-                ; character longer: then its zero terminator is the flag
-                ; word and equals the flag 0.
-                ; We need to check this, because otherwise we will have a
-                ; nested replacement because %s will replaced by something
-                ; that has already been the result of a replacement.
+                ; callback, otherwise we would replace it a second time. The
+                ; flag is the last word of the slot of the line (index
+                ; @SCR$OSM_O_DX - 1). This word is free: a complete line has
+                ; at most @SCR$OSM_O_DX - 2 characters plus zero terminator,
+                ; and the bare file name of HANDLE_MOUNTING can be one longer,
+                ; then its zero terminator is the flag and means 0.
                 ;
-                ; Flag = 0: The slot holds the bare file name that
-                ;           HANDLE_MOUNTING stored, i.e. we need to replace
+                ; Flag = 0: The slot holds the bare file name: replace
                 ; Flag = 1: We replaced the file name in a former run of #2b
                 ; Flag = 2: We replaced due to case #2a, i.e. we need to
                 ;           restore the original filename
@@ -2069,7 +2020,7 @@ _OPTM_CBS_CTRM  MOVE    R1, R8
                 RSUB    _OPTM_CBS_REPL, 1
                 RBRA    _OPTM_CBS_RET, 1
 
-                ; Replace %s by filename by leveraging the existing
+                ; Replace %s by filename using the existing
                 ; routine above in _OPTM_CBS_3, but only if not already
                 ; replaced. Within "Case (b-1)" above, see "Case #2b" to learn
                 ; how the mechanism works.
@@ -2087,7 +2038,7 @@ _OPTM_CBS_RET   MOVE    R0, @--SP               ; lift R0 over the leave hump
                 RET
 
                 ; subroutine within OPTM_CB_SHOW: expects R0 to point to
-                ; the heap buffer where the ouput string shall land and
+                ; the heap buffer where the output string shall land and
                 ; expects the input string that has the "%s" that shall
                 ; be replaced in R7 and actual replacement for the "%s"
                 ; is expected in R8

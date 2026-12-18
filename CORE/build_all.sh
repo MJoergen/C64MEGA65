@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Build the C64MEGA65 bitstreams of all four boards (R3, R4, R5, R6) one after
-# another in Vivado batch mode, straight from the CORE-R?.xpr projects - made
+# another in Vivado batch mode, straight from the CORE-R?.xpr projects. Made
 # for overnight runs.
 #
 # Usage: ./build_all.sh [--no-reroll] [--help] [board ...]
@@ -9,24 +9,15 @@
 #   source /tools/Xilinx/Vivado/2025.1/settings64.sh   # or wherever Vivado is
 #   nohup ./build_all.sh > build_all.out 2>&1 &
 #
-# The .xpr projects are the single source of truth (see build_bitstream.tcl);
-# nothing here restates the file list, part or build strategy, and the outputs
-# land where make_release.py / load_bitstream.sh expect them
-# (CORE-R?.runs/impl_1/mega65_r?.bit).
+# Boards: optionally a subset, e.g. "./build_all.sh R4 R6" (case-insensitive).
+# The bitstreams land where the IDE puts them, CORE-R?.runs/impl_1/mega65_r?.bit,
+# and the output ends with a summary of one line per board.
 #
-# Boards: optionally a subset, e.g. "./build_all.sh R4 R6"; the names are
-# case-insensitive. Without boards, all four are built.
-#
-# Re-roll: once all boards are built, every board that only missed timing is
-# implemented again with other placer and router directives (see
-# reroll_bitstream.tcl and doc/timing_closure.md), starting from the
-# checkpoints of its own build, until an attempt meets timing. The winner
-# replaces the failed CORE-<board>.runs/impl_1/mega65_<board>.bit, so every
-# tool that expects the bitstream there keeps working, and the summary lists
-# all attempts. A re-rolled bitstream is the one exception to "identical to
-# what the Vivado IDE produces": its placement and routing come from the
-# winning directives, which CORE-<board>.runs/impl_1/mega65_<board>_reroll.txt
-# records.
+# Re-roll: a board that only just missed timing is implemented again from the
+# checkpoints of its own build with other placer and router directives
+# (reroll_bitstream.tcl), until an attempt meets timing. The winner replaces
+# the bitstream, and mega65_r?_reroll.txt next to it records the directives.
+# See doc/developers/timing-closure.md.
 #
 # Options:
 #   --no-reroll  skip the re-roll pass, a board that missed timing stays failed
@@ -36,10 +27,11 @@
 #   JOBS=<n>              parallel Vivado jobs per run (default 4)
 #   DEBUG=1               insert ILA cores (mark_debug nets) via debug.tcl
 #                         -- a debug build ignores the .xpr impl strategy and
-#                            is never re-rolled, so use it for bring-up, never
-#                            for a release
+#                            is never re-rolled, so never release it
 #   REROLL_MAX_MISS=<ns>  largest setup or hold miss that gets re-rolled
 #                         (default 0.3); a bigger miss is a real timing problem
+#
+# done by sy2002 in 2026 and licensed under GPL v3
 
 set -u
 cd "$(dirname "$0")"
@@ -64,12 +56,8 @@ if ! command -v vivado >/dev/null 2>&1; then
     exit 1
 fi
 
-# Board names are case-insensitive on the command line ("R4" and "r4" both
-# work), but build_bitstream.tcl only recognizes the upper-case R3|R4|R5|R6
-# and the CORE-R?.xpr project files are upper-case on case-sensitive
-# filesystems, so we normalize them here. Unknown boards are rejected up front
-# (checked against the actual .xpr files) instead of failing deep inside
-# Vivado.
+# build_bitstream.tcl and the file names need upper case. Unknown boards are
+# rejected here and not deep inside Vivado.
 for i in "${!boards[@]}"; do
     boards[$i]=$(printf '%s' "${boards[$i]}" | tr '[:lower:]' '[:upper:]')
     if [ ! -f "CORE-${boards[$i]}.xpr" ]; then
@@ -79,11 +67,9 @@ for i in "${!boards[@]}"; do
     fi
 done
 
-# The QNICE assembler binaries live in a folder shared between macOS and the
-# Ubuntu build VM, so whichever OS compiled them last wins. Rebuild them for
-# this OS and assemble the firmware once, up front: a firmware problem aborts
-# the run here, before the first multi-hour synthesis (synth_pre.tcl re-runs
-# make_rom.sh during synthesis anyway).
+# The QNICE assembler binaries are not in git, and the OS that compiled them
+# last wins. Rebuild them and assemble the firmware once, up front, so that a
+# firmware problem stops the run before the first synthesis.
 ./make_qasm.sh || exit 1
 ( cd m2m-rom && ./make_rom.sh ) || exit 1
 
@@ -126,8 +112,8 @@ for i in "${!boards[@]}"; do
         note[$i]="not re-rolled: the miss is larger than REROLL_MAX_MISS=${max_miss} ns"
         continue
     fi
-    # The re-roll continues from the checkpoints of this very build, so they
-    # must be newer than the journal that its Vivado session started with.
+    # The re-roll continues from the checkpoints of this build, so they must be
+    # newer than the journal of its Vivado session.
     run="CORE-${board}.runs/impl_1"
     b=$(lower "${board}")
     stale=""

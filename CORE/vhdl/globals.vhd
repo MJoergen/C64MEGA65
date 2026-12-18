@@ -4,7 +4,7 @@
 -- C64 for MEGA65
 -- Global Constants
 --
--- MiSTer2MEGA65 done by sy2002 and MJoergen in 2022 and licensed under GPL v3
+-- MiSTer2MEGA65 done by sy2002 and MJoergen in 2022 - 2026 and licensed under GPL v3
 ----------------------------------------------------------------------------------
 
 library IEEE;
@@ -46,23 +46,18 @@ constant QNICE_FIRMWARE           : string  := QNICE_FIRMWARE_M2M;
 -- Make sure that you specify very exact values here, because these values will be used in counters
 -- in main.vhd and in fpga64_sid_iec.vhd to avoid clock drift at derived clocks
 --
--- Each constant is the integer frequency of the MMCM in clk.vhd that produces the core clock of the
--- respective standard (the C64 runs at a 32nd of it). mega65.vhd feeds the value of the active
--- standard into main.vhd (clk_main_speed_i), where the CIA TOD divider and the 1541/1581 chip enable
--- count with it. While the core runs on a flicker-free clock (clk.vhd) these counters keep using the
--- value of the active standard on purpose, so that the C64 and the drives speed up or slow down
--- together (issue #2).
---
---    PAL:  100 MHz x 56.75 / 6 / 30   = 31,527,777.8 Hz, C64 clock 985,243 Hz, 50.124 Hz frame rate
---          (MiSTer: 31,527,954 Hz, see "msum" in c64.sv, line 1127)
---    NTSC: 100 MHz x 36 / 5 / 22      = 32,727,272.7 Hz, C64 clock 1,022,727 Hz, 59.826 Hz frame rate
---          (exactly 14.31818 MHz x 16 / 7, the clock of a real NTSC C64; MiSTer: 32,727,264 Hz, same line)
+-- These are the original clocks of clk.vhd (the C64 runs at 1/32 of them):
+--    PAL:  100 MHz x 56.75 / 6 / 30 = 31,527,777.8 Hz (MiSTer: 31,527,954 Hz)
+--    NTSC: 100 MHz x 36 / 5 / 22    = 32,727,272.7 Hz (MiSTer: 32,727,264 Hz)
+-- On the flicker-free clocks the counters keep these values, so that the C64 and the drives speed up
+-- and slow down together (GitHub issue #2).
+-- Details: doc/developers/clocks-and-resets.md, section "Counters that need the clock speed"
 constant CORE_CLK_SPEED_PAL   : natural := 31_527_778;
 constant CORE_CLK_SPEED_NTSC  : natural := 32_727_273;
 
--- Clock speed for the consumers that use one fixed value for both standards: the joystick debouncer
--- and the keyboard scanner in framework.vhd and the reset delay in prg_loader.vhd. All of them
--- tolerate the 3.8% faster NTSC clock (doc/dev-ntsc/NTSC-SPEC.md, section 5.5).
+-- One value for both standards: used by the joystick debouncer and the keyboard scanner in framework.vhd
+-- (they do not mind the 3.8% faster NTSC clock) and for the reset delay in prg_loader.vhd
+-- (counted in QNICE cycles there, so it is just a number)
 constant CORE_CLK_SPEED       : natural := CORE_CLK_SPEED_PAL;
 
 -- System clock speed (crystal that is driving the FPGA) and QNICE clock speed
@@ -77,11 +72,9 @@ constant QNICE_CLK_SPEED      : natural := 50_000_000;   -- a change here has de
 -- Rendering constants (in pixels)
 --    VGA_*   size of the core's target output post scandoubler
 --    FONT_*  size of one OSM character
--- A very detailed explanation/calculation for the rather "uncommon" 768x540 core output post scandoubler
--- can be found here: https://github.com/MJoergen/C64MEGA65/blob/V4/doc/graphics.md
--- If you read from the top to the bottom, then you will learn that after MiSTer crops the output,
--- we receive 384x270 pixels. Multiply by two and we have 768x540.
--- But we need to go for 720x540 so that in the 5:4 and 4:3 modes everything looks correctly.
+-- After MiSTer crops the border, we receive 382x270 pixels in PAL. Multiply by two and we have
+-- 764x540. But we need to go for 720x540 so that in the 5:4 and 4:3 modes everything looks correctly.
+-- Details: doc/developers/video.md, section "The on-screen menu in both outputs"
 constant VGA_DX               : natural := 720;
 constant VGA_DY               : natural := 540;
 constant FONT_FILE            : string  := "../font/Anikki-16x16-m2m.rom";
@@ -106,7 +99,7 @@ constant C_DEV_C64_PRG           : std_logic_vector(15 downto 0) := x"0104";    
 constant C_DEV_C64_KERNAL_C64    : std_logic_vector(15 downto 0) := x"0105";     -- Custom Kernal: C64
 constant C_DEV_C64_KERNAL_C1541  : std_logic_vector(15 downto 0) := x"0106";     -- Custom Kernal: (simulated) C1541
 constant C_DEV_C64_KERNAL_C1581  : std_logic_vector(15 downto 0) := x"0107";     -- Custom Kernal: (simulated) C1581 (D81 enable)
-constant C_DEV_C64_PHYS1581      : std_logic_vector(15 downto 0) := x"0108";     -- Physical internal 1581: read-only diag register bank (issue #90)
+constant C_DEV_C64_PHYS1581      : std_logic_vector(15 downto 0) := x"0108";     -- Internal 1581: diagnostic registers, WR_CTRL and RD_CTRL are writable (issue #90)
 constant C_DEV_C64_MOUNT2        : std_logic_vector(15 downto 0) := x"0109";     -- RAM to buffer disk images: drive 9 (issue #93)
 constant C_DEV_C64_VFILTERS      : std_logic_vector(15 downto 0) := x"010A";     -- Core-only polyphase filter coefficients (read-only BRAM, video_filters.vhd)
 constant C_DEV_C64_RRNET_MK3     : std_logic_vector(15 downto 0) := x"010B";     -- RR-NET MK3 ROM (simulated)
@@ -118,43 +111,28 @@ constant C_DEV_C64_RRNET_MK3     : std_logic_vector(15 downto 0) := x"010B";    
 -- The concept of "guards" is a fallout of the currently still unresolved discussion:
 -- https://github.com/MJoergen/C64MEGA65/issues/218
 --
--- It works. There is a theory why, which is here:
--- https://github.com/MJoergen/C64MEGA65/blob/ecd8573249fbf3e3e9aad5dc3af4bb744de74627/doc/issue_214_simreu_hyperram.md
+-- It works. There is a theory why (see the link below), but the theory is an unproven AI assumption -
+-- that happens to work reliably - which is why issue 218 is still open as a research issue to either
+-- confirm this or find the ground truth.
 --
--- But the theory is an unproven AI assumption - that happens to work reliably - which is why
--- issue 218 is still open as a research issue to either confirm this or find the ground truth.
---
--- Until then, we work with 8kW guards between each memory region:
---
--- Each region is followed by an explicit 8 kB guard window (or, for M2M, by enough unused
--- space) so that a spurious write one window past a region boundary cannot corrupt the next
--- region. The map is linear: drive 8 (VD0) before drive 9 (VD1).
---   * M2M -> CRT     : the M2M framework needs less than its 3 MB (ascal's worst-case frame
---                      buffers plus margin), so CRT is never reached.
---   * CRT -> guard   : the Shell enforces C_CRT_MAX_SIZE (= exactly the pool size), and the
---                      explicit 8 kB guard window (x"02F4") additionally shields VD0.
---   * VD0 -> guard   : a D81 fills VD0 exactly (100 windows), so an explicit 8 kB guard window
---                      (x"0359") sits between VD0 and VD1.
---   * VD1 -> guard   : same for VD1: explicit 8 kB guard window (x"03BE") between VD1 and SIMREU.
---   * REU -> guard   : the original 8 kB SIMREU burst guard (x"03FF"): a burst overrunning the
---                      top of the REU would otherwise wrap around the die boundary and corrupt
---                      the M2M region at x"0000" (issue #214).
+-- Until then, every region except M2M (which needs less than its 3 MB) is followed by a guard of one
+-- unit (8 kB) that nobody uses. For the guard above the REU (issue #214) the theory is: an REU access
+-- to its last byte touches a few words beyond it, and these would wrap around to the M2M region at
+-- x"0000".
+-- Details: doc/developers/architecture.md, section "HyperRAM"
 constant C_HMAP_M2M              : std_logic_vector(15 downto 0) := x"0000";     -- Reserved for the M2M framework (384 windows = 3 MB), ends x"017F"
 constant C_HMAP_CRT              : std_logic_vector(15 downto 0) := x"0180";     -- Used for SIMCRT (372 windows = 2.90 MB; >= 2 MB MD2 ceiling), ends x"02F3"
-constant C_HMAP_CRT_GUARD        : std_logic_vector(15 downto 0) := x"02F4";     -- 8 kB guard between SIMCRT and VD0 (absorbs a spurious write 1 past the SIMCRT boundary)
-constant C_HMAP_VD0              : std_logic_vector(15 downto 0) := x"02F5";     -- Drive 8 disk-image staging (100 windows = 819,200 B = one D81), ends x"0358"; D81 enable
-constant C_HMAP_VD0_GUARD        : std_logic_vector(15 downto 0) := x"0359";     -- 8 kB guard between VD0 and VD1 (absorbs a spurious write 1 past the VD0 boundary)
-constant C_HMAP_VD1              : std_logic_vector(15 downto 0) := x"035A";     -- Drive 9 disk-image staging (100 windows = 819,200 B = one D81), ends x"03BD" (issue #93)
-constant C_HMAP_VD1_GUARD        : std_logic_vector(15 downto 0) := x"03BE";     -- 8 kB guard between VD1 and SIMREU (absorbs a spurious write 1 past the VD1 boundary)
+constant C_HMAP_CRT_GUARD        : std_logic_vector(15 downto 0) := x"02F4";     -- 8 kB guard
+constant C_HMAP_VD0              : std_logic_vector(15 downto 0) := x"02F5";     -- Drive 8 disk image (100 windows = 819,200 B = one D81), ends x"0358"
+constant C_HMAP_VD0_GUARD        : std_logic_vector(15 downto 0) := x"0359";     -- 8 kB guard
+constant C_HMAP_VD1              : std_logic_vector(15 downto 0) := x"035A";     -- Drive 9 disk image (100 windows = 819,200 B = one D81), ends x"03BD"
+constant C_HMAP_VD1_GUARD        : std_logic_vector(15 downto 0) := x"03BE";     -- 8 kB guard
 constant C_HMAP_REU              : std_logic_vector(15 downto 0) := x"03BF";     -- Used for SIMREU (64 windows = 0.5 MB), ends x"03FE"
-constant C_HMAP_REU_GUARD        : std_logic_vector(15 downto 0) := x"03FF";     -- 8 kB guard between SIMREU and the top of the HyperRAM (absorbs REU burst overruns, issue #214)
+constant C_HMAP_REU_GUARD        : std_logic_vector(15 downto 0) := x"03FF";     -- 8 kB guard for REU bursts (issue #214)
 constant C_HMAP_SIZE             : std_logic_vector(15 downto 0) := x"0400";     -- Total size of HyperRAM (8 MB)
 
--- Max .crt file size = the SIMCRT pool size in bytes = (CRT guard base - CRT base) windows
--- * 8 KB. Self-derived from the map above so it tracks any retune. It is enforced by the
--- Shell in CORE/m2m-rom/m2m-rom.asm PREP_LOAD_IMAGE, so an oversized cartridge cannot stream
--- past the SIMCRT pool. make_rom.sh exports this value to the Shell as
--- C64_CRT_MAX_SIZE_HI/LO (globals.asm), so the two never drift on a map retune.
+-- Max .crt file size: the size of the SIMCRT region in bytes. make_rom.sh exports it to the Shell
+-- (C64_CRT_MAX_SIZE_HI/LO in globals.asm) and PREP_LOAD_IMAGE in m2m-rom.asm rejects larger files.
 constant C_CRT_MAX_SIZE          : natural :=
    (to_integer(unsigned(C_HMAP_CRT_GUARD)) - to_integer(unsigned(C_HMAP_CRT))) * 8192;  -- = 372*8192 = 3,047,424
 
@@ -186,7 +164,7 @@ constant ENDSTR : character := character'val(0);
 -- Cartridges and ROMs can be stored into QNICE devices, HyperRAM and SDRAM
 constant C_CRTROMTYPE_DEVICE     : std_logic_vector(15 downto 0) := x"0000";
 constant C_CRTROMTYPE_HYPERRAM   : std_logic_vector(15 downto 0) := x"0001";
-constant C_CRTROMTYPE_SDRAM      : std_logic_vector(15 downto 0) := x"0002";           -- @TODO/RESERVED for future R4 boards
+constant C_CRTROMTYPE_SDRAM      : std_logic_vector(15 downto 0) := x"0002";           -- @TODO: not implemented, the Shell goes fatal
 
 -- Types of automatically loaded ROMs:
 -- If a mandatory file is missing, then the core outputs the missing file and goes fatal
@@ -228,10 +206,8 @@ constant C_CRTROMS_MAN           : crtrom_buf_array := ( C_CRTROMTYPE_DEVICE, C_
 --               c) Don't forget to finish the C_CRTROMS_AUTO array with x"EEEE"
 
 -- C64 core specific ROMs
--- jd-c1581.bin is a full 32 KB replacement of the 1581 DOS ROM (no concatenation, unlike
--- jd-c64.bin). It is APPENDED as auto-load entry #2 so the existing #0/#1 JiffyDOS check in
--- PREP_START is untouched and a missing jd-c1581.bin degrades gracefully (the 1581 then runs
--- its INITFILE'd standard DOS -- see c1581_multi.sv).
+-- jd-c1581.bin is a complete 32 kB 1581 DOS ROM. If it is missing, the 1581 runs the standard DOS.
+-- CAUTION: Keep the order of C_CRTROMS_AUTO: m2m-rom.asm finds the ROMs by their position (CRTROM_AUT_LDF).
 constant JIFFY_DOS_C64           : string  := "/c64/jd-c64.bin"   & ENDSTR;
 constant JIFFY_DOS_C1541         : string  := "/c64/jd-c1541.bin" & ENDSTR;
 constant JIFFY_DOS_C1581         : string  := "/c64/jd-c1581.bin" & ENDSTR;
@@ -268,9 +244,8 @@ constant audio_cy1      : std_logic_vector(23 downto 0) := std_logic_vector(to_s
 constant audio_cy2      : std_logic_vector(23 downto 0) := std_logic_vector(to_signed(-2023767, 24));
 constant audio_att      : std_logic_vector( 4 downto 0) := "00000";
 constant audio_mix      : std_logic_vector( 1 downto 0) := "00"; -- 0 - no mix, 1 - 25%, 2 - 50%, 3 - 100% (mono)
--- Keep audio_mix at "00": the C64's Stereo Mix (OSM "Stereo: %s", issue #247) is applied in main.vhd
--- (audio_stereo_mix_proc), because the AV pipeline uses the output of this mixer only while "Audio
--- improvements" is on. Setting audio_mix as well would mix the channels twice.
+-- Keep audio_mix at "00": The Stereo Mix of the menu is done in main.vhd (audio_stereo_mix_proc), because
+-- the AV pipeline uses this mixer only while "Audio improvements" is on. Both together would mix twice.
 
 -- Ethernet reception FIFO size.
 -- The total number of bytes in the FIFO is 2**ETH_FIFO_ADDR_BITS.

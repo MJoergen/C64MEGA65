@@ -1,5 +1,15 @@
 #!/bin/bash
 
+# MiSTer2MEGA65 (M2M) tools
+#
+# The file browser can only show as many files of a folder as fit into its
+# heap (see FAQ.md). Run this script inside a folder with many files: it
+# creates the folders 0 and a to z and moves each file into the folder of its
+# first character, digits into 0. Other files stay where they are. The script
+# moves itself into the folder m, too.
+#
+# done by sy2002 in 2023 - 2026 and licensed under GPL v3
+
 # Create folders named 0, a, b, c, ..., z
 mkdir 0
 mkdir {a..z}

@@ -1,5 +1,15 @@
 #!/usr/bin/env python3
 
+# MiSTer2MEGA65 (M2M) video filters
+#
+# Convert MiSTer polyphase filter files (.txt) into 256-word tables for the
+# polyphase RAM of ascal: .asm files with .DW lines for the Shell, and .out
+# files with address/value pairs that the QNICE Monitor loads with M L.
+# The list of files is at the end. Run it in this folder; README.md explains
+# the parameters.
+#
+# done by sy2002 in 2022 - 2026 and licensed under GPL v3
+
 import math
 
 MODE_OUT = 1
@@ -8,11 +18,10 @@ MODE_ASM = 2
 def tohex(val, nbits):
     return format((val + (1 << nbits)) % (1 << nbits), '04X')
 
-# Sanity-check window around ASCAL polyphase unity (= 256). Peak post-shift
-# row sums for every shipped filter land between 256 (uniform-brightness)
-# and ~308 (Scan_Br_120_80, the brightest scanline file). [240, 320] gives
-# ~5% headroom on both sides; widen if a non-standard brighter filter is
-# added in the future. See README "Polyphase unity — the critical math".
+# Allowed peak row sum after the shift. The unity of the polyphase filter of
+# ascal is 256 (1.0). The files of this folder peak between 256 and about 308
+# (Scan_Br_120_80, the brightest one). Widen the window for a brighter filter.
+# See the section "Polyphase unity" in README.md.
 UNITY_ROW_SUM_MIN = 240
 UNITY_ROW_SUM_MAX = 320
 
@@ -44,7 +53,7 @@ def convert_file(mode, file_in, file_out, address, bits, skip_header_lines, skip
         for row in raw_rows
     ]
 
-    # --- sanity checks (abort before writing if any fails) ---
+    # --- checks (abort before writing if any fails) ---
     # 1) silent under-production: wrong skip_header_lines / skip_lines drops rows
     if len(scaled_rows) != 64:
         raise AssertionError(
@@ -78,7 +87,7 @@ def convert_file(mode, file_in, file_out, address, bits, skip_header_lines, skip
             f"(lanczos2_12 etc.) use shift_left=0."
         )
 
-    # --- write output (only reached if all sanity checks passed) ---
+    # --- write output (only reached if all checks passed) ---
     with open(file_out, 'w') as output:
         if mode == MODE_ASM:
             for h in header_lines:
@@ -114,23 +123,21 @@ convert_file(MODE_ASM, 'Scan_Br_115_80.txt',  'Scan_Br_115_80.asm' , 0x7100, 10,
 convert_file(MODE_OUT, 'Scan_Br_120_80.txt',  'Scan_Br_120_80.out' , 0x7100, 10, 7, 1, 0, 1)
 convert_file(MODE_ASM, 'Scan_Br_120_80.txt',  'Scan_Br_120_80.asm' , 0x7100, 10, 7, 1, 0, 1)
 
-# Added for C64MEGA65 V6 "HDMI: %s" filter submenu
-# (M2M V2.1: additive only; existing entries above are unchanged.)
-# Dual-use blobs (loaded into both H and V slots by the core):
-# SharpBilinear_080 uses shift_left=1 — its peak source coefficient is 128, which
-# at shift_left=2 would scale to 512 and silently wrap to signed -512 in
-# ASCAL's signed(9 downto 0) RAM (10-bit max is +511). At shift_left=1 it scales
-# to 256 = +256 signed, same dynamic range as the Scan_Br_*_80 family.
+# For the filter submenu of C64MEGA65 V6. SharpBilinear_080 and
+# GS_Sharpness_050 can be used for both slots (H and V). Like all 64-phase
+# MiSTer files they have unity 128, so shift_left=1: with 2, the peak of
+# SharpBilinear_080 (128) would become 512 and wrap to -512 in the signed
+# 10 bits of ascal.
 convert_file(MODE_OUT, 'SharpBilinear_080.txt',  'SharpBilinear_080.out' , 0x7000, 10,  7, 1, 0, 1)
 convert_file(MODE_ASM, 'SharpBilinear_080.txt',  'SharpBilinear_080.asm' , 0x7000, 10,  7, 1, 0, 1)
 convert_file(MODE_OUT, 'GS_Sharpness_050.txt',   'GS_Sharpness_050.out'  , 0x7000, 10, 11, 1, 0, 1)
 convert_file(MODE_ASM, 'GS_Sharpness_050.txt',   'GS_Sharpness_050.asm'  , 0x7000, 10, 11, 1, 0, 1)
-# CRT Composite simulation — H to slot 0x7000, V to slot 0x7100:
+# CRT Composite simulation: H to slot 0x7000, V to slot 0x7100
 convert_file(MODE_OUT, 'CRT_Sim_Composite_H.txt','CRT_Sim_Composite_H.out', 0x7000, 10,  7, 1, 0, 1)
 convert_file(MODE_ASM, 'CRT_Sim_Composite_H.txt','CRT_Sim_Composite_H.asm', 0x7000, 10,  7, 1, 0, 1)
 convert_file(MODE_OUT, 'CRT_Sim_Composite_V.txt','CRT_Sim_Composite_V.out', 0x7100, 10,  7, 1, 0, 1)
 convert_file(MODE_ASM, 'CRT_Sim_Composite_V.txt','CRT_Sim_Composite_V.asm', 0x7100, 10,  7, 1, 0, 1)
-# CRT S-Video simulation — H to 0x7000, V to 0x7100:
+# CRT S-Video simulation: H to slot 0x7000, V to slot 0x7100
 convert_file(MODE_OUT, 'CRT_Sim_SVideo_H.txt',   'CRT_Sim_SVideo_H.out'   , 0x7000, 10,  7, 1, 0, 1)
 convert_file(MODE_ASM, 'CRT_Sim_SVideo_H.txt',   'CRT_Sim_SVideo_H.asm'   , 0x7000, 10,  7, 1, 0, 1)
 convert_file(MODE_OUT, 'CRT_Sim_SVideo_V.txt',   'CRT_Sim_SVideo_V.out'   , 0x7100, 10,  7, 1, 0, 1)

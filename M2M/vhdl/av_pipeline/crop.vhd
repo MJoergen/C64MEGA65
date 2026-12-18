@@ -3,7 +3,11 @@
 --
 -- Optional crop/zoom feature used by the digital pipeline.
 --
--- MiSTer2MEGA65 done by sy2002 and MJoergen in 2022 and licensed under GPL v3
+-- Nothing is cut here: we raise hblank and vblank outside of the window, and ascal, which measures its
+-- input from the blanking, sees a smaller picture and scales it to the whole HDMI frame.
+-- Details: doc/developers/video.md, section "Zoom-in"
+--
+-- MiSTer2MEGA65 done by sy2002 and MJoergen in 2022 - 2026 and licensed under GPL v3
 ----------------------------------------------------------------------------------
 
 library ieee;
@@ -41,17 +45,12 @@ end entity crop;
 
 architecture synthesis of crop is
 
-   -- These constants are properties of the input stream: the position of the 320x200
-   -- display window of the C64 inside the visible area that the MiSTer video_sync.vhd
-   -- produces (PAL 382x270, NTSC 404x250). x_count is 0 on the first visible pixel of a
-   -- line, y_count is 1 on the first visible line of a frame.
-   -- PAL:  33 + 320 + 29 = 382, 35 + 200 + 35 = 270
-   -- NTSC: 44 + 320 + 40 = 404, 26 + 200 + 24 = 250. The VIC-II 6567R8 line is 16 dots
-   -- longer, which moves the window 11 dots to the right relative to the end of hblank,
-   -- and video_sync starts the visible area 9 lines closer to the window (measured with
-   -- the real VIC-II in CORE/vhdl/test/tb_ntsc/tb_crop_ntsc.vhd). Depending on the phase
-   -- of the core video clock enable relative to the VIC-II pixel grid, the window can
-   -- start one pixel earlier; that applies to both standards alike.
+   -- These constants are properties of the input stream: the position of the 320x200 display window
+   -- of the C64 inside the visible area that the MiSTer video_sync.vhd produces. x_count is 0 on the
+   -- first visible pixel of a line, y_count is 1 on the first visible line of a frame.
+   --    PAL:  33 + 320 + 29 = 382, 35 + 200 + 35 = 270
+   --    NTSC: 44 + 320 + 40 = 404, 26 + 200 + 24 = 250 (the 6567R8 line is 16 dots longer)
+   -- Depending on the phase of the pixel clock enable, the window can start one pixel earlier.
    constant LEFT_BORDER_IN_PAL  : natural := 33;
    constant TOP_BORDER_IN_PAL   : natural := 35;
    constant LEFT_BORDER_IN_NTSC : natural := 44;
@@ -60,9 +59,7 @@ architecture synthesis of crop is
    constant IMAGE_SIZE_Y        : natural := 200;
 
    -- These are the new desired borders (348x208 output in both standards).
-   -- MiSTer has no equivalent of this zoom: its optional vertical crop (vcrop and the
-   -- CROP_SIZE of video_freak in c64.sv, 240 lines for 480p and 720p) crops to a height
-   -- that divides the HDMI height, in PAL and NTSC alike.
+   -- MiSTer has no such zoom: its vertical crop in c64.sv is a different feature.
    constant LEFT_BORDER_NEW   : natural := 14;
    constant RIGHT_BORDER_NEW  : natural := 14;
    constant TOP_BORDER_NEW    : natural := 4;

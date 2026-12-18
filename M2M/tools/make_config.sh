@@ -1,5 +1,17 @@
 #!/usr/bin/env bash
 
+# MiSTer2MEGA65 (M2M) tools
+#
+# Create an empty config file: <size> bytes 0xFF. The FAT32 code of QNICE can
+# neither create a file nor make it longer, so the config file has to be on the
+# SD card with the right size. The Shell treats a file that starts with 0xFF as
+# new: it uses the factory defaults and saves at the first change.
+# "auto" reads OPTM_SIZE + OPTM_FLAGS from CORE/vhdl/config.vhd; it needs to be
+# called from within M2M/tools.
+# Details: doc/developers/menu.md, section "The config file"
+#
+# done by sy2002 in 2022 - 2026 and licensed under GPL v3
+
 if [ $# -ne 2 ]; then
   echo "MiSTer2MEGA65 - Create empty config file. Usage: make_config.sh <filename> <size|auto>"
   echo "The size is OPTM_SIZE + OPTM_FLAGS (see config.vhd): one byte per menu item and one per invisible setting."

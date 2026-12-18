@@ -2,10 +2,11 @@
 -- Commodore 64 for MEGA65
 --
 -- MEGA65 main file that contains the whole machine
+-- Details: doc/developers/architecture.md
 --
 -- based on C64_MiSTer by the MiSTer development team
 -- powered by MiSTer2MEGA65 done by sy2002 and MJoergen in 2023
--- port done by MJoergen and sy2002 in 2022 and licensed under GPL v3
+-- port done by MJoergen and sy2002 in 2022 - 2026 and licensed under GPL v3
 ----------------------------------------------------------------------------------
 
 library ieee;
@@ -134,7 +135,7 @@ port (
 
    -- M2M Keyboard interface (incl. power led and drive led)
    main_kb_key_num_i       : in  integer range 0 to 79;     -- cycles through all MEGA65 keys
-   main_kb_key_pressed_n_i : in  std_logic;                 -- low active: debounced feedback: is kb_key_num_i pressed right now?
+   main_kb_key_pressed_n_i : in  std_logic;                 -- low active: debounced feedback: is main_kb_key_num_i pressed right now?
    main_kb_capslock_n_i    : in  std_logic;                 -- low active: Caps Lock is engaged (LED on), also while the OSM is open
    main_power_led_o        : out std_logic;
    main_power_led_col_o    : out std_logic_vector(23 downto 0);
@@ -170,9 +171,8 @@ port (
    -- Mouse type per physical port of the MEGA65 (independent of "Flip joystick ports"), issue #190:
    -- index 0 = port 1, index 1 = port 2; '1' = Amiga mouse, '0' = C64 mouse (1351)
    main_mouse_amiga_o      : out std_logic_vector(1 downto 0);
-   -- Right click with the MEGA key per physical port of the MEGA65, issue #190: index 0 = port 1,
-   -- index 1 = port 2; '1' = the switch "MEGA+left = right" of that port is on. This is the plain
-   -- menu bit, also while the switch is hidden because the port is not set to "Amiga"
+   -- Right click with the MEGA key per physical port, issue #190, same indices: '1' = "MEGA+left = right"
+   -- is on (the plain menu bit, also while the switch is hidden because the port is not set to "Amiga")
    main_mouse_rclick_o     : out std_logic_vector(1 downto 0);
    main_rtc_i              : in  std_logic_vector(64 downto 0);
 
@@ -189,11 +189,8 @@ port (
    iec_srq_n_i             : in  std_logic;
    iec_srq_n_o             : out std_logic;
 
-   -- MEGA65 physical internal 1581 (issues #90 and #244): board floppy pins routed
-   -- to the physical_1581_controller inside main.vhd, read and write. The write
-   -- pins f_wgate/f_wdata are driven by the controller's writer (registered,
-   -- idle and reset '1'); only the drive-B pins stay tied inactive at the top
-   -- level.
+   -- Floppy pins of the MEGA65's internal drive: main.vhd uses them for the internal 1581
+   -- (issues #90 and #244). The pins of drive B are tied inactive in the board files.
    f_rdata_i               : in  std_logic;
    f_index_i               : in  std_logic;
    f_track0_i              : in  std_logic;
@@ -250,12 +247,12 @@ port (
    cart_d_i                : in  unsigned( 7 downto 0);
    cart_d_o                : out unsigned( 7 downto 0);
 
-    -- Ethernet interface
-   eth_rx_ready_o          : out std_logic;                    -- One-cycle strobe per received byte
-   eth_rx_valid_i          : in  std_logic;                    -- One-cycle strobe per received byte
+    -- Ethernet interface: byte streams with a valid/ready handshake (see rrnet.vhd)
+   eth_rx_ready_o          : out std_logic;                    -- We can take a byte
+   eth_rx_valid_i          : in  std_logic;                    -- A received byte is there
    eth_rx_last_i           : in  std_logic;                    -- Last byte of frame
    eth_rx_data_i           : in  std_logic_vector(7 downto 0); -- Received byte
-   eth_tx_ready_i          : in  std_logic;                    -- Pulses '1' on the byte-boundary cycle
+   eth_tx_ready_i          : in  std_logic;                    -- The TX FIFO can take a byte
    eth_tx_valid_o          : out std_logic;                    -- Client presents a byte
    eth_tx_last_o           : out std_logic;                    -- Client marks the last byte
    eth_tx_data_o           : out std_logic_vector(7 downto 0); -- Byte to transmit
@@ -372,7 +369,7 @@ signal hr_crt_readdata            : std_logic_vector(15 downto 0);
 signal hr_crt_readdatavalid       : std_logic;
 signal hr_crt_waitrequest         : std_logic;
 
--- D81 enable: HyperRAM avalon master for the disk-image mount buffer (3rd arbiter slave)
+-- HyperRAM Avalon master of the disk image mount buffer of drive 8
 signal hr_mnt_write               : std_logic;
 signal hr_mnt_read                : std_logic;
 signal hr_mnt_address             : std_logic_vector(31 downto 0);
@@ -413,19 +410,15 @@ signal hr_ntsc                    : std_logic;               -- 0 = PAL mode, 1 
 -- qnice_clk
 ---------------------------------------------------------------------------------------------
 
--- OSM selections within qnice_osm_control_i: one bit per OPTM_ITEMS line
--- (flat index, see config.vhd). The values below are machine-checked
--- against the menu structure: run "python3 M2M/rom/tests/menu_test.py verify"
--- after every menu change.
--- Drive Settings submenu (issue #93): per-drive 4-state mode radio group
--- (Disk Image: If mounted / Disk Image: Always / Internal 1581 / Off) plus a
--- per-drive "Unmount on reset" single-select. The "Internal 1581" state means:
--- MEGA65's built-in physical drive backs this IEC device (issue #90); the
--- Shell enforces that only one drive at a time is in this state.
--- C_MENU_DRV8_1581_LN / C_MENU_DRV9_1581_LN are the flat indices of the
--- "8:Internal 1581" / "9:Internal 1581" live-status TEXT lines in the main
--- menu (no osm_control meaning; HANDLE_CORE_IO in m2m-rom.asm patches the
--- live physical-drive status into them via OPTM_LIVE_TEXT).
+-- OSM selections within qnice_osm_control_i: one bit per OPTM_ITEMS line (flat index, see config.vhd).
+-- A new menu line moves all indices behind it: run "python3 M2M/rom/tests/menu_test.py verify" after
+-- every menu change, it computes and checks all of them.
+-- Details: doc/developers/menu.md, section "One line, one index, one bit, one byte"
+--
+-- Drive Settings submenu (issue #93): per drive the mode (Disk Image: If mounted / Disk Image: Always /
+-- Internal 1581 / Off) and "Unmount on reset". The Shell allows only one drive as Internal 1581.
+-- C_MENU_DRV8_1581_LN and C_MENU_DRV9_1581_LN are the text lines "8:Internal 1581" and "9:Internal 1581"
+-- of the main menu: HANDLE_CORE_IO in m2m-rom.asm writes the status of the drive into them.
 constant C_MENU_DRV8_1581_LN  : natural := 3;
 constant C_MENU_DRV9_1581_LN  : natural := 5;
 constant C_MENU_DRV8_IMG_MNT  : natural := 10;
@@ -442,8 +435,7 @@ constant C_MENU_EXP_PORT_HW   : natural := 28;
 constant C_MENU_SIM_CRT       : natural := 29;
 constant C_MENU_SIM_REU       : natural := 31;
 -- Model submenu: the machine mode selects PAL or NTSC; turbo mode and turbo speed go to main.vhd
--- C_MENU_MODEL is the flat index of the " Model: %s" submenu opener; the
--- custom SUBMENU_SUMMARY callback in m2m-rom.asm uses it to recognize that line
+-- C_MENU_MODEL is the line " Model: %s": SUBMENU_SUMMARY in m2m-rom.asm needs it
 constant C_MENU_MODEL         : natural := 35;
 constant C_MENU_MACHINE_PAL   : natural := 38;
 constant C_MENU_MACHINE_NTSC  : natural := 39;
@@ -454,12 +446,8 @@ constant C_MENU_TURBO_2X      : natural := 48;
 constant C_MENU_TURBO_3X      : natural := 49;
 constant C_MENU_TURBO_4X      : natural := 50;
 constant C_MENU_FLIP_JOYS     : natural := 53;
--- HDMI submenu: the PAL display modes (50 Hz) and the NTSC display modes
--- (59.94 Hz) are separate groups with their own default, and so are the PAL
--- and the NTSC radio group of "HDMI Frame Sync" (#184): Off, Flicker-free
--- (default) and Raw (HDMI at the frame rate of the C64: 50.1 Hz, 59.8 Hz).
--- The hardware decodes only the Flicker-free and the Raw item of the active
--- machine mode (main_hdmi_ff, qnice_video_mode_o); Off is "neither of them"
+-- HDMI submenu: PAL and NTSC have their own group of display modes and their own group "HDMI Frame Sync"
+-- (Off, Flicker-free, Raw). Off is decoded as "neither Flicker-free nor Raw".
 constant C_MENU_HDMI_16_9_50  : natural := 57;
 constant C_MENU_HDMI_16_9_5994 : natural := 58;
 constant C_MENU_HDMI_4_3_50   : natural := 59;
@@ -473,12 +461,9 @@ constant C_MENU_HDMI_FF_NTSC  : natural := 69;
 constant C_MENU_HDMI_RAW      : natural := 70;
 constant C_MENU_HDMI_RAW_NTSC : natural := 71;
 constant C_MENU_HDMI_DVI      : natural := 75;
--- HDMI Filter submenu (nested inside the HDMI submenu; replaces V1's CRT
--- emulation single-toggle). The selection is interpreted entirely by the
--- core's m2m-rom.asm (LOAD_HDMI_FILTER), which writes M2M$ASCAL_MODE for
--- native modes and loads the matching (H, V) coefficient pair via
--- M2M$LOAD_POLYPHASE for polyphase modes. ASCAL_USAGE=1 in config.vhd
--- routes mode control to QNICE directly.
+-- HDMI Filter submenu: only the Shell reads it. LOAD_HDMI_FILTER in m2m-rom.asm sets the ascal mode
+-- and loads the coefficients of the polyphase filters (this is why ASCAL_USAGE = 1 in config.vhd).
+-- Details: doc/developers/video.md, section "HDMI filters"
 constant C_MENU_HDMI_FLT_NO_FILTER     : natural := 79;  -- ascal native NEAREST (intentional #223 wonky-pixel look)
 constant C_MENU_HDMI_FLT_SHARP         : natural := 80;  -- ascal native SBILINEAR (cubic-warped Sharp Bilinear)
 constant C_MENU_HDMI_FLT_BICUBIC       : natural := 81;  -- ascal native BICUBIC
@@ -528,39 +513,32 @@ constant C_MENU_STEREO_MIX_MONO   : natural := 170;  -- Mono:          MiSTer "1
 constant C_MENU_RTC_GEOS      : natural := 178;         -- GEOS Real-Time-Clock, see #133, #164 and #187
 subtype C_MENU_OSM_SCALING is natural range 190 downto 182;
 constant C_MENU_8521          : natural := 193;
--- There is deliberately no VIC-II model selection: we stick to the hardcoded old-HMOS variant
--- of fpga64_sid_iec.vhd. See issue #120 and doc/vic_ii_variants.md
+-- There is no VIC-II model selection: we stick to the hardcoded old-HMOS variant
+-- of fpga64_sid_iec.vhd (GitHub issue #120)
+-- Details: doc/developers/vic-ii.md, section "Variants that the model has and the core does not use"
 -- Simulated RR-Net (issue #234): the RR-Net radio group runs 197 .. 200, with "Off" first at
 -- 197. Only the three "On" items are sliced here; "Off" is encoded as "none of them selected".
 -- C_MENU_RRNET_OFF is only used by the firmware (warning windows, issue #213).
 constant C_MENU_RRNET_OFF     : natural := 197;
 subtype R_MENU_RRNET is natural range 200 downto 198;
--- Keyboard Shortcuts submenu (GitHub issue #142): one key picker for each of the function keys
--- F9 to F14 (F10, F12 and F14 are Shift+F9, Shift+F11 and Shift+F13). Each picker is a radio group
--- of 11 items in a fixed order; the constants below are the flat index of its first item ("Off"),
--- and item n of a picker is at C_MENU_SC_Fx + n:
+-- Keyboard Shortcuts submenu (GitHub issue #142): one radio group of 11 actions for each of the keys
+-- F9 to F14. The constants are the index of the first item ("Off"), item n is at C_MENU_SC_Fx + n:
 --    0 = Off, 1 = Freeze, 2 = Mount drive 8, 3 = Mount drive 9, 4 = Next disk drive 8,
 --    5 = Next disk drive 9, 6 = Load PRG, 7 = Load CRT, 8 = Flip joysticks, 9 = Volume down,
 --    10 = Volume up
--- Freeze is handled in VHDL (main_sc_freeze, keyboard.vhd and main.vhd), all other actions are
--- handled by the Shell (m2m-rom.asm).
+-- Freeze is done in VHDL (main_sc_freeze), all other actions are done by the Shell.
 constant C_MENU_SC_F9         : natural := 210;
 constant C_MENU_SC_F10        : natural := 226;
 constant C_MENU_SC_F11        : natural := 242;
 constant C_MENU_SC_F12        : natural := 258;
 constant C_MENU_SC_F13        : natural := 274;
 constant C_MENU_SC_F14        : natural := 290;
--- Ordinal of the Freeze item within a key picker. Deliberately not named with the menu index prefix:
--- make_rom.sh exports every menu index constant to the Shell, and this is an ordinal, not an index.
+-- Ordinal of the Freeze item within a key picker. It must not get the prefix of the menu indices,
+-- because make_rom.sh exports all of them to the Shell, and this is an ordinal, not an index.
 constant C_SC_FREEZE          : natural := 1;
--- Mouse and Paddles submenus (GitHub issues #190 and #193): each submenu has one radio group of two
--- items per port, "C64" (default) and the other device. "Port 1" and "Port 2" are the physical
--- sockets of the MEGA65, independent of "Flip joystick ports". The four constants C_MENU_MOUSE_*_AMIGA
--- and C_MENU_PADDLES_*_ATARI are the flat indices of the non-default items; only these bits are
--- decoded (see qnice_paddle_atari_o and main_mouse_amiga_o). The Mouse submenu also has one
--- single-select item per port, "MEGA+left = right" (off by default), directly behind the Amiga item
--- of its port and only shown while that item is selected: C_MENU_MOUSE_P1_RCLICK and
--- C_MENU_MOUSE_P2_RCLICK are their flat indices (see main_mouse_rclick_o)
+-- Mouse and Paddles submenus (GitHub issues #190 and #193): per physical socket a radio group of
+-- "C64" (default) and the other device; only the bit of the other device is decoded. Behind the
+-- Amiga item of each socket follows the switch "MEGA+left = right" (C_MENU_MOUSE_P*_RCLICK).
 constant C_MENU_MOUSE_P1_AMIGA   : natural := 309;
 constant C_MENU_MOUSE_P1_RCLICK  : natural := 310;
 constant C_MENU_MOUSE_P2_AMIGA   : natural := 313;
@@ -663,6 +641,7 @@ begin
    -- the core frame rate "embraces" the HDMI frame rate. PAL: the original clock (50.124 Hz) is the
    -- faster one, the flicker-free clock (49.999 Hz) the slower one. NTSC: the original clock
    -- (59.826 Hz) is the slower one, the flicker-free clock (59.9402 Hz) the faster one.
+   -- Details: doc/developers/hdmi-frame-sync.md, section "Choosing the clock"
    process (hr_clk_i)
    begin
       if rising_edge(hr_clk_i) then
@@ -679,23 +658,17 @@ begin
       end if;
    end process;
 
-   -- HyperRAM map guard (issue #93): on R3/R3A boards the framework's ascal scaler keeps
-   -- its frame buffer in HyperRAM at RAMBASE 0 with an allocation of exactly
-   -- 2^ceil(log2(VGA_DX*VGA_DY*3)) bytes (see M2M/vhdl/av_pipeline/digital_pipeline.vhd);
-   -- its write path is hardware-masked to that window. The M2M region of the map in
-   -- globals.vhd must fully contain it. If a future OSM canvas or video-mode change grows
-   -- the allocation, this fires at elaboration time instead of ascal silently overlapping
-   -- the SIMCRT pool.
+   -- On R3 boards ascal keeps its frame buffer in the HyperRAM at address 0, and it takes
+   -- 2^ceil(log2(VGA_DX*VGA_DY*3)) bytes (digital_pipeline.vhd). This has to fit into the M2M region
+   -- of the HyperRAM map in globals.vhd, otherwise ascal would overwrite the simulated cartridge.
    assert 2 ** f_log2(VGA_DX * VGA_DY * 3) <= to_integer(unsigned(C_HMAP_CRT)) * 8192
       report "HyperRAM map: ascal frame buffer exceeds the M2M region -- raise C_HMAP_CRT in globals.vhd"
       severity failure;
 
-   -- 4-master HyperRAM arbiter (REU, CRT, MOUNT, MOUNT2). avm_arbit_general uses
-   -- flattened slave vectors; slave index k occupies bits ((k+1)*W-1 downto k*W), so a
-   -- VHDL "a & b & c & d" concatenation puts a at the MSBs. Index 0 = REU (LSBs), 1 = CRT,
-   -- 2 = MOUNT (drive 8), 3 = MOUNT2 (drive 9). The MOUNT slaves only touch HyperRAM during
-   -- disk mount/serve/flush (QNICE-paced, <1% of HyperRAM bandwidth each) so they cannot
-   -- starve the real-time REU.
+   -- HyperRAM arbiter for four masters: index 0 = REU, 1 = CRT, 2 = MOUNT (drive 8), 3 = MOUNT2
+   -- (drive 9). Index k occupies bits ((k+1)*W-1 downto k*W), so "a & b & c & d" puts d at index 0.
+   -- The mount buffers only use the HyperRAM while the Shell mounts, reads or saves a disk image.
+   -- Details: doc/developers/architecture.md, section "Who gets the HyperRAM"
    hr_arb_write      <= hr_mnt2_write      & hr_mnt_write      & hr_crt_write      & hr_reu_write;
    hr_arb_read       <= hr_mnt2_read       & hr_mnt_read       & hr_crt_read       & hr_reu_read;
    hr_arb_address    <= hr_mnt2_address    & hr_mnt_address    & hr_crt_address    & hr_reu_address;
@@ -757,11 +730,9 @@ begin
    -- turbo_speed ports of the MiSTer core. Off (C_MENU_TURBO_OFF) sets neither mode bit.
    -- A change never resets the C64 and takes effect within one 1 MHz cycle.
    --
-   -- Caps Lock is the turbo key (GitHub issue #261): while Caps Lock is engaged, i.e. while its LED is
-   -- on, the C64 runs in Smart mode at 4x ("10", "10"), whatever the submenu says (this overrides C128,
-   -- too); with Caps Lock off, the submenu setting applies. The override is never saved: the MEGA65
-   -- keyboard keeps the Caps Lock state by itself, so the LED always shows whether the override is
-   -- active, also right after the core started with the LED already on.
+   -- Caps Lock is the turbo key (GitHub issue #261): while its LED is on, the C64 runs in Smart mode
+   -- at 4x, whatever the submenu says. This is never saved: the keyboard keeps the Caps Lock state.
+   -- Details: doc/developers/turbo.md, section "Caps Lock"
    c64_turbo_mode(0) <= main_osm_control_i(C_MENU_TURBO_C128) and main_kb_capslock_n_i;
    c64_turbo_mode(1) <= main_osm_control_i(C_MENU_TURBO_SMART) or not main_kb_capslock_n_i;
    c64_turbo_speed   <= "10" when main_kb_capslock_n_i = '0' or main_osm_control_i(C_MENU_TURBO_4X) = '1' else
@@ -786,16 +757,14 @@ begin
               "01";   -- Use standard ROM as default
 
    -- needs to be in main clock domain
-   -- Always the vanilla clock speed of the active standard, also while the core runs on the
-   -- flicker-free clock (see the comment above iec_drive_ce_proc in main.vhd)
+   -- Always the original clock speed of the standard, also while the core runs on the flicker-free clock
+   -- Details: doc/developers/clocks-and-resets.md, section "Counters that need the clock speed"
    c64_clock_speed   <= CORE_CLK_SPEED_NTSC when c64_ntsc = '1' else CORE_CLK_SPEED_PAL;
 
-   -- HDMI flicker-free switch of the active standard: each standard has its own "HDMI Frame Sync"
-   -- radio group, and only its item "Flicker-free" lets hr_core_speed switch to the flicker-free
-   -- clock; "Off" and "Raw" keep the core on the original clock of the standard. The Shell changes
-   -- the menu bits one at a time, in rising order of their index, so from "Raw" to "Flicker-free"
-   -- the group passes through "both set", where "Raw" wins, here and in qnice_video_mode_o, and
-   -- from "Flicker-free" to "Raw" through "Off"; either way each decoder changes its output once
+   -- HDMI flicker-free switch of the active standard: "Off" and "Raw" keep the core on the original
+   -- clock. The Shell changes the menu bits one at a time, so for a moment both "Raw" and
+   -- "Flicker-free" can be set: then "Raw" wins, here and in qnice_video_mode_o.
+   -- Details: doc/developers/hdmi-frame-sync.md, section "Raw: the HDMI picture follows the C64"
    main_hdmi_ff      <= main_osm_control_i(C_MENU_HDMI_FF_NTSC) and not main_osm_control_i(C_MENU_HDMI_RAW_NTSC) when c64_ntsc = '1' else
                         main_osm_control_i(C_MENU_HDMI_FF)      and not main_osm_control_i(C_MENU_HDMI_RAW);
 
@@ -814,8 +783,8 @@ begin
      "00";                                                   -- Disabled
 
    -- Per-drive mode from the "Drive Settings" OSM submenu (issues #90 and #93).
-   -- Encoding: see the c64_drive_mode signal declaration. The "If mounted" radio item is
-   -- the fall-through, so a (transient or corrupt) all-zero radio group behaves like today.
+   -- Encoding: see the c64_drive_mode signal declaration. "If mounted" is the fall-through, so a
+   -- radio group without a set bit (for a moment, or from a broken config file) means "If mounted".
    c64_drive_mode(1 downto 0) <= "01" when main_osm_control_i(C_MENU_DRV8_IMG_ALW) = '1' else
                                  "10" when main_osm_control_i(C_MENU_DRV8_1581)    = '1' else
                                  "11" when main_osm_control_i(C_MENU_DRV8_OFF)     = '1' else
@@ -844,24 +813,13 @@ begin
                 4 when main_osm_control_i(C_MENU_STEREO_R_DF00) else
                 0;
 
-   -- Master volume: the OSM "Volume" slider (C_MENU_VOLUME) is a 21-way radio
-   -- group in 5% steps. Its lowest bit (C_MENU_VOLUME'low) is 100% and its
-   -- highest bit is 0%, so translate the one-hot selection into a 0..20 step
-   -- index (0 = 0%/mute, 20 = 100%). If more than one bit is set, the highest
-   -- one (the lowest volume) wins. The perceptual, loudness-linear attenuation
-   -- itself is applied in main.vhd (see C_VOL_LUT there), so it affects HDMI and
-   -- analog audio alike.
+   -- Master volume: the radio group C_MENU_VOLUME (21 steps of 5%) becomes a step index 0..20
+   -- (0 = mute, 20 = 100%). main.vhd applies it (C_VOL_LUT), so it acts on HDMI and the analog jack alike.
    --
-   -- The decoder is a register that HOLDS its value while no bit of the group is
-   -- set; it starts at 100%. Reason: the Shell writes the menu bits one at a time
-   -- (also when the "Volume down" and "Volume up" keyboard shortcuts of issue #142
-   -- move the slider), and the framework moves every bit of the menu vector into
-   -- the main clock domain on its own. So while the selection moves from one item
-   -- to the next, the main clock domain can briefly see no bit or both bits set.
-   -- Holding the last value on "no bit" and preferring the lower volume on "two
-   -- bits" means that only the old and the new volume are ever applied; a decoder
-   -- that falls back to 100% on "no bit" would let a single loud sample through
-   -- (main.vhd applies the gain without smoothing), which is audible as a click.
+   -- This is a register that holds its value while no bit of the group is set, and two bits set
+   -- mean the lower volume. Reason: the Shell writes the menu bits one at a time, so for a moment
+   -- we can see no bit or two bits. Falling back to 100% would let a loud sample through: a click.
+   -- Details: doc/developers/audio.md, section "Why the decoders are registers"
    volume_decode_proc : process (main_clk_o)
    begin
       if rising_edge(main_clk_o) then
@@ -887,23 +845,10 @@ begin
    main_sc_freeze(4) <= main_osm_control_i(C_MENU_SC_F13 + C_SC_FREEZE);
    main_sc_freeze(5) <= main_osm_control_i(C_MENU_SC_F14 + C_SC_FREEZE);
 
-   -- Stereo Mix (issue #247): the four-way "Stereo: %s" radio group in MiSTer's
-   -- AUDIO_MIX encoding (00 = Full Stereo/no mix, 01 = Wide Stereo/25%,
-   -- 10 = Narrow Stereo/50%, 11 = Mono/100%). Full Stereo is the group default.
-   -- The crossfeed itself is applied in main.vhd (audio_stereo_mix_proc), in
-   -- front of the volume.
-   --
-   -- The decoder is a register that HOLDS its value while no bit of the group is
-   -- set; it starts at Full Stereo. Reason: as for the volume (see
-   -- volume_decode_proc above), the Shell writes the menu bits one at a time and
-   -- the framework moves every bit of the menu vector into the main clock domain
-   -- on its own, so while the selection moves from one item to another, the main
-   -- clock domain can briefly see no bit or two bits set. Holding the last value
-   -- on "no bit" means that only the old and the new mix are ever applied; a
-   -- decoder that falls back to Full Stereo on "no bit" would apply Full Stereo
-   -- for that moment, also when neither the old nor the new item is Full Stereo.
-   -- If two bits are set, the first one in the order Wide, Narrow, Mono, Full
-   -- Stereo wins: both are the old or the new value, so any fixed order is right.
+   -- Stereo Mix (issue #247) in MiSTer's AUDIO_MIX encoding: 00 = Full Stereo (no mix), 01 = Wide
+   -- Stereo (25%), 10 = Narrow Stereo (50%), 11 = Mono (100%). main.vhd applies it in front of the
+   -- volume (audio_stereo_mix_proc). Like the volume, this is a register that holds its value while
+   -- no bit is set. If two bits are set, both are the old or the new value, so any order is right.
    stereo_mix_decode_proc : process (main_clk_o)
    begin
       if rising_edge(main_clk_o) then
@@ -938,10 +883,8 @@ begin
          reset_soft_i           => main_reset_core_i or main_reset_core,
          reset_hard_i           => main_reset_m2m_i or main_reset_from_prgloader,
 
-         -- Soft reset routed to cartridge_inst (in main.vhd): deliberately
-         -- excludes sw_cartridge_wrapper's local main_reset_core, so the
-         -- wrapper's post-parse pulse does NOT wipe the just-installed cart
-         -- state. See cartridge_inst port map comment block in main.vhd.
+         -- Soft reset for cartridge_inst in main.vhd: without main_reset_core of sw_cartridge_wrapper,
+         -- because its reset after loading a .crt must not wipe the state of the new cartridge
          cart_soft_reset_i      => main_reset_core_i,
          cart_soft_reset_o      => main_cart_soft_reset,
 
@@ -987,7 +930,7 @@ begin
          -- Mode selection for Expansion Port (aka Cartridge Port):
          -- bit 0: 1 = Simulate cartridge (.CRT file), 0 = use Physical port
          -- bit 1: Simulate REU
-         -- bit 2: Simulate RR-NET
+         -- bits 3-2: Simulate RR-NET
          c64_exp_port_mode_i    => c64_exp_port_mode,
 
          -- Current date/time from RTC
@@ -1030,8 +973,8 @@ begin
          pot2_x_i               => main_pot2_x_i,
          pot2_y_i               => main_pot2_y_i,
 
-         -- Video output
-         -- This is PAL 720x576 @ 50 Hz (pixel clock 27 MHz), but synchronized to main_clk (54 MHz).
+         -- Video output: the picture of the VIC-II, one pixel per video_ce_o (every fourth clock cycle
+         -- of main_clk, 7.88 MHz in PAL, 8.18 MHz in NTSC)
          video_ce_o             => video_ce_o,
          video_ce_ovl_o         => video_ce_ovl_o,
          video_red_o            => video_red_o,
@@ -1220,15 +1163,11 @@ begin
    -- while in the 4:3 mode we are outputting a 5:4 image. This is kind of odd, but it seemed that our 4/3 aspect ratio
    -- adjusted image looks best on a 5:4 monitor and the other way round.
    -- Not sure if this will stay forever or if we will come up with a better naming convention.
-   -- The V6 menu (#189) removed the PAL-clocked "16:9 720p 60 Hz" mode (see #105): the
-   -- NTSC-rate modes (59.94 Hz) are used by the NTSC machine mode only.
-   -- The PAL and the NTSC display modes are separate OSM groups, each with its own default, so
-   -- each standard remembers its own HDMI mode and switching the machine mode switches to it.
-   -- The video pipeline relies on this invariant: qnice_video_mode_o is one of the *_5994 and
-   -- *_5994_RAW modes if and only if the machine mode is NTSC.
-   -- "HDMI Frame Sync" (#184): while the item "Raw" of the active standard is selected, the first
-   -- six lines choose the raw twin of the selected display mode (HDMI at the frame rate of the
-   -- C64); otherwise the last six lines choose the standard mode ("Off" and "Flicker-free").
+   --
+   -- IMPORTANT: The video pipeline learns the standard only from the mode: qnice_video_mode_o is one of the
+   -- *_5994 or *_5994_RAW modes if and only if the machine mode is NTSC. While "Raw" of the active standard
+   -- is selected, the first six lines choose the raw twin of the display mode (GitHub issue #184).
+   -- Details: doc/developers/video.md, section "How a display mode is selected"
    qnice_video_mode_o <=
       C_VIDEO_HDMI_5_4_5994_RAW  when qnice_osm_control_i(C_MENU_MACHINE_NTSC) = '1' and qnice_osm_control_i(C_MENU_HDMI_RAW_NTSC) = '1' and qnice_osm_control_i(C_MENU_HDMI_5_4_5994) = '1' else
       C_VIDEO_HDMI_4_3_5994_RAW  when qnice_osm_control_i(C_MENU_MACHINE_NTSC) = '1' and qnice_osm_control_i(C_MENU_HDMI_RAW_NTSC) = '1' and qnice_osm_control_i(C_MENU_HDMI_4_3_5994) = '1' else
@@ -1323,8 +1262,7 @@ begin
             qnice_c64_qnice_we         <= qnice_dev_we_i;
             qnice_dev_data_o           <= qnice_c64_qnice_data;
 
-         -- Disk mount buffer (now HyperRAM-backed; see i_mount_buf_wrapper). The byte
-         -- data + wait-state come from the bridge, mirroring the CRT device arm below.
+         -- Disk mount buffer of drive 8 in the HyperRAM, see i_mount_buf_wrapper
          when C_DEV_C64_MOUNT =>
             qnice_mnt_qnice_ce         <= qnice_dev_ce_i;
             qnice_mnt_qnice_we         <= qnice_dev_we_i;
@@ -1371,29 +1309,23 @@ begin
             qnice_dev_data_o           <= x"00" & qnice_c1541rom_data_from;
             qnice_c1541rom_data_to     <= qnice_dev_data_i(7 downto 0);
 
-         -- Custom Kernal Access: C1581 ROM. Same shared carrier as the c1541
-         -- ROM, but bit 15 = '1' steers writes/reads to the 1581's 32 KB DOS ROM window.
+         -- Custom Kernal Access: C1581 ROM. Same address bus as the C1541 ROM, bit 15 = '1'.
          when C_DEV_C64_KERNAL_C1581 =>
             qnice_c1541rom_addr        <= '1' & qnice_dev_addr_i(14 downto 0);
             qnice_c1541rom_we          <= qnice_dev_we_i;
             qnice_dev_data_o           <= x"00" & qnice_c1541rom_data_from;
             qnice_c1541rom_data_to     <= qnice_dev_data_i(7 downto 0);
 
-         -- Physical internal 1581: diagnostic register bank (issues #90 and #244).
-         -- Mirrors the C_DEV_C64_RAM pattern: no wait-state. The diag bank accepts
-         -- writes to two words, WR_CTRL (word 0x9A, precomp override) and RD_CTRL
-         -- (word 0xA5, the switch of the decoder's tolerance for a weak sync byte),
-         -- and ignores writes to every other word. Its QNICE port lives in i_main
-         -- (same 50 MHz domain).
+         -- Internal 1581: diagnostic registers (issues #90 and #244), inside i_main, no wait states.
+         -- Only WR_CTRL (0x9A) and RD_CTRL (0xA5) can be written.
+         -- Details: doc/developers/1581-diagnostics.md
          when C_DEV_C64_PHYS1581 =>
             phys_diag_ce               <= qnice_dev_ce_i;
             phys_diag_we               <= qnice_dev_we_i;
             qnice_dev_data_o           <= phys_diag_data;
 
-         -- Core-only polyphase filter coefficients (video_filters.vhd): read-only
-         -- block RAM, 3 slots of 256 words. Same no-wait-state pattern as the C64
-         -- RAM device above; the Shell stages a slot into RAM and then hands it to
-         -- M2M$LOAD_POLYPHASE.
+         -- Core-only polyphase filter coefficients (video_filters.vhd): read-only block RAM, 3 slots of
+         -- 256 words, no wait states. _LHF_STREAM in m2m-rom.asm copies a slot into ascal.
          when C_DEV_C64_VFILTERS =>
             qnice_dev_data_o           <= qnice_vfilters_data;
 
@@ -1479,8 +1411,6 @@ begin
       ); -- i_cdc_qnice2main
 
 
-   -- C64's RAM modelled as dual clock & dual port RAM so that the Commodore 64 core
-   -- as well as QNICE can access it
    -- Core-only polyphase filter coefficients, preloaded from video_filters.rom
    -- which make_rom.sh regenerates from M2M/video_filters/ on every build.
    i_video_filters : entity work.video_filters
@@ -1490,6 +1420,9 @@ begin
          qnice_data_o      => qnice_vfilters_data
       ); -- i_video_filters
 
+   -- C64's RAM modelled as dual clock & dual port RAM so that the Commodore 64 core
+   -- as well as QNICE can access it. At power-on it holds the same pattern as in VICE
+   -- (ram_init.hex), because some programs depend on it.
    c64_ram : entity work.dualport_2clk_ram
       generic map (
          ROM_FILE          => "../../CORE/ram_init.hex",

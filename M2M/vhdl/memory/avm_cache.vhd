@@ -19,7 +19,7 @@
 --   a sliding-window operation: the upper half of the buffer is shifted into
 --   the lower half, the base address advances by G_CACHE_SIZE/2, and a
 --   speculative read of G_CACHE_SIZE/2 new words is issued to fill the upper
---   half. This provides seamless sequential read-ahead.
+--   half. So a client that reads sequentially rarely has to wait.
 --
 --   Writes are passed through to the master bus. If the write address falls
 --   within the currently cached region, the buffer is updated (write-through)
@@ -34,6 +34,7 @@
 --   m_* : Avalon-MM master (toward the memory / downstream slave)
 --
 -- Created by Michael Jørgensen in 2022 (mjoergen.github.io/HyperRAM).
+-- Changed by Michael Jørgensen in 2026 for C64MEGA65 (GitHub issue #243).
 --
 -- SPDX-License-Identifier: MIT
 -------------------------------------------------------------------------------
@@ -160,15 +161,15 @@ begin
    ---------------------------------------------------------------------------
    -- Slave waitrequest logic (active-high; deasserted = slave is ready):
    --   Condition 1: Cache fill just completed, no pending write, and no
-   --                outstanding client burst words — ready to accept.
-   --   Condition 2: Read hit during READING_ST with no pending write — serve
+   --                outstanding client burst words: ready to accept.
+   --   Condition 2: Read hit during READING_ST with no pending write: serve
    --                directly from the buffer.
-   --   Condition 3: IDLE_ST — pass through the master's waitrequest when a
+   --   Condition 3: IDLE_ST: pass through the master's waitrequest when a
    --                bus transaction (read or write) is active on the master.
    --   Condition 4: READING_ST with outstanding client burst (rd_burstcount
-   --                > 0) — must wait until burst data is forwarded.
-   --   Condition 5: Cache is full (all data received) — ready.
-   --   Condition 6: Otherwise — wait (fill in progress, no hit).
+   --                > 0): must wait until burst data is forwarded.
+   --   Condition 5: Cache is full (all data received): ready.
+   --   Condition 6: Otherwise: wait (fill in progress, no hit).
    ---------------------------------------------------------------------------
    s_avm_waitrequest_o <= '0' when cache_filled_s = '1' and unsigned(rd_burstcount) = 0 else
                           '0' when cache_rd_hit_s = '1' and s_avm_write_i = '0' and unsigned(rd_burstcount) = 0 and state = READING_ST else
@@ -279,62 +280,22 @@ begin
                      s_avm_readdatavalid_o <= '1';
 
                      --------------------------------------------------------
-                     -- Read-ahead trigger (threshold check):
+                     -- Read-ahead trigger: When the client reads a word at or past the
+                     -- midpoint (offset >= G_CACHE_SIZE/2 - 1), slide the window forward.
                      --
-                     -- When the client reads a word at or past the midpoint
-                     -- (offset >= G_CACHE_SIZE/2 - 1), slide the buffer
-                     -- window forward.
+                     -- It is ">=" and not "=", because the client may already be past the
+                     -- midpoint when we get here: no slide fires in READING_ST, neither
+                     -- during a speculative fill nor at fill completion (see NOTE). A late
+                     -- slide only means less look-ahead. cache_rd_hit_s guarantees that the
+                     -- offset is within the valid buffer.
                      --
-                     -- A threshold (>=) is used instead of an equality (=)
-                     -- to handle the case where the client skips past the
-                     -- exact midpoint.  This can happen when:
-                     --   (a) A speculative fill is in progress (READING_ST)
-                     --       and the client issues hits that advance past the
-                     --       midpoint before the fill completes.  Since no
-                     --       slide fires during READING_ST, the first read
-                     --       hit after returning to IDLE_ST may already be
-                     --       beyond the midpoint.
-                     --   (b) The fill-completion overlap path serves a read
-                     --       hit at or past the midpoint but intentionally
-                     --       does not slide (see NOTE below).  On the next
-                     --       cycle in IDLE_ST, the client's offset is past
-                     --       the midpoint.
+                     -- NOTE: Do not slide in the fill-completion path of READING_ST: the
+                     -- last word is not yet committed to cache_data in that cycle, so the
+                     -- slide would copy a stale word into the lower half.
                      --
-                     -- The threshold is safe because cache_rd_hit_s
-                     -- guarantees cache_offset_s is in [0, cache_count - 1],
-                     -- i.e. within the valid buffer range.  The speculative
-                     -- read address and burstcount are independent of the
-                     -- triggering offset — they always fill the upper half
-                     -- of the new window.
-                     --
-                     -- Trade-off: when the slide fires late (offset close to
-                     -- G_CACHE_SIZE - 1), the prefetched data covers less
-                     -- look-ahead.  This degrades gracefully — the client
-                     -- may stall briefly waiting for the speculative fill —
-                     -- but is always better than missing the slide entirely.
-                     --
-                     -- NOTE: The sliding-window logic is intentionally NOT
-                     -- duplicated in the READING_ST fill-completion read-hit
-                     -- path.  At fill completion the last word has just been
-                     -- received via m_avm_readdata_i but the corresponding
-                     -- cache_data entry has not yet been committed (VHDL
-                     -- deferred signal update).  A slide at that instant
-                     -- would copy the stale pre-fill value of
-                     -- cache_data(G_CACHE_SIZE-1) into the lower half,
-                     -- corrupting the buffer.  The threshold check here
-                     -- ensures the slide fires on the very next cycle
-                     -- instead, once the buffer is fully committed.
-                     --
-                     -- HACK: We need the extra condition on
-                     -- "s_avm_byteenable_i(G_DATA_SIZE / 8 - 1) = '1'"
-                     -- because we should only slide the window when the *entire*
-                     -- current word has been read. We are here *assuming* that
-                     -- reads are byte-sized and sequential (starting from LSB
-                     -- to MSB). The extra guard therefore assumes when
-                     -- reading the MSB that all the other bytes have been (or
-                     -- are being) read. Without the guard, single byte reads
-                     -- would slide the window before the entire word has been
-                     -- read.
+                     -- HACK: The condition on the MSB of s_avm_byteenable_i makes sure that we
+                     -- slide only after the entire word has been read. We assume that reads
+                     -- are byte-sized and sequential, from LSB to MSB.
                      --------------------------------------------------------
                      if unsigned(cache_offset_s) >= G_CACHE_SIZE / 2 - 1
                         and s_avm_byteenable_i(G_DATA_SIZE / 8 - 1) = '1' then
@@ -398,19 +359,12 @@ begin
 
                      if unsigned(rd_burstcount) > 1 then
                         ---------------------------------------------------------
-                        -- (Highest priority) Continuation read: the client's
-                        -- burst spans more than G_CACHE_SIZE words and data is
-                        -- still owed.  Fetch the next G_CACHE_SIZE words from
-                        -- the next sequential address.  The cache base advances
-                        -- so that subsequent continuation reads chain correctly.
-                        -- rd_burstcount is not modified here; it continues to
-                        -- be decremented by the forwarding logic as new fill
-                        -- data arrives.
-                        --
-                        -- The threshold is > 1 (not > 0) because the forwarding
-                        -- block earlier in this cycle already scheduled a
-                        -- decrement.  An old value of 2 means one word was just
-                        -- forwarded and one still remains — requiring more data.
+                        -- (Highest priority) Continuation read: the client burst
+                        -- spans more than G_CACHE_SIZE words and data is still owed,
+                        -- so fetch the next G_CACHE_SIZE words. rd_burstcount keeps
+                        -- being decremented by the forwarding logic. The threshold
+                        -- is > 1 and not > 0, because the forwarding block already
+                        -- scheduled a decrement in this cycle.
                         --------------------------------------------------
                         m_avm_write_o      <= '0';
                         m_avm_read_o       <= '1';

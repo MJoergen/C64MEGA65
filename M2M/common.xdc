@@ -1,6 +1,6 @@
 ## MiSTer2MEGA65
 ##
-## MEGA65 port done by MJoergen and sy2002 in 2023 and licensed under GPL v3
+## MEGA65 port done by MJoergen and sy2002 in 2023 - 2026 and licensed under GPL v3
 ##
 ## M2M constraints common for all board variants.
 
@@ -22,11 +22,9 @@ create_generated_clock -name audio_clk       [get_pins i_framework/i_clk_m2m/i_c
 create_generated_clock -name tmds_clk        [get_pins i_framework/i_video_out_clock/MMCM/CLKOUT0]
 create_generated_clock -name hdmi_clk        [get_pins i_framework/i_video_out_clock/MMCM/CLKOUT1]
 
-## The HDMI pixel clock is reprogrammed at run time (video_out_clock.vhd), and the timing
-## analysis derives hdmi_clk and its jitter from the static attributes of the MMCM only:
-## 74.25 MHz, 13.468 ns. The pixel clock of the raw PAL 720p mode (CLK_SEL 1000) is
-## 74.444 MHz, 13.433 ns, i.e. 35 ps shorter, and the other settings of the MMCM have a
-## jitter of their own; this setup uncertainty covers the 35 ps with a margin for that.
+## The HDMI pixel clock is reprogrammed at run time (video_out_clock.vhd), but Vivado times hdmi_clk
+## at the static setting of the MMCM: 74.25 MHz, 13.468 ns. The raw PAL 720p mode (CLK_SEL 1000) runs
+## at 74.444 MHz, 35 ps shorter, and the other settings have a jitter of their own. This covers both.
 set_clock_uncertainty -setup 0.100 [get_clocks hdmi_clk]
 
 ## The following constraints are needed by M2M/vhdl/controllers/HDMI/video_out_clock.vhd

@@ -2,9 +2,12 @@
 -- Commodore 64 for MEGA65
 --
 -- This module acts as a complete wrapper around the SW cartridge emulation.
--- It contains interfaces to the QNICE, to the C64 core, and to the HyperRAM.
+-- It contains interfaces to the QNICE, to the C64 core, and to the HyperRAM, and all clock domain
+-- crossings between them. QNICE writes the .crt file into the HyperRAM, crt_loader parses it and
+-- copies the active banks into the bank cache below, and the C64 reads from there.
+-- Details: doc/developers/simulated-cartridges.md, section "From the SD card to the C64"
 --
--- done by MJoergen in 2023 and licensed under GPL v3
+-- done by MJoergen and sy2002 in 2023 - 2026 and licensed under GPL v3
 ----------------------------------------------------------------------------------
 
 library ieee;
@@ -51,7 +54,7 @@ port (
    main_iof_ram_data_o    : out std_logic_vector( 7 downto 0);
    main_crt_we_i          : in  std_logic;
    main_crt_ram_data_o    : out std_logic_vector( 7 downto 0);
-   main_cart_soft_reset_i : in  std_logic; -- OSM soft-reset to force a cacher reinit.
+   main_cart_soft_reset_i : in  std_logic; -- Soft reset of the C64: the cacher starts from scratch
 
    hr_clk_i               : in  std_logic;
    hr_rst_i               : in  std_logic;
@@ -69,16 +72,11 @@ end entity sw_cartridge_wrapper;
 
 architecture synthesis of sw_cartridge_wrapper is
 
-   -- The BRAM bank cache holds 2**C_CACHE_SIZE ROML banks and as many ROMH banks.
-   --
-   -- Selecting a bank that is not in the cache stops the C64's CPU while the bank is copied
-   -- from the HyperRAM (bank_wait): about 90 PHI2 cycles for the two 8 kB halves of an
-   -- EasyFlash bank, more on boards where the HDMI scaler shares the HyperRAM. The VIC-II
-   -- keeps running in the meantime, so a cartridge that works with more banks than the
-   -- cache holds gets its raster interrupts served late and its screen splits flicker.
-   -- "Eye of the Beholder" (EasyFlash) works with up to 24 banks while the player moves
-   -- and flickered with the former 8 banks per half (GitHub issue #255).
-   -- 32 banks per half take 2 x 64 RAMB36.
+   -- The BRAM bank cache holds 2**C_CACHE_SIZE ROML banks and as many ROMH banks (32 + 32 banks
+   -- take 2 x 64 RAMB36). A bank that is not in the cache stops the CPU for about 90 PHI2 cycles.
+   -- A game that switches between more banks than the cache holds gets its raster interrupts late
+   -- and its screen splits flicker. "Eye of the Beholder" (EasyFlash) uses 24 (GitHub issue #255).
+   -- Details: doc/developers/simulated-cartridges.md, section "Cache misses and raster effects"
    constant C_CACHE_SIZE : natural := 5;
 
    -- Request and response
@@ -322,7 +320,7 @@ begin
 
 
    --------------------------------------------
-   -- Arbiter for HypeRAM access
+   -- Arbiter for HyperRAM access
    --------------------------------------------
 
    i_avm_arbit : entity work.avm_arbit
@@ -465,7 +463,7 @@ begin
             main_reset_core <= (others => '1');
          end if;
 
-         -- see comment RESET SEMANTICS in main.vhd: minimum reset pulse length is 32 cycles
+         -- The reset lasts at least 66 clock cycles, main.vhd needs at least 32
          main_reset_core_o <= main_reset_core(65);
 
          if main_rst_i = '1' then
@@ -481,7 +479,7 @@ begin
 
    crt_lo_ram : entity work.tdp_ram
       generic map (
-         ADDR_WIDTH => 12 + C_CACHE_SIZE,         -- 4 kW = 8 kB
+         ADDR_WIDTH => 12 + C_CACHE_SIZE,         -- 2**C_CACHE_SIZE slots of 4 kW = 8 kB
          DATA_WIDTH => 16
       )
       port map (
@@ -501,7 +499,7 @@ begin
 
    crt_hi_ram : entity work.tdp_ram
       generic map (
-         ADDR_WIDTH => 12 + C_CACHE_SIZE,         -- 4 kW = 8 kB
+         ADDR_WIDTH => 12 + C_CACHE_SIZE,         -- 2**C_CACHE_SIZE slots of 4 kW = 8 kB
          DATA_WIDTH => 16
       )
       port map (
@@ -517,7 +515,7 @@ begin
          data_b     => hr_bram_data,
          wren_b     => hr_bram_hi_wren,
          q_b        => open
-      ); -- crt_lo_ram
+      ); -- crt_hi_ram
 
 
    -------------------------------------------------------------

@@ -2,8 +2,9 @@
 -- MiSTer2MEGA65 Framework
 --
 -- Abstraction layer to simplify mega65.vhd
+-- Details: doc/developers/video.md
 --
--- MiSTer2MEGA65 done by sy2002 and MJoergen in 2022 and licensed under GPL v3
+-- MiSTer2MEGA65 done by sy2002 and MJoergen in 2022 - 2026 and licensed under GPL v3
 ----------------------------------------------------------------------------------
 
 library ieee;
@@ -72,13 +73,13 @@ entity av_pipeline is
       qnice_hdmax_o           : out std_logic_vector(11 downto 0);
       qnice_vdmax_o           : out std_logic_vector(11 downto 0);
       qnice_h_pixels_o        : out std_logic_vector(11 downto 0); -- horizontal visible display width in pixels
-      qnice_v_pixels_o        : out std_logic_vector(11 downto 0); -- horizontal visible display width in pixels
+      qnice_v_pixels_o        : out std_logic_vector(11 downto 0); -- vertical visible display height in lines
       qnice_h_pulse_o         : out std_logic_vector(11 downto 0); -- horizontal sync pulse width in pixels
       qnice_h_bp_o            : out std_logic_vector(11 downto 0); -- horizontal back porch width in pixels
       qnice_h_fp_o            : out std_logic_vector(11 downto 0); -- horizontal front porch width in pixels
-      qnice_v_pulse_o         : out std_logic_vector(11 downto 0); -- horizontal sync pulse width in pixels
-      qnice_v_bp_o            : out std_logic_vector(11 downto 0); -- horizontal back porch width in pixels
-      qnice_v_fp_o            : out std_logic_vector(11 downto 0); -- horizontal front porch width in pixels
+      qnice_v_pulse_o         : out std_logic_vector(11 downto 0); -- vertical sync pulse width in lines
+      qnice_v_bp_o            : out std_logic_vector(11 downto 0); -- vertical back porch width in lines
+      qnice_v_fp_o            : out std_logic_vector(11 downto 0); -- vertical front porch width in lines
       qnice_h_freq_o          : out std_logic_vector(15 downto 0); -- horizontal sync frequency
 
 
@@ -187,13 +188,13 @@ signal video_vdmax            : natural range 0 to 4095;
 
 signal video_pps              : std_logic;
 signal video_h_pixels         : std_logic_vector(11 downto 0); -- horizontal visible display width in pixels
-signal video_v_pixels         : std_logic_vector(11 downto 0); -- horizontal visible display width in pixels
+signal video_v_pixels         : std_logic_vector(11 downto 0); -- vertical visible display height in lines
 signal video_h_pulse          : std_logic_vector(11 downto 0); -- horizontal sync pulse width in pixels
 signal video_h_bp             : std_logic_vector(11 downto 0); -- horizontal back porch width in pixels
 signal video_h_fp             : std_logic_vector(11 downto 0); -- horizontal front porch width in pixels
-signal video_v_pulse          : std_logic_vector(11 downto 0); -- horizontal sync pulse width in pixels
-signal video_v_bp             : std_logic_vector(11 downto 0); -- horizontal back porch width in pixels
-signal video_v_fp             : std_logic_vector(11 downto 0); -- horizontal front porch width in pixels
+signal video_v_pulse          : std_logic_vector(11 downto 0); -- vertical sync pulse width in lines
+signal video_v_bp             : std_logic_vector(11 downto 0); -- vertical back porch width in lines
+signal video_v_fp             : std_logic_vector(11 downto 0); -- vertical front porch width in lines
 signal video_h_freq           : std_logic_vector(15 downto 0); -- horizontal sync frequency
 
 ---------------------------------------------------------------------------------------------
@@ -270,7 +271,7 @@ end function first_nonzero_bit;
 
 -- OSM scaling index; force at least index 1 (89 %) when the output has fewer than 540 OSM rows
 -- (VGA in NTSC: 500 rows, HDMI 480p in NTSC: 480 rows), so that the options menu and the
--- main screen stay fully visible (doc/dev-ntsc/NTSC-SPEC.md, section 7)
+-- main screen stay fully visible
 pure function osm_scaling(arg : std_logic_vector; force_min : std_logic) return natural is
    variable s : natural := first_nonzero_bit(arg);
 begin
@@ -286,11 +287,9 @@ begin
    -- Analog pipeline (VGA + audio out)
    ---------------------------------------------------------------------------------------------
 
-   -- The machine standard reaches the video pipeline only through the video mode: mega65.vhd
-   -- selects one of the NTSC modes (the 59.94 Hz modes and their raw modes, see
-   -- video_mode_is_ntsc) if and only if the machine runs in NTSC.
-   -- The bit is quasi-static (it only changes together with the mode-change reset of the
-   -- core), so the array synchronizer below is sufficient.
+   -- The video pipeline learns the machine standard only from the video mode: mega65.vhd selects an
+   -- NTSC mode (video_mode_is_ntsc) if and only if the machine runs in NTSC. The bit changes only
+   -- together with the mode-change reset of the core, so the array synchronizer below is sufficient.
    qnice_ntsc <= '1' when video_mode_is_ntsc(slv_to_video_mode(qnice_video_mode_i)) else '0';
 
    -- Clock domain crossing: QNICE to VIDEO
@@ -338,6 +337,8 @@ begin
       ); -- i_qnice2audio
 
 
+   -- audio_out.v was made for MiSTer's audio clock of 24.576 MHz. On our 12.288 MHz it delivers only half of
+   -- the sample rate that sample_rate selects. Details: doc/developers/audio.md, section "Known limits"
    i_audio_out : audio_out
       generic map (
          CLK_RATE => G_AUDIO_CLOCK_RATE
@@ -636,7 +637,8 @@ begin
          hr_waitrequest_i         => hr_waitrequest_i
       ); -- i_digital_pipeline
 
-   -- Monitor the read and write accesses to the HyperRAM by the ascaler.
+   -- Monitor the read and write accesses of the scaler to its frame buffer (HyperRAM on R3, SDRAM on R4-R6)
+   -- Details: doc/developers/hdmi-frame-sync.md, section "Flicker-free: the C64 follows the HDMI picture"
    i_hdmi_flicker_free : entity work.hdmi_flicker_free
       generic map (
          G_THRESHOLD_LOW  => X"0000_1000",  -- @TODO: Optimize these threshold values

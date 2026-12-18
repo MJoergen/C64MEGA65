@@ -3,22 +3,13 @@
 ;
 ; Simple Linked List
 ;
-; The list is doubly linked (NEXT + PREV) but its overhead is intentionally
-; kept very small: a node header is just three words (NEXT/PREV/DATA_SIZE).
+; Doubly linked (NEXT and PREV), and a node header has only three words.
+; A sorted list is built in two steps: SLL$APPEND appends the elements in the
+; order in which they come (fast), then SLL$SORT sorts the whole list with a
+; mergesort. This is much faster for large directories than a sorted insert
+; (GitHub issues #134 and #228).
 ;
-; Building a sorted list is a two-step pattern: first append nodes in input
-; order with the O(1) SLL$APPEND, then run the explicit O(N log N) sort
-; with SLL$SORT.  The previous O(N^2) "sorted insert" SLL$S_INSERT has been
-; retired in favour of this build-then-sort pattern, which is dramatically
-; faster for large lists (see MJoergen/C64MEGA65 issues #134 and #228).
-;
-; The sort is a bottom-up iterative mergesort that walks SLL$NEXT only; a
-; single forward pass at the end of the sort rebuilds the SLL$PREV chain.
-; Algorithm: Knuth TAOCP Vol 3 section 5.2.4 / the classic write-up by
-; Simon Tatham at
-; https://www.chiark.greenend.org.uk/~sgtatham/algorithms/listsort.html .
-;
-; done by sy2002 in 2022 and 2026 and licensed under GPL v3
+; done by sy2002 in 2022 - 2026 and licensed under GPL v3
 ; ****************************************************************************
 
 
@@ -118,16 +109,12 @@ _SLLLNC_RET     DECRB
                 RET
 
 ; ----------------------------------------------------------------------------
-; Append: O(1) tail append.  Builds the list in input order; pair with
-; SLL$SORT to obtain a sorted list.
+; Append an element at the end of the list
 ;
-; Tail tracking uses the internal variable _SLL_TAIL (see end of this file).
-; Only one list may be under construction at any time.  The static is
-; reset implicitly by the first SLL$APPEND call of each new build: if R8
-; (head) == 0, the new node becomes both head and tail and _SLL_TAIL is
-; overwritten -- the caller does not need to clean anything up between two
-; unrelated builds, as long as it starts the new one with head = 0.
-; SLL$SORT also clears _SLL_TAIL when it completes.
+; The tail of the list is remembered in _SLL_TAIL (see end of this file), so
+; only one list can be built at a time. A new list starts with R8 = 0: the
+; first element becomes head and tail. PREV is not set here, SLL$SORT does
+; it. So you can iterate backward only after SLL$SORT ran.
 ;
 ; Input
 ;   R8: Pointer to head of linked list, zero if this is the first element
@@ -140,13 +127,6 @@ _SLLLNC_RET     DECRB
 ;
 ; Output:
 ;   R8: (New) head of linked list
-;
-; Notes:
-;  - SLL$APPEND sets the NEXT pointer of the new element to zero.  PREV is
-;    NOT maintained during append -- SLL$SORT will rebuild the complete PREV
-;    chain in its final fix-up pass.  Iterating the list with SLL$ITERATE
-;    in backward direction (R9 = -1) is therefore only valid after SLL$SORT
-;    has run.
 ; ----------------------------------------------------------------------------
 
 SLL$APPEND      INCRB
@@ -202,39 +182,25 @@ _SLLAP_RET      DECRB
                 RET
 
 ; ----------------------------------------------------------------------------
-; Sort: bottom-up iterative linked-list mergesort.
+; Sort the list
 ;
-; Replaces the per-insert O(N^2) sorted-insert with an explicit O(N log N)
-; pass.  Pair with SLL$APPEND for a build-then-sort flow.  See the file
-; header for the algorithm reference (Knuth / Tatham).
-;
-; The sort walks SLL$NEXT only; a single O(N) forward pass at the end
-; rebuilds the SLL$PREV chain.  After completion the internal tail tracker
-; (_SLL_TAIL) is cleared so the next SLL$APPEND-driven build starts fresh.
+; Bottom-up mergesort that only follows SLL$NEXT (Knuth TAOCP Vol 3 section
+; 5.2.4, or the write-up by Simon Tatham at
+; https://www.chiark.greenend.org.uk/~sgtatham/algorithms/listsort.html).
+; A last pass along the sorted list sets the SLL$PREV pointers. At the end
+; _SLL_TAIL is cleared, so that the next SLL$APPEND starts a new list.
 ;
 ; Input
 ;   R8: Pointer to head of linked list, zero if list is empty
-;   R9: Pointer to a COMPARE function (same contract as the retired
-;       SLL$S_INSERT comparator: R8=S0, R9=S1, returns sign in R10 - negative
-;       if S0<S1, zero if equal, positive if S0>S1).  R10 is overwritten by
-;       the call.  The comparator MUST preserve R8, R9, R11 across the call,
-;       which existing M2M comparators (_DIRBR_COMPARE, CMP_FUNC) already
-;       guarantee through the standard register-bank discipline.
+;   R9: Pointer to a COMPARE function: R8 = S0, R9 = S1, returns in R10:
+;       negative if S0 < S1, zero if equal, positive if S0 > S1. It needs to
+;       preserve R8, R9 and R11 (_DIRBR_COMPARE in dirbrowse.asm does).
 ;
 ; Output:
-;   R8: New head of sorted list
+;   R8: New head of sorted list; R9, R10 and R11 stay unmodified
 ;
-; Notes:
-;  - R9, R10 and R11 of the caller are preserved across the call.
-;  - Worst-case transient cost is on the order of 10 words across the two
-;    internal register banks.  No per-node memory growth.
-;  - On an empty input list (R8 == 0) the routine is a no-op that returns
-;    R8 = 0; _SLL_TAIL is left untouched.
-;  - Maximum list length is bounded by N <= 32767.  insize doubles each pass
-;    via an unsigned 16-bit ADD, so the algorithm would wrap to zero at
-;    insize = 32768.  Unreachable from current callers (HEAP_SIZE caps the
-;    file browser at ~1800 entries; the testbed uses 500), but document it
-;    here so any future caller knows.
+; The run length doubles in an unsigned 16-bit word, so the list must not
+; have more than 32767 elements (the file browser heap holds far fewer).
 ; ----------------------------------------------------------------------------
 
 SLL$SORT        INCRB
@@ -248,10 +214,8 @@ SLL$SORT        INCRB
                 MOVE    R11, R1
                 MOVE    R9,  R4
 
-                MOVE    R9, R11                 ; R11: comparator (kept here
-                                                ; throughout; not banked, but
-                                                ; preserved by all M2M
-                                                ; comparators by convention)
+                MOVE    R9, R11                 ; R11: comparator (R11 is..
+                                                ; ..not banked, but kept)
 
                 CMP     0, R8                   ; empty list?
                 RBRA    _SORT_RET, Z
@@ -282,9 +246,7 @@ _SORT_PAIR      CMP     0, R0                   ; p == NULL?
                 ; nmerges++ and pick up insize via the shared R8 register
                 DECRB
                 ADD     1, R3
-                MOVE    R2, R8                  ; R8 carries insize across the
-                                                ; bank switch (R8-R12 are not
-                                                ; banked)
+                MOVE    R2, R8                  ; R8: insize (not banked)
                 INCRB
 
                 MOVE    R0, R3                  ; q = p (start of q-walk)
@@ -314,8 +276,8 @@ _SORT_MERGE     CMP     0, R4                   ; psize == 0?
                 ASUB    R11, 1                  ; R10 = sign of S0 - S1
                 CMP     0, R10                  ; R10 < 0?
                 RBRA    _SORT_FROMP, V          ; yes: take p
-                ; fall through: R10 >= 0: take q (FAT32 directory entry names
-                ;   are unique by construction so ties never occur here)
+                ; R10 >= 0: take q (names in a directory are unique, so
+                ; there are no ties)
 
 _SORT_FROMQ     MOVE    R3, R6                  ; e = q
                 ADD     SLL$NEXT, R3            ; q = q.NEXT
@@ -349,13 +311,10 @@ _SORT_LINKEND   MOVE    R6, R2                  ; out_tail = e
 _SORT_MERGEEND  MOVE    R3, R0                  ; p = q (start of next pair)
                 RBRA    _SORT_PAIR, 1
 
-_SORT_PASSEND   ; pass done.  Terminate the output list (out_tail may still
-                ; hold a stale NEXT from when it was lifted out of its
-                ; input sublist) and decide whether another pass is needed.
+_SORT_PASSEND   ; pass done: end the output list (out_tail still has the
+                ; NEXT of its old place) and decide if we need another pass
                 CMP     0, R2
-                RBRA    _SORT_PNMC, Z           ; (defensive: only possible if
-                                                ;  the input had been empty,
-                                                ;  which we already filtered)
+                RBRA    _SORT_PNMC, Z           ; never: list is not empty
                 MOVE    R2, R7
                 ADD     SLL$NEXT, R7
                 MOVE    0, @R7                  ; out_tail.NEXT = 0
@@ -365,17 +324,15 @@ _SORT_PNMC      MOVE    R1, R8                  ; head for next pass / final
                 DECRB
                 CMP     1, R3                   ; nmerges == 1?
                 RBRA    _SORT_FIX, Z            ; yes: done sorting
-                ; nmerges < 1 cannot happen with a non-empty input list, but
-                ; check defensively
-                RBRA    _SORT_FIX, V            ; nmerges < 1: done
+                RBRA    _SORT_FIX, V            ; nmerges < 1: never, but done
 
                 ; nmerges >= 2: another pass with doubled run size
                 ADD     R2, R2                  ; insize *= 2
                 INCRB
                 RBRA    _SORT_PASS, 1
 
-_SORT_FIX       ; sort complete.  R8 holds the sorted head.  Walk the list
-                ; once forward to rebuild the SLL$PREV chain.
+_SORT_FIX       ; sorted, R8 is the head: walk the list once forward and
+                ; set the SLL$PREV pointers
                 INCRB                           ; back to bank+2 for scratch
                 XOR     R0, R0                  ; prev = 0
                 MOVE    R8, R1                  ; curr = head
@@ -385,8 +342,7 @@ _SORT_FIXLOOP   CMP     0, R1                   ; curr == NULL?
                 MOVE    R1, R2                  ; &curr.PREV
                 ADD     SLL$PREV, R2
                 MOVE    R0, @R2                 ; curr.PREV = prev
-                MOVE    R1, R0                  ; prev = curr (save before
-                                                ;  mutating R1)
+                MOVE    R1, R0                  ; prev = curr
                 ADD     SLL$NEXT, R1            ; curr = curr.NEXT
                 MOVE    @R1, R1
                 RBRA    _SORT_FIXLOOP, 1
@@ -402,24 +358,9 @@ _SORT_RET       MOVE    R0, R10                 ; restore R10, R11, R9
                 RET
 
 ; ----------------------------------------------------------------------------
-; Static state for SLL$APPEND / SLL$SORT
+; _SLL_TAIL: one word, the tail of the list under construction
 ;
-; _SLL_TAIL is a single word used by SLL$APPEND to remember the current tail
-; of the list under construction, and reset by SLL$SORT on completion.
-;
-; The reservation does NOT live in llist.asm itself: the production Shell
-; build includes this file inline well below the 0x8000 RAM boundary
-; (CORE/m2m-rom/m2m-rom.asm:561 sets .ORG 0x8000 for the RAM section), so a
-; .BLOCK at the end of this file would land in ROM and every write to
-; _SLL_TAIL would be a silent no-op (QNICE BROM has no write port).  The
-; tail reservation lives in:
-;
-;   - M2M/rom/dirbrowse_vars.asm  (production: included from shell_vars.asm
-;                                  AFTER .ORG 0x8000, lands in RAM)
-;   - M2M/rom/llist_test.asm      (standalone testbed: declared next to
-;                                  HEAP_HEAD/HEAP_START at the file tail)
-;
-; Only one list may be under construction at any time; this is enforced by
-; convention (every caller starts a new build with R8 = 0, which causes
-; the first SLL$APPEND to reset _SLL_TAIL).
+; It is not reserved in this file: the Shell includes llist.asm in its ROM
+; part, and a .BLOCK here would land in ROM, where every write is lost. It is
+; reserved in dirbrowse_vars.asm (RAM part of the Shell) and in the testbeds.
 ; ----------------------------------------------------------------------------

@@ -1,3 +1,7 @@
+-- True dual port RAM with two clocks and an optional ROM file or power-on pattern
+--
+-- done by MJoergen and sy2002 in 2023 - 2026 and licensed under GPL v3
+
 library  ieee;
    use ieee.std_logic_1164.all;
    use ieee.numeric_std.all;
@@ -14,14 +18,10 @@ entity tdp_ram is
       ROM_FILE_HEX : boolean := false;
       -- Optional power-on pattern, one DATA_WIDTH slice per word, word 0 in the
       -- least significant bits. Leave it unconnected to get an all-zero RAM.
-      -- Deliberately UNCONSTRAINED with an empty default: a default constrained
-      -- to (2**ADDR_WIDTH)*DATA_WIDTH forces every instance to elaborate a full
-      -- all-zero constant and then walk a 2**ADDR_WIDTH slice loop, even when it
-      -- has no pattern to load. For the 128k x 16 .crt bank cache in
-      -- sw_cartridge_wrapper.vhd that is a 2 Mbit constant plus 131072
-      -- iterations; a quarter of that already drives Vivado's synth_design
-      -- into an out-of-memory kill. Only instances that really pass a pattern
-      -- should pay for it.
+      -- CAUTION: Keep it unconstrained with an empty default. A default of the
+      -- full size makes every instance elaborate a constant of the whole RAM,
+      -- and for the .crt bank cache in sw_cartridge_wrapper.vhd this kills
+      -- Vivado's synth_design (out of memory).
       INIT_VAL     : std_logic_vector := ""
    );
    port (

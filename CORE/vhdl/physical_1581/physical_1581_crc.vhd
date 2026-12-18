@@ -1,19 +1,18 @@
 -------------------------------------------------------------------------------
--- physical_1581_crc.vhd
+-- Commodore 64 for MEGA65
 --
--- CRC-16/CCITT-FALSE generator/checker for DD-MFM address-mark and data fields.
---   polynomial 0x1021, init 0xFFFF, MSB-first, no reflection, no final XOR.
---   "CRC good" == crc_value_o = 0x0000 after the two stored CRC bytes are fed.
---   State after A1 A1 A1 == 0xCDB4.
+-- Internal 1581: CRC-16/CCITT of the ID and data fields, used by the decoder.
+-- Polynomial 0x1021, preset 0xFFFF, MSB first, no reflection, no final XOR.
+-- Feed the stored CRC bytes as well: a good field leaves 0x0000. After the
+-- sync train A1 A1 A1 the value is 0xCDB4.
+--
+-- One byte per crc_feed_i pulse. The engine buffers one pending byte and
+-- needs 8 clocks per byte; crc_ready_o is low while it shifts.
 --
 -- Adapted from mega65-core src/vhdl/crc1581.vhdl @ a9158930
---   (Paul Gardner-Stephen / MEGA65, LGPLv3). Changes: removed report/debugtools/
---   TextIO and the sim-only `id` generic; renamed ports to the project _i/_o
---   convention; kept the bit-exact tap logic and the reset-and-feed-same-cycle
---   fix. Feed one byte per crc_feed_i pulse; the engine buffers one pending byte
---   and clears crc_ready_o for 8 clocks while it shifts.
---
--- C64MEGA65 project.
+--   (Paul Gardner-Stephen / MEGA65, LGPLv3). Our changes: no report/TextIO
+--   and no simulation-only generic, ports renamed to _i/_o.
+-- done by sy2002 in 2026 and licensed under GPL v3
 -------------------------------------------------------------------------------
 library ieee;
 use ieee.std_logic_1164.all;

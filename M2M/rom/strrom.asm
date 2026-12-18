@@ -3,58 +3,26 @@
 ;
 ; String ROM: message strings that are stored outside of the firmware ROM
 ;
-; QNICE stores one character per 16-bit word and the firmware ROM ends at
-; 0x7000, where the 4k MMIO window starts. Message strings are therefore the
-; most expensive content of the firmware ROM. In a release build, the strings
-; between the two marker comments
+; QNICE needs one 16-bit word per character, and the firmware ROM has only
+; 28672 words. So in a release build make_rom.sh moves the strings between
 ;
 ;       ;STRROM_BEGIN
 ;       ...
 ;       ;STRROM_END
 ;
-; are not assembled into the firmware ROM. make_rom.sh moves them into a block
-; RAM of their own, the QNICE device M2M$STRROM, and leaves one word per label
-; in the firmware ROM: the position of the string in the string ROM. These
-; words form the table between STRROM$TAB and STRROM$TAB_END. The label of a
-; string ROM string is the address of its table entry. This address is called
-; the handle of the string.
-;
-; A handle is not a pointer to characters. STRROM$OPEN turns it into one by
-; selecting the string ROM in the 4k MMIO window, and STRROM$CLOSE selects the
-; device and the window again that were active before. The routines that
-; output strings do this by themselves, so that a handle can be passed to
-;
-;       SYSCALL(puts, 1)        (IO$PUTS in monitor/io_library_m2m.asm)
-;       LOG_STR                 (tools.asm)
-;       SCR$PRINTSTR            (screen.asm) and therefore SCR$PRINTSTRXY
-;       FATAL and FATAL_IDX     (shell.asm)
-;
-; exactly like a pointer to a string. Everything else needs a pointer: the
-; string functions of the QNICE Monitor (strlen, strcpy, strcmp, strstr, ...),
-; M2M$CHK_EXT, M2M$RPL_S, OPTM_LIVE_TEXT and any code that reads characters or
-; does arithmetic with the address. Strings that are used like this stay
-; outside of the markers, or the code brackets its accesses with STRROM$OPEN
-; and STRROM$CLOSE.
-;
-; Rules for the text between the markers (make_rom.sh enforces them):
-;
-; * Only labels and .ASCII_W/.ASCII_P lines, comments and empty lines.
-; * The last line needs to be an .ASCII_W, so that the last string ends
-;   inside of the markers.
-; * A string including its zero terminator needs to fit into one 4k window.
-; * A line has at most 200 characters. Longer strings are split into several
-;   lines with .ASCII_P.
-; * A backslash is not followed by a backslash or by a double quote: the
-;   assembler has no encoding for these two sequences.
+; into a block RAM of their own, the device M2M$STRROM, and leaves one word per
+; label in the table at the end of this file: the position of the string. The
+; label is the address of this word, a handle and not a pointer. STRROM$OPEN
+; turns a handle into a pointer. The routines that print (IO$PUTS, LOG_STR,
+; SCR$PRINTSTR, FATAL) do this by themselves, everything else needs a pointer.
 ;
 ; The string ROM is used in release builds only. If RELEASE is not defined,
 ; then the firmware runs in RAM and the puts of the QNICE Monitor in ROM does
 ; not know about handles. The STRROM_TABLE marker below is therefore part of
-; release builds only, and without it make_rom.sh leaves all strings where
-; they stand. The same is true for everything that is assembled without
-; make_rom.sh, for example the testbeds: the markers are plain comments there.
-; In all these cases the table is empty, STRROM$OPEN finds no handle and all
-; strings are ordinary strings.
+; release builds only, and without it all strings stay ordinary strings.
+;
+; Details and the rules for the text between the markers:
+; doc/developers/firmware.md, section "The string ROM"
 ;
 ; done by sy2002 in 2026 and licensed under GPL v3
 ; ****************************************************************************
@@ -62,24 +30,15 @@
 ; ----------------------------------------------------------------------------
 ; STRROM$OPEN
 ;
-; Makes the string in R8 readable as a normal zero-terminated string. If R8 is
-; the handle of a string ROM string, then the string ROM is selected and the
-; address of the string inside the 4k MMIO window is returned. Any other value
-; is returned unchanged: it is treated as a pointer to an ordinary string.
+; If R8 is a handle, select the string ROM and return the address of the
+; string in the 4k window. Any other value is returned unchanged (an ordinary
+; pointer). The device and the window of the caller are pushed on the stack,
+; so each STRROM$OPEN needs exactly one STRROM$CLOSE at the same stack level.
 ;
-; The device and the window that are selected at the time of the call are
-; pushed on the stack. STRROM$CLOSE pops and selects them again, so each
-; STRROM$OPEN needs exactly one STRROM$CLOSE at the same stack level.
-;
-; While a string ROM string is open, the 4k MMIO window shows the string ROM.
-; Code that selects another device in the meantime needs to select the string
-; ROM again before it reads the next character. SAVE_DEVSEL and RESTORE_DEVSEL
-; are made for this.
-;
-; The status flags are not changed, so that a routine that brackets its work
-; with STRROM$OPEN and STRROM$CLOSE treats the flags of its caller exactly as
-; it would without the two calls. IO$PUTS depends on this: it preserves the
-; Carry and the Overflow flag.
+; Code that selects another device in between has to select the string ROM
+; again before it reads on (SAVE_DEVSEL and RESTORE_DEVSEL).
+; The status flags stay unchanged: IO$PUTS needs to preserve Carry and
+; Overflow for its caller.
 ;
 ; Input:  R8: string pointer or string ROM handle
 ; Output: R8: string pointer, valid until STRROM$CLOSE

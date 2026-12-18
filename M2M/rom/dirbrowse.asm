@@ -10,7 +10,7 @@
 ; change, delete this comment and everything tagged with SF_CONTEXT in
 ; _DIRBR_FILTWRAP.
 ;
-; done by sy2002 in 2022, 2023 and licensed under GPL v3
+; done by sy2002 in 2022 - 2026 and licensed under GPL v3
 ; ****************************************************************************
 
 #include "llist.asm"
@@ -114,9 +114,8 @@ _DIRBR_LOOP     MOVE    R7, R8                  ; R8: directory handle
                 MOVE    R6, R10                 ; R10: filter func. or 0
                                                 ; (R11 unused by SLL$APPEND)
 
-                RSUB    SLL$APPEND, 1           ; O(1) tail append; the
-                                                ; sort is done once after
-                                                ; the build loop (see #228)
+                RSUB    SLL$APPEND, 1           ; append, sort after the..
+                                                ; ..loop (issue #228)
                 MOVE    R8, R5                  ; R5: (new) head of linked lst
                 RBRA    _DIRBR_LOOP, 1          ; next iteration
 
@@ -153,13 +152,12 @@ _DIRBR_RD_RET   DECRB
 ; ----------------------------------------------------------------------------
 ; Find the file that follows a given file in a list from DIRBROWSE_READ
 ;
-; Directories are skipped and after the last file the search wraps around to
-; the first file of the list, so the files form a ring in exactly the order
-; in which the file browser shows them. The given file is identified by its
-; start cluster (an open file handle knows it as FAT32$FDH_START_CLUS_*),
-; which is robust and needs no copy of its long name. If the given file is
-; not part of the list (for example because it was beyond the memory limit
-; of the list), then the first file of the list is returned.
+; Directories are skipped, and after the last file the search starts again at
+; the first one: the files form a ring in the order of the file browser. The
+; given file is identified by its start cluster (FAT32$FDH_START_CLUS_* of an
+; open file handle), so we need no copy of its long name. If the given file
+; is not in the list (maybe it was beyond the memory limit), the first file
+; of the list is returned.
 ;
 ; Input:
 ;   R8: Head of the linked list (as returned by DIRBROWSE_READ), may be 0
@@ -329,13 +327,7 @@ _DIRBR_NERET    DECRB
 ; SLL records, while the pointer to the first one is given in R8 and
 ; treated as "S0" and the second one in R9 and treated as "S1".
 ; Also, this compare function compares case-insensitive.
-;
-; MUST preserve R11 across the call.  SLL$SORT keeps the comparator
-; pointer in the unbanked R11 across every merge iteration, so writing to
-; R11 (or invoking a helper that does not preserve it) silently breaks
-; the sort after the first iteration.  Today this function never touches
-; R11, and all SYSCALL string helpers used here preserve it via their
-; register-bank discipline.
+; It must preserve R11: SLL$SORT keeps the pointer to this function there.
 
 _DIRBR_COMPARE  INCRB
                 MOVE    R8, R0 
@@ -412,7 +404,7 @@ _DIRBR_DOISANUM MOVE    R0, R8                  ; if R0 is NaN: norm. strcmp
                 MOVE    R1, R8
                 SYSCALL(strlen, 1)              ; R9: strlen of R1
                 CMP     R7, R9
-                RBRA    _DIRBR_DOCMP, Z         ; R5=R6: normal strcmp works
+                RBRA    _DIRBR_DOCMP, Z         ; same length: normal strcmp
                 RBRA    _DIRBR_R1, N            ; strlen(R0)>strlen(R1)
                 MOVE    -1, R10                 ; R0 < R1
                 RBRA    _DIRBR_RET, 1

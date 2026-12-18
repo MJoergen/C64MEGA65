@@ -1,23 +1,30 @@
+----------------------------------------------------------------------------------
+-- MiSTer2MEGA65 Framework
+--
+-- HDMI flicker-free: tells the core whether it is too fast or too slow for the HDMI output
+-- Details: doc/developers/hdmi-frame-sync.md, section "Flicker-free: the C64 follows the HDMI picture"
+--
+-- MiSTer2MEGA65 done by MJoergen and sy2002 in 2023 - 2026 and licensed under GPL v3
+----------------------------------------------------------------------------------
+
 library ieee;
 use ieee.std_logic_1164.all;
 use ieee.numeric_std.all;
 use ieee.numeric_std_unsigned.all;
 
--- This module monitors the read and write accesses to the HyperRAM by the ascaler.
+-- This module monitors the read and write accesses of the scaler (ascal) to its frame buffer,
+-- which is in HyperRAM on R3 and in SDRAM on R4 to R6.
 --
--- The input stream from the CORE creates writes to the HyperRAM.
--- The output stream to the HDMI creates reads from the HyperRAM.
+-- The input stream from the CORE creates writes to the frame buffer.
+-- The output stream to the HDMI creates reads from the frame buffer.
 -- The goal is to ensure that the writes occur just before the reads, specifically
 -- to ensure they do not "cross over".
---
--- This module samples the difference at the start of the output frame,
--- i.e. when the read address has wrapped around.
 --
 -- This module detects when the difference CORE-HDMI exceeds the bounds chosen by
 -- the generics.
 -- The intention is that the output signals high_o and low_o can be used
 -- to choose between two different speeds of the CORE.
--- This will create a hyseteris effect, where the CORE occasionally (less than once a second)
+-- This will create a hysteresis effect, where the CORE occasionally (less than once a second)
 -- switches speed.
 --
 -- For simplicity, this difference is only sampled when the output frame starts,
@@ -66,11 +73,11 @@ begin
    begin
       if rising_edge(hr_clk_i) then
          if hr_write_i = '1' then
-            last_core_address <= hr_address_i; -- The CORE is writing to HyperRAM
+            last_core_address <= hr_address_i; -- The CORE is writing to the frame buffer
          end if;
 
          if hr_read_i = '1' then
-            last_hdmi_address <= hr_address_i; -- The HDMI is reading from HyperRAM
+            last_hdmi_address <= hr_address_i; -- The HDMI is reading from the frame buffer
          end if;
       end if;
    end process p_last_address;

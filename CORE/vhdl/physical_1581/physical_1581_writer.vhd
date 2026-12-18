@@ -1,107 +1,27 @@
 -------------------------------------------------------------------------------
--- physical_1581_writer.vhd
+-- Commodore 64 for MEGA65
 --
--- Write front end of the physical internal 1581 drive (issue #244). Runs on
--- the 50 MHz controller clock, the same clock as the controller and the MFM
--- encoder; the constants are verified on this mechanism at this frequency.
+-- Internal 1581: the writer. It takes the channel words of the MFM encoder
+-- and drives WDATA and WGATE of the floppy connector. It does not look at
+-- what it writes. It owns the timing and the safety of the write:
 --
---   controller -> physical_1581_mfm_encoder -> word_i/word_push_i
---              -> [this block: 4-word FIFO, serializer, precomp, gate]
---              -> f_wdata_o / f_wgate_o
+--   word_i -> 4-word FIFO -> shifter -> precomp window -> pulse -> f_wdata_o
+--                                                         gate  -> f_wgate_o
 --
--- A format-agnostic bit pipe: nothing here parses what is written. The block
--- owns the magnetic and safety discipline:
---
---   * Word FIFO: 4 deep, same clock, first-word-fall-through. The controller
---     pushes while word_level_o <= 1 (the AExp admission rule); the
---     serializer pops the head in the cycle the last bit of the previous word
---     leaves (the pop IS the reload, there is no holding register). A push
---     while full is refused and counted (d_pushfull_o, must stay 0), and so
---     is a push while the writer is idle outside the cycle in which a session
---     rises: the FIFO is held empty between sessions, so no word of one
---     session can be written at the start of the next.
---
---   * Serializer: one channel bit per C_WR_CELL_CYC = 100 cycles (2.000 us),
---     MSB first per word.
---
---   * WDATA: idle high, one active-low pulse of C_WR_PULSE_CYC = 25 cycles
---     per '1' channel bit, launched at cycle C_WR_LAUNCH_CYC = 50 of the
---     cell (+/- precomp). Registered, single driver, no combinational path
---     to the pin; additionally gated by WGATE: when the gate closes, WDATA
---     returns high in the same clock (a pulse in flight is cut).
---
---   * Write precompensation: a 7-channel-bit window whose middle bit (3) is
---     the bit being written. A '1' whose gap before is shorter than its gap
---     after launches C_WR_PRECOMP_CYC = 7 cycles (140 ns) early, the mirror
---     case late; symmetric and invalid-MFM neighbourhoods are not shifted. A
---     bit whose window reaches before the first bit of the session or beyond
---     its last one is not shifted. precomp_i is sampled when the session
---     binds (its rising edge) and holds for the whole session.
---
---   * WGATE is defined at the output stage: it opens in the cell in which the
---     first bit of the session reaches the pulse generator and closes at the
---     boundary of the cell in which the last bit left it. The window is
---     words x 16 cells, pin to pin, with no lead-in and no lead-out cells;
---     the controller supplies the 12 x 00 run-up and the trailing FF as data.
---     The gate is the full conjunction of its terms, evaluated every cycle:
---       output-stage bit valid AND state STREAM AND no latched abort AND
---       no live abort term AND en_i AND mot_i AND media_ready_i AND wr_ok
---     so every abort term closes WGATE at the first clock edge that sees it.
---     session_i is NOT a gate term: it is the episode level, and the words
---     already pushed when it falls (the tail: FIFO, shifter, window) are
---     written; busy_o falls once the tail has left the output stage, and
---     that is the instant the controller may report completion. session_i
---     may rise only while busy_o = '0' (a rise during the tail would not
---     bind; simulation reports an error). The protected-level and change
---     terms act after their C_WR_FILT-sample filter, all others in the
---     first clock that sees them.
---
---   * cut_i (Write Track end at the index, WRITE-SPEC 5.3): a 1-cycle strobe
---     while streaming. At the next cell boundary the output stage, the
---     shifter and the FIFO are discarded and WGATE closes (the current word
---     is truncated, like on the real chip). The session ends as completed,
---     not aborted; flag bit 4 records the cut. Words pushed after a cut are
---     consumed with the gate shut until session_i falls.
---
---   * Write-protect qualifier (wr_ok): the 1581 mechanism is selected for as
---     long as the controller is enabled, so "selected" is en_i. The status
---     lines are not sampled during the first C_WR_SEL_SETTLE_CYC (50 us)
---     after en_i rises. wr_ok is set once the tab has read writable for
---     C_WR_WPROT_QUAL_CYC (10 ms) of cumulative enabled-and-settled time. It
---     is cleared by a protected level that persists for C_WR_FILT samples, by
---     the assert EDGE of disk change through the same filter, and by reset;
---     en_i low only pauses the accumulator. The change counts as an event,
---     not a level: the mechanism holds it until the next step.
---
---   * Input polarity: wprot_i and change_i come from physical_1581_inputs
---     with POSITIVE semantics: wprot_i = '1' means write protected,
---     change_i = '1' means disk change asserted. (The AExp writer took the
---     active-low pin levels.)
---
---   * ARM -> STREAM: needs two buffered words and a live re-check: wr_ok,
---     en_i, mot_i, media_ready_i, settle complete, a clean tab sample and no
---     change edge in this very cycle. An unqualified session discards: it
---     consumes its words at cell pace with the gate shut (d_discard_o).
---
---   * Abort latch: a gate term lost while streaming (en_i/mot_i/
---     media_ready_i 0x02, protected level 0x04, change edge 0x08, side change
---     against the side latched at the bind 0x20, abort_i 0x80) or an
---     underrun (0x40, detected at the cell boundary where the serializer
---     finds the FIFO empty while session_i is still high) closes WGATE in
---     that clock and ends the session as aborted. The gate stays shut until
---     session_i has fallen and a new session arms. Aborted sessions keep
---     consuming words at cell pace.
---
---   * Diagnostic taps (WRITE-SPEC 8): all counters cumulative since reset;
---     d_words_last_o / d_gate_cyc_o latch at the end of a session;
---     d_precnt_o, d_reason_o and d_flags_o describe the current session from
---     its bind on (an abort is visible there from the clock it happens) and
---     the last one once the writer is idle.
---       d_flags_o: 0 completed, 1 aborted, 2 discarded, 3 underrun, 4 cut
+--   * One cell per 2 us. Each '1' cell is one low pulse of 500 ns in the
+--     middle of the cell, 140 ns earlier or later if precomp_i is set and
+--     the neighbors ask for it.
+--   * Both pins are registered and idle high, with one driver each: a runt
+--     pulse on WDATA would end up on the disk as a flux transition.
+--   * WGATE is the AND of all its terms, evaluated in every clock. When one
+--     term goes away, the gate closes and WDATA goes high in the same clock.
+--   * The gate opens only after the write protect tab has read "writable"
+--     for 10 ms (wr_ok). busy_o falls when the last cell has left the pins,
+--     and only then may the controller report the write as done.
+-- Details: doc/developers/the-1581-book.md, section "The writer: cells, pulses and precompensation"
 --
 -- Adapted from AExp physical_fdd_writer.vhd (sy2002 2026, GPLv3).
---
--- C64MEGA65 project, GPLv3.
+-- done by sy2002 in 2026 and licensed under GPL v3
 -------------------------------------------------------------------------------
 library ieee;
 use ieee.std_logic_1164.all;
@@ -125,13 +45,14 @@ entity physical_1581_writer is
     wprot_i        : in  std_logic;                     -- '1' = write protected
     change_i       : in  std_logic;                     -- '1' = disk change asserted
 
-    -- controller levels (same clock domain)
-    session_i      : in  std_logic;                     -- write episode level
+    -- controller levels (same clock domain). A session "binds" at the rising edge of session_i,
+    -- which may only rise while busy_o = '0' (the simulation checks it)
+    session_i      : in  std_logic;                     -- level: one write session
     abort_i        : in  std_logic;                     -- controller abort level
     precomp_i      : in  std_logic;                     -- precomp for this session (sampled at the bind)
     cut_i          : in  std_logic;                     -- 1-cycle: truncate at the next cell boundary
 
-    -- word FIFO push side (from the encoder / controller)
+    -- word FIFO push side (from the encoder; the controller pushes while word_level_o <= 1)
     word_i         : in  std_logic_vector(15 downto 0);
     word_push_i    : in  std_logic;
     word_full_o    : out std_logic;
@@ -146,7 +67,8 @@ entity physical_1581_writer is
     wr_ok_o        : out std_logic;                     -- tab qualified writable
     gate_o         : out std_logic;                     -- WGATE level, active high
 
-    -- diagnostics
+    -- diagnostics: counters since reset; "last" values latch when a session ends, "current/last"
+    -- values follow the session from its bind on
     d_gate_cyc_o   : out unsigned(31 downto 0) := (others => '0');  -- WGATE cycles, last session
     d_words_last_o : out unsigned(15 downto 0) := (others => '0');  -- words consumed, last session
     d_underrun_o   : out unsigned(15 downto 0) := (others => '0');  -- underruns (must stay 0)
@@ -157,7 +79,8 @@ entity physical_1581_writer is
     d_reason_acc_o : out std_logic_vector(7 downto 0);              -- OR of all abort reasons
     d_precnt_o     : out unsigned(15 downto 0) := (others => '0');  -- shifted pulses, current/last session
     d_pushfull_o   : out unsigned(15 downto 0) := (others => '0');  -- refused pushes (must stay 0)
-    d_flags_o      : out std_logic_vector(4 downto 0)               -- see the header
+    d_flags_o      : out std_logic_vector(4 downto 0)               -- 0 completed, 1 aborted, 2 discarded,
+                                                                    -- 3 underrun, 4 cut
   );
 end entity physical_1581_writer;
 
@@ -165,12 +88,14 @@ architecture rtl of physical_1581_writer is
 
   constant C_CELL : natural := C_WR_CELL_CYC;          -- 100 = 2.000 us
 
-  -- the precomp window: index 0 = oldest bit, index 6 = newest, written bit
-  -- = 3. The gap before the written bit is read from indices 2/1/0, the gap
-  -- after from 4/5/6 (the orientation of the mega65-core f_write_buf table).
+  -- the precomp window: index 0 = oldest cell, 6 = newest, 3 = the cell that
+  -- is written now. The gap before it is read from 2/1/0, the gap after from
+  -- 4/5/6 (as in the f_write_buf table of mega65-core).
   constant C_WIN : natural := 7;
   constant C_MID : natural := 3;
 
+  -- IDLE -> ARM (bound, waits for two words) -> STREAM (the gate may open) -> IDLE.
+  -- DISCARD and ABORTED consume the words at cell pace with the gate shut until session_i falls.
   type t_state is (ST_IDLE, ST_ARM, ST_STREAM, ST_DISCARD, ST_ABORTED);
   signal state : t_state := ST_IDLE;
 
@@ -181,7 +106,7 @@ architecture rtl of physical_1581_writer is
   signal rd_ptr   : unsigned(1 downto 0) := (others => '0');
   signal wcount   : natural range 0 to 4 := 0;
 
-  -- episode edge
+  -- session edge, precomp of the session
   signal sess_p   : std_logic := '0';
   signal prec_lat : std_logic := '0';
 
@@ -190,7 +115,7 @@ architecture rtl of physical_1581_writer is
   signal sh_reg    : std_logic_vector(15 downto 0) := (others => '0');
   signal sh_cnt    : natural range 0 to 16 := 0;      -- bits left in sh_reg
   signal win       : std_logic_vector(C_WIN - 1 downto 0) := (others => '0');
-  signal vwin      : std_logic_vector(C_WIN - 1 downto 0) := (others => '0');
+  signal vwin      : std_logic_vector(C_WIN - 1 downto 0) := (others => '0');  -- cell is part of the session
   signal pulse_cnt : natural range 0 to C_WR_PULSE_CYC := 0;
   signal gate_r    : std_logic := '0';                 -- WGATE, active high here
   signal cut_pend  : std_logic := '0';
@@ -204,7 +129,7 @@ architecture rtl of physical_1581_writer is
   signal chg_armed : std_logic := '1';                 -- change edge detector
   signal wr_ok_r   : std_logic := '0';
 
-  -- episode bookkeeping
+  -- per-session bookkeeping
   signal side_lat   : std_logic := '0';
   signal abort_lat  : std_logic := '0';
   signal reason     : std_logic_vector(7 downto 0) := (others => '0');
@@ -264,6 +189,12 @@ begin
       ---------------------------------------------------------------------
       -- write-protect qualifier
       ---------------------------------------------------------------------
+      -- The mechanism is selected while the controller is enabled (en_i). The
+      -- status lines are ignored for 50 us after the select, then wr_ok needs
+      -- 10 ms of "writable" in total; en_i = '0' only pauses the count. Both
+      -- lines pass a filter of C_WR_FILT samples. A protected level clears
+      -- wr_ok, and so does the edge of a disk change: the mechanism keeps the
+      -- change line active until the next step, so only its edge counts.
       en_p <= en_i;
       if en_i = '0' then
         settle <= 0;                              -- disabled: restart the
@@ -314,8 +245,7 @@ begin
       end if;
 
       ---------------------------------------------------------------------
-      -- live abort terms while streaming (ordered: the first one names the
-      -- reason)
+      -- live abort terms while streaming; the first one names the reason
       ---------------------------------------------------------------------
       v_term := '0';
       v_rsn  := (others => '0');
@@ -331,8 +261,8 @@ begin
         elsif abort_i = '1' then
           v_term := '1'; v_rsn := x"80";
         elsif wr_ok_r = '0' then
-          -- defensive: unreachable after the ARM re-check, every revocation
-          -- above coincides with its own term
+          -- defensive: cannot happen after the check at ARM, because every
+          -- revocation of wr_ok comes with its own term above
           v_term := '1'; v_rsn := x"04";
         end if;
       end if;
@@ -347,7 +277,8 @@ begin
         if cell_cnt = C_CELL - 1 then
           cell_cnt <= 0;
           if (cut_pend = '1' or cut_i = '1') and state = ST_STREAM then
-            -- truncate: drop the output stage, the shifter and the FIFO
+            -- cut_i (end of a Write Track at the index): drop the output
+            -- stage, the shifter and the FIFO, the word is cut short
             v_cut    := '1';
             cut_pend <= '0';
             win      <= (others => '0');
@@ -392,8 +323,8 @@ begin
       end if;
 
       ---------------------------------------------------------------------
-      -- precomp and pulse generation (the output stage, where WGATE is
-      -- defined)
+      -- output stage: precomp, WGATE and the pulses. win(C_MID) is the cell
+      -- that is written now; gap 1 is not MFM
       ---------------------------------------------------------------------
       if win(2) = '1' then v_gap_b := 1;
       elsif win(1) = '1' then v_gap_b := 2;
@@ -404,6 +335,8 @@ begin
       elsif win(6) = '1' then v_gap_a := 3;
       else v_gap_a := 4; end if;
 
+      -- No shift near the start or the end of a write: all seven cells of
+      -- the window must belong to the session (vwin)
       v_shift := 0;
       if prec_lat = '1' and vwin = (vwin'range => '1')
          and v_gap_b /= 1 and v_gap_a /= 1 and v_gap_b /= v_gap_a then
@@ -415,7 +348,11 @@ begin
         end if;
       end if;
 
-      -- the gate conjunction, evaluated every cycle
+      -- WGATE is the AND of all terms, in every clock. It opens when the first
+      -- cell of the session reaches the output stage and closes at the end of
+      -- the last one. session_i is not a term: when it falls, the words already
+      -- pushed are still written.
+      -- Details: doc/developers/the-1581-book.md, section "The write gate and its guards"
       if vwin(C_MID) = '1' and abort_lat = '0' and state = ST_STREAM
          and v_term = '0' and v_dry = '0' and v_cut = '0'
          and en_i = '1' and mot_i = '1' and media_ready_i = '1'
@@ -457,7 +394,7 @@ begin
       end if;
 
       ---------------------------------------------------------------------
-      -- episode FSM
+      -- session FSM
       ---------------------------------------------------------------------
       case state is
         when ST_IDLE =>
@@ -484,14 +421,12 @@ begin
 
         when ST_ARM =>
           if session_i = '0' then
-            -- the session ended before STREAM was reached: leave through
-            -- ST_DISCARD so the words already pushed are consumed, not
-            -- serialized in front of the next session
+            -- ended before STREAM: consume the words already pushed, so
+            -- that they are not written in front of the next session
             state <= ST_DISCARD;
           elsif wcount >= 2 then
-            -- wr_ok_r alone is not enough: streaming also requires the
-            -- live terms, a completed settle, a clean tab sample and no
-            -- change edge being taken in this very cycle
+            -- check everything again in this clock, wr_ok_r alone is not
+            -- enough. A session that fails is discarded, the gate never opens
             if wr_ok_r = '1' and en_i = '1' and mot_i = '1'
                and media_ready_i = '1' and settle = G_SEL_SETTLE_CYC
                and wp_lo = 0
@@ -506,8 +441,7 @@ begin
 
         when ST_STREAM =>
           if v_term = '1' or v_dry = '1' then
-            -- abort_lat keeps WGATE shut (the gate expression includes it);
-            -- the session stays aborted
+            -- abort_lat keeps WGATE shut until the session is over
             if v_term = '1' then
               reason     <= v_rsn;
               reason_acc <= reason_acc or v_rsn;
@@ -551,7 +485,9 @@ begin
       end if;
 
       ---------------------------------------------------------------------
-      -- word FIFO
+      -- word FIFO. A push is refused while the FIFO is full or the writer is
+      -- idle (except in the clock of the bind), so no word of one session can
+      -- be written at the start of the next. d_pushfull_o must stay 0.
       ---------------------------------------------------------------------
       v_push := '0';
       if word_push_i = '1' then

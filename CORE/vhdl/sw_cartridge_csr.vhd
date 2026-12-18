@@ -2,9 +2,9 @@
 -- Commodore 64 for MEGA65
 --
 -- This module handles the QNICE "Control and Status" interface of the
--- sw_cartridge_wrapper modulde.
+-- sw_cartridge_wrapper module.
 --
--- done by MJoergen in 2023 and licensed under GPL v3
+-- done by MJoergen and sy2002 in 2023 - 2026 and licensed under GPL v3
 ----------------------------------------------------------------------------------
 
 library ieee;
@@ -103,9 +103,8 @@ begin
 
    qnice_req_valid_o <= '1' when qnice_req_status = C_CSR_REQ_OK else '0';
 
-   -- CSR status IDLE means "no cartridge": the Shell writes it at startup (nothing is loaded yet) and to
-   -- unload a cartridge (Space on the CRT line of the OSM). LDNG (a new file is being copied) and ERR
-   -- leave the current cartridge untouched, as before.
+   -- CSR status IDLE means "no cartridge": the Shell writes it at startup and to unload a cartridge
+   -- (Space on the CRT line of the OSM). LDNG (a new file is being copied) and ERR keep the cartridge.
    qnice_req_eject_o <= '1' when qnice_req_status = C_CSR_REQ_IDLE else '0';
 
    p_read : process (all)

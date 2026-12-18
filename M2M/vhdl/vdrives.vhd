@@ -58,13 +58,13 @@
 --
 -- 2. Mount a drive: MiSTer's logic reacts on the rising edge of the img_mounted_o bits. This is why it
 --    is not offering one img_readonly_o, img_size_o and img_type_o per drive but only one for all drives.
---    Instead, values are processed on the rising edge.of the mount bit. This means: Do not mount multiple
+--    Instead, values are processed on the rising edge of the mount bit. This means: Do not mount multiple
 --    drives simultaneously, unless the img_readonly_o, img_size_o and img_type_o values are the same
 --    for these drives. Make sure that you output these values before you actually trigger the rising
 --    edge of the mount bit. Also make sure that you only strobe the signal and do not keep it up all the time.
 --
--- 3. rd_i should be low while no drive is not mounted. The QNICE firmware will output a warning on the
---    serial port, if it detects high in such a situation: There might be something wrong with the logic.
+-- 3. rd_i should be low while a drive is not mounted. If it is high in such a situation, then there
+--    might be something wrong with the logic. (The Shell does not check this, yet.)
 --
 -- 4. As soon the core's drive needs data, it pulls rd_i to high. The following routine should be executed
 --    with as high performance as possible for example by buffering the mounted drive in RAM instead of
@@ -88,7 +88,7 @@
 -- actually "switched on" and if it is unmounted, it is "switched off" (will be kept in reset state).
 -- "Mounting an image" is more like inserting a disk into a drive.
 --
--- MiSTer2MEGA65 done by sy2002 and MJoergen in 2021 and licensed under GPL v3
+-- MiSTer2MEGA65 done by sy2002 and MJoergen in 2021 - 2026 and licensed under GPL v3
 -------------------------------------------------------------------------------------------------------------
 
 library ieee;
@@ -123,12 +123,9 @@ port (
    clk_core_i        : in std_logic;
    reset_core_i      : in std_logic;
 
-   -- Optional "keep mounted on reset" support (C64MEGA65 issue #93). Both signals are in
-   -- the core clock domain. A drive with unmount_on_reset_i(i) = '0' keeps its disk image
-   -- mounted (drive_mounted_o(i) stays latched) across a core reset, UNLESS
-   -- reset_hard_core_i qualifies the reset as a hard reset -- a hard reset always unmounts
-   -- everything. The defaults reproduce the classic behavior: every core reset unmounts
-   -- all drives, so existing cores do not need to connect these ports.
+   -- "Unmount on reset" (C64MEGA65 issue #93), core clock domain: A drive with unmount_on_reset_i(i) = '0'
+   -- keeps its image mounted during a core reset, unless reset_hard_core_i says that it is a hard reset.
+   -- With the defaults, every reset unmounts all drives.
    reset_hard_core_i  : in std_logic := '0';
    unmount_on_reset_i : in std_logic_vector(VDNUM - 1 downto 0) := (others => '1');
 
@@ -201,8 +198,7 @@ signal sd_buff_dout     : std_logic_vector(DW downto 0);
 signal sd_buff_wr       : std_logic;
 
 -- combinatoric (real-time) value: correction of sd_blk_cnt_i, which is too low by 1 by default.
--- 7 bits wide: the corrected value of the maximum encoded count 63 is 64, which would
--- overflow (truncate to 0) in a 6-bit signal -- upstream M2M issue #73.
+-- 7 bits wide, because the maximum count 63 becomes 64 (upstream M2M issue #73).
 signal sd_blk_cnt_i_corrected : vd_vec_array(VDNUM - 1 downto 0)(6 downto 0);
 
 -- Signals (not registers) to improve QNICE firmware performance because the calculations
@@ -222,30 +218,24 @@ signal img_type_out     : std_logic_vector(1 downto 0);
 signal drive_mounted_reg         : std_logic_vector(VDNUM - 1 downto 0);
 signal drive_mounted_reg_qnice   : std_logic_vector(VDNUM - 1 downto 0);
 
--- "Unmount on reset" configuration and the hard-reset qualifier, CDC-d into the
--- QNICE clock domain: the write-cache bookkeeping below must survive a soft
--- core reset for drives that keep their disk image mounted (C64MEGA65 #93).
--- The CDC uses packed source/destination vectors instead of sliced formals.
+-- "Unmount on reset" and the hard reset flag in the QNICE clock domain: the write cache bookkeeping
+-- of a drive that keeps its image must survive a soft reset
 signal unmount_qnice             : std_logic_vector(VDNUM - 1 downto 0);
 signal reset_hard_qnice          : std_logic;
 signal cdc_m2q_src               : std_logic_vector(2 * VDNUM + 1 downto 0);
 signal cdc_m2q_dst               : std_logic_vector(2 * VDNUM + 1 downto 0);
 
--- Reset-driven unmounts must also reach the DRIVE ENGINES: a drive that keeps
--- running while unmounted (e.g. the C64 core's "Disk Image: Always" mode) has
--- latched its disk-present state from the last img_mounted strobe and would
--- otherwise keep serving the stale image cache after a reset-driven unmount
--- ("ghost disk"). rst_unmounted remembers which drives a core reset unmounted;
--- shortly after the reset releases (and the drives left their synchronized
--- resets), img_mounted_o is strobed for them with img_size_o forced to zero.
+-- A drive that runs while it is unmounted ("Disk Image: Always" of the C64 core) remembers its disk from
+-- the last img_mounted strobe. After a reset that unmounted it, it would go on reading the old image
+-- ("ghost disk"). So shortly after the reset we strobe img_mounted with size zero for these drives.
+-- Details: doc/developers/drives.md, section "Drive modes and resets"
 signal rst_unmounted             : std_logic_vector(VDNUM - 1 downto 0) := (others => '0');
 signal rst_unmount_pulse         : std_logic_vector(VDNUM - 1 downto 0) := (others => '0');
 signal rst_unmount_cnt           : natural range 0 to 15 := 0;
 signal reset_core_d              : std_logic := '0';
 
--- Cache signalling registers in core's and QNICE's clock domain. The QNICE-side
--- registers carry power-on initializers because the reset branch below only
--- clears them for drives that a core reset actually unmounts (see there).
+-- Cache signalling registers in core's and QNICE's clock domain. The QNICE side needs power-on values,
+-- because a reset clears them only for the drives that it unmounts.
 signal cache_dirty_r_core        : std_logic_vector(VDNUM - 1 downto 0);
 signal cache_dirty_r_qnice       : std_logic_vector(VDNUM - 1 downto 0) := (others => '0');
 signal cache_flushing_r_core     : std_logic_vector(VDNUM - 1 downto 0);
@@ -260,9 +250,7 @@ signal cache_flush_de_r_qnice    : vd_unsigned_array(VDNUM - 1 downto 0)(15 down
 signal cache_flush_de_cnt_qnice  : vd_unsigned_array(VDNUM - 1 downto 0)(31 downto 0) := (others => to_unsigned(2 * QNICE_CLK_SPEED, 32));
 
 begin
-   -- Core clock domain: Output registers. The rst_unmount_pulse overlay tells
-   -- the drive engines about reset-driven unmounts (see the signal comment):
-   -- an img_mounted strobe with size zero is the protocol's unmount notification.
+   -- Core clock domain: Output registers. rst_unmount_pulse is the unmount strobe after a reset (see above)
    img_mounted_o     <= img_mounted_out or rst_unmount_pulse;
    img_readonly_o    <= img_readonly_out;
    img_size_o        <= (others => '0') when unsigned(rst_unmount_pulse) /= 0 else img_size_out;
@@ -355,8 +343,7 @@ begin
          reset_core_d      <= reset_core_i;
 
          for i in 0 to VDNUM - 1 loop
-            -- a core reset unmounts a drive unless the core keeps it mounted via
-            -- unmount_on_reset_i(i) = '0'; a hard reset always unmounts (see the port comment)
+            -- a reset unmounts the drive unless unmount_on_reset_i(i) = '0'; a hard reset always unmounts
             if reset_core_i = '1' and (unmount_on_reset_i(i) = '1' or reset_hard_core_i = '1') then
                drive_mounted_reg(i) <= '0';
                if drive_mounted_reg(i) = '1' then
@@ -374,13 +361,8 @@ begin
             end if;
          end loop;
 
-         -- After the reset released, notify the DRIVE ENGINES of the
-         -- reset-driven unmounts with a real img_mounted strobe of size zero
-         -- (see the rst_unmounted signal comment: without it, a drive that
-         -- keeps running while unmounted serves a "ghost disk" from its
-         -- latched disk-present state and the stale cache). Wait a few cycles
-         -- so the drives have left their synchronized resets, then strobe for
-         -- several cycles so every clock-enable-gated consumer sees it.
+         -- Unmount strobe after the reset (see rst_unmounted): Wait a few cycles until the drives have left
+         -- their synchronized resets, then strobe for 8 cycles, so that the clock enables of the drives see it.
          if reset_core_d = '1' and reset_core_i = '0' then
             rst_unmount_cnt <= 15;
          elsif rst_unmount_cnt /= 0 then
@@ -409,13 +391,9 @@ begin
             sd_buff_wr              <= '0';
             sd_ack                  <= (others => '0');
 
-            -- The write-cache bookkeeping is only reset for drives that this
-            -- core reset actually unmounts: a hard reset, or "Unmount on
-            -- reset" enabled for the drive. A drive that keeps its disk image
-            -- mounted across a soft reset (C64MEGA65 issue #93) must also
-            -- keep its dirty flag, its write latch and its flush state --
-            -- otherwise unsaved data would silently never be flushed and the
-            -- image cache would diverge from the file on the SD card.
+            -- Reset the write cache bookkeeping only for the drives that this reset unmounts. A drive that
+            -- keeps its image needs to keep its dirty flag and its flush state, too. Otherwise its unsaved
+            -- data would never reach the SD card.
             -- 2 seconds is the default delay between the last sd_wr_i and the start of the cache flushing:
             -- 2 seconds = 2000 milliseconds = 2 x QNICE_CLK_SPEED (constant from qnice_globals.vhd) = 100_000_000 clock cycles
             for i in 0 to VDNUM - 1 loop

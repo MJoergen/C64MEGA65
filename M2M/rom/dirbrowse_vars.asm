@@ -3,7 +3,7 @@
 ;
 ; Variables for Directory Browser (dirbrowse.asm): Need to be located in RAM
 ;
-; done by sy2002 in 2022 and licensed under GPL v3
+; done by sy2002 in 2022 - 2026 and licensed under GPL v3
 ; ****************************************************************************
 
 _DIRBR_FILTERFN .BLOCK  1                       ; pointer to filter function

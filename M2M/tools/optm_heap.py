@@ -1,19 +1,19 @@
 #!/usr/bin/env python3
 
+# MiSTer2MEGA65 (M2M) tools
+#
 # This script can be used to examine strings on the OPTM_HEAP for debugging
 # and development purposes. Make sure that you define the constant OPTM_DX
 # exactly as you have defined it in config.vhd
 #
-# Spaces are shown as °
-# Zeros as *
-# Ones as #
-# Twos as ß
+# Spaces are shown as a degree sign, zeros as *, ones as # and twos as a
+# German sharp s.
 #
 # Constraint: For some reason, pasting large amounts of dumps leads to
 # omitted characters. So cut your dumps into chunks of 16 M/D output lines
 # which are known to work.
 #
-# by sy2002 in April 2023
+# done by sy2002 in 2023 - 2026 and licensed under GPL v3
 
 OPTM_DX = 25
 

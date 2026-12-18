@@ -6,7 +6,7 @@
 ; WHS can be configured in config.vhd.
 ; The file whs.asm needs the environment of shell.asm.
 ;
-; done by sy2002 in 2022 and licensed under GPL v3
+; done by sy2002 in 2022 - 2026 and licensed under GPL v3
 ; ****************************************************************************
 
 ; ----------------------------------------------------------------------------

@@ -1,5 +1,17 @@
 #!/usr/bin/env python3
 
+# MiSTer2MEGA65 (M2M) tools
+#
+# Convert a binary file into address/value pairs, one byte per QNICE word and
+# one pair per line ("0x8000 0x00A9"). The Monitor of QNICE loads this with
+# M L when you paste it into the terminal. Offset and chunk size are
+# hexadecimal. The output goes into <hexdump_file>.1, .2, ..., one file per
+# chunk; without a chunk size everything goes into <hexdump_file>.1.
+#
+# Usage: bin2qnice.py <binary_file> <hexdump_file> [offset] [chunk_size]
+#
+# done by sy2002 in 2023 - 2026 and licensed under GPL v3
+
 import sys
 import os
 

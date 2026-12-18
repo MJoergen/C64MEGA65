@@ -6,46 +6,36 @@
 ; The basic idea is: A key first has to be released until it can be counted
 ; as pressed again.
 ;
-; The exception are the cursor up and cursor down keys: While one of them is
-; held down, it counts as pressed again and again (typematic repeat). The
-; repeat is measured in real time with the cycle counter of QNICE, so its
-; speed does not depend on how long one iteration of the loop takes that
-; calls the scanner (as long as an iteration is shorter than the time
-; between two repeats).
+; The exception are cursor up and cursor down: They repeat while they are
+; held down (typematic repeat). The repeat is timed with the cycle counter of
+; QNICE, so its speed does not depend on how fast the caller loops (GitHub
+; issue #273).
+; Details: doc/developers/firmware.md, section "The file browser"
 ;
 ; originally made for gbc4mega65 by sy2002 in 2021
-; adpoted for MiSTer2MEGA65 by sy2002 in 2021 and licensed under GPL v3
+; adapted for MiSTer2MEGA65 by sy2002 in 2021 - 2026 and licensed under GPL v3
 ; ****************************************************************************
 
 ; ----------------------------------------------------------------------------
 ; Repeat profiles for the typematic repeat
 ;
-; A profile is a table: The first word is the amount of intervals and then
-; follow the intervals. Interval number 1 is the time between the key press
-; and the first repeat, interval number 2 the time between the first and the
-; second repeat and so on. The last interval is used for all further repeats
-; as long as the key is held down.
+; First word: amount of intervals, then the intervals. Interval 1 is the time
+; from the key press to the first repeat, interval 2 the time to the second
+; repeat and so on. The last interval is used for all further repeats.
 ;
-; The unit is one count of IO$CYC_MID: 65536 cycles of the 50 MHz system
-; clock, i.e. 1.31 ms (763 counts per second).
+; Unit: one count of IO$CYC_MID = 65536 cycles of 50 MHz = 1.31 ms
 ; ----------------------------------------------------------------------------
 
-; Standard profile (KEYB$SCAN), used by the menus: The first repeat comes
-; after 0.3 seconds and from then on there are 20 repeats per second.
+; Menus (KEYB$SCAN): first repeat after 0.3 s, then 20 repeats per second
 KEYB_REP_STD    .DW     2
                 .DW     229, 38
 
-; Profile for long lists (KEYB$SCAN_ACC), used by the file browser: It starts
-; like the standard profile. 1.5 seconds after the key press, after 24
-; intervals of 38, the acceleration phase begins: The speed doubles every
-; 0.75 seconds until it reaches 76 repeats per second 2.9 seconds after the
-; key press.
-;
-; Interval k of the acceleration phase is 1 / (v x 1.31 ms), rounded, with
-; v = 20.08 x 2 ^ (t / 0.75), where t is the sum of the intervals of the
-; phase before interval k in seconds. Its first interval is therefore one
-; more 38. The phase ends before the first interval that would be 10 or
-; less, and 10 is the last interval of the profile.
+; File browser (KEYB$SCAN_ACC): starts like KEYB_REP_STD. After 1.5 s (24
+; intervals of 38) the speed doubles every 0.75 s until it reaches 76 repeats
+; per second after 2.9 s. Interval k of this phase is round(1 / (v x 1.31 ms))
+; with v = 20.08 x 2 ^ (t / 0.75) and t = sum of the intervals of the phase
+; before k in seconds, so it starts with one more 38. The phase ends before
+; the first interval that would be 10 or less, and 10 is the last interval.
 KEYB_REP_ACC    .DW     83
                 .DW     229
                 .DW     38, 38, 38, 38, 38, 38, 38, 38, 38, 38, 38, 38
@@ -72,14 +62,11 @@ KEYB$INIT       INCRB
 
 ; perform one scan iteration; meant to be called repeatedly
 ;
-; KEYB$SCAN:     typematic repeat of the cursor up/down keys with the standard
-;                profile (constant speed)
-; KEYB$SCAN_ACC: typematic repeat of the cursor up/down keys with the profile
-;                for long lists (the longer the key is held the faster)
+; KEYB$SCAN:     cursor up/down repeat with KEYB_REP_STD (constant speed)
+; KEYB$SCAN_ACC: cursor up/down repeat with KEYB_REP_ACC (accelerates)
 ;
-; The profile belongs to the call and not to the key: If a key stays held
-; down while the caller changes, then the repeat continues with the profile
-; of the new caller.
+; The profile belongs to the call and not to the key: A key that stays held
+; while the caller changes repeats with the profile of the new caller.
 ;
 ; Input/Output: none; all registers stay unchanged
 KEYB$SCAN       INCRB

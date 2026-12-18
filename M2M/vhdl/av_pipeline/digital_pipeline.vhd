@@ -2,8 +2,9 @@
 -- MiSTer2MEGA65 Framework
 --
 -- Complete pipeline processing of digital audio and video output
+-- Details: doc/developers/video.md, section "The digital path: scaler and HDMI encoder"
 --
--- MiSTer2MEGA65 done by sy2002 and MJoergen in 2022 and licensed under GPL v3
+-- MiSTer2MEGA65 done by sy2002 and MJoergen in 2022 - 2026 and licensed under GPL v3
 ----------------------------------------------------------------------------------
 
 library ieee;
@@ -235,11 +236,9 @@ begin
    assert G_VIDEO_MODE_VECTOR(9).H_PIXELS = 720 and G_VIDEO_MODE_VECTOR(9).V_PIXELS = 480;
    assert G_VIDEO_MODE_VECTOR(14).H_PIXELS = 720 and G_VIDEO_MODE_VECTOR(14).V_PIXELS = 480;
    assert G_VIDEO_MODE_VECTOR(15).H_PIXELS = 720 and G_VIDEO_MODE_VECTOR(15).V_PIXELS = 480;
-   -- In the raw modes 10 to 15 the genlock lengthens the 16 lines that begin with the line in
-   -- which the scaler's vsync ends (hdmi_genlock.vhd, doc/dev-hdmi-raw/SPEC.md 5.2). They must
-   -- end before the scaler fetches the first lines of the next picture, three lines before it,
-   -- so the vertical back porch of a raw record needs 16 + 3 lines and one spare: at least 20
-   -- (the records have 20 in 720p, 39 in 576p and 31 in 480p).
+   -- In the raw modes 10 to 15 the genlock lengthens the 16 lines that begin with the line in which the
+   -- scaler's vsync ends. They must end before the scaler fetches the first lines of the next picture,
+   -- three lines before it. So the vertical back porch needs 16 + 3 lines and one spare: at least 20.
    assert G_VIDEO_MODE_VECTOR(10).V_BP >= 20;
    assert G_VIDEO_MODE_VECTOR(11).V_BP >= 20;
    assert G_VIDEO_MODE_VECTOR(12).V_BP >= 20;
@@ -253,15 +252,13 @@ begin
              G_VIDEO_MODE_VECTOR(i).CTS_FRAC_D <= 256;
    end generate g_assert_cts_frac;
 
-   -- In HDMI 4:3 mode, ignore crop (zoom-in).
+   -- Rectangle of the C64 picture in the HDMI frame: the whole frame with zoom-in (crop), otherwise a 4:3
+   -- picture in PAL and in NTSC, like MiSTer's "Original" aspect ratio. A 5:4 display shows every frame as 5:4,
+   -- so in the 5:4 modes a 4:3 picture needs 15/16 of the frame height: H*3/4 = 540 rows in 576p, V*15/16 =
+   -- 450 rows in 480p (H*3/4 would give 540). The upper bound is inclusive, which gives one row more.
    -- A raw mode (HDMI at the C64 frame rate) has the window of the mode it is derived from.
    -- We are using constants here to avoid that large networks are synthesized.
-   -- The C64 picture is framed 4:3 in PAL and in NTSC, which is what MiSTer's "Original"
-   -- aspect ratio (video_freak ARX/ARY = 400:300 in c64.sv) does in both standards, too.
-   -- 5:4 modes: a 5:4 display shows every container as 5:4, so a 4:3 picture needs 15/16
-   -- of the container height. For 720x576 that is 540 rows, which is what the PAL row
-   -- computes with H*3/4; for 720x480 it is 450 rows, hence V*15/16 (H*3/4 would give 540).
-   -- The upper bound is inclusive in both 5:4 rows (558 and 465).
+   -- Details: doc/developers/video.md, section "Why the modes are called 16:9, 4:3 and 5:4"
    hdmi_hmin <= 0                                                                         when hdmi_crop_mode_i = '1' else
                 (G_VIDEO_MODE_VECTOR(0).H_PIXELS-G_VIDEO_MODE_VECTOR(0).V_PIXELS*4/3)/2   when hdmi_video_mode_i = C_VIDEO_HDMI_16_9_50  else
                 (G_VIDEO_MODE_VECTOR(1).H_PIXELS-G_VIDEO_MODE_VECTOR(1).V_PIXELS*4/3)/2   when hdmi_video_mode_i = C_VIDEO_HDMI_16_9_60  else
@@ -344,11 +341,10 @@ begin
    -- M2M framework supports two different OSM VRAMs.
    hdmi_shift <= hdmi_video_mode.H_PIXELS - integer(G_VGA_DX);
 
-   -- The OSM canvas has G_VGA_DY = 540 rows, but 480p shows only 480 of them. In the 480p
-   -- NTSC modes av_pipeline therefore renders the OSM at 89 % or smaller, and vga_osm shrinks
-   -- around canvas row DY*8 (264 for the 33-row main screen), which is below the screen
-   -- center 240. Moving the OSM 24 rows up keeps the options menu and the main screen
-   -- fully visible for every OSM scaling (doc/dev-ntsc/NTSC-SPEC.md, section 7).
+   -- The OSM canvas has G_VGA_DY = 540 rows, but 480p shows only 480 of them. av_pipeline therefore renders
+   -- the OSM at 89 % or smaller in 480p, and vga_osm shrinks it towards canvas row 264, which is below the
+   -- middle of the frame (240). Moving the OSM 24 rows up keeps the options menu and the main screen
+   -- visible for every OSM scaling.
    hdmi_osm_vshift <= 24 when hdmi_video_mode_i = C_VIDEO_HDMI_4_3_5994     or
                               hdmi_video_mode_i = C_VIDEO_HDMI_5_4_5994     or
                               hdmi_video_mode_i = C_VIDEO_HDMI_4_3_5994_RAW or
@@ -376,16 +372,12 @@ begin
    audio_pcm_cts <= std_logic_vector(to_unsigned(hdmi_video_mode.CLK_KHZ + audio_cts_inc, audio_pcm_cts'length));
 
    -- ACR packet rate should be 128fs/N = 1kHz
-   -- The raw modes have a pixel clock of CLK_KHZ + CTS_FRAC_N / CTS_FRAC_D kHz. Once per
-   -- packet the accumulator audio_cts_acc adds CTS_FRAC_N; when it reaches CTS_FRAC_D, it is
-   -- reduced by CTS_FRAC_D and the packet carries CLK_KHZ + 1, otherwise CLK_KHZ, so the
-   -- average CTS is the exact pixel clock in kHz. The accumulator steps half a packet period
-   -- before the strobe, so CTS is stable for 0.5 ms before and after the moment at which
-   -- vga_to_hdmi takes it into a packet. With CTS_FRAC_N = 0 (every mode that is not a raw
-   -- mode) the accumulator stays cleared and every packet carries CLK_KHZ.
-   -- CTS_FRAC_N and CTS_FRAC_D come from the HDMI clock domain; they change only together
-   -- with the video mode, and an accumulator value that is out of range after a change of
-   -- the mode is cleared.
+   -- The raw modes have a pixel clock of CLK_KHZ + CTS_FRAC_N / CTS_FRAC_D kHz, so the accumulator
+   -- audio_cts_acc lets CTS_FRAC_N of every CTS_FRAC_D packets carry CLK_KHZ + 1. It steps half a packet
+   -- period before the strobe, so CTS is stable when vga_to_hdmi takes it. CTS_FRAC_N and CTS_FRAC_D come
+   -- from the HDMI clock domain, but they change only with the mode, and an accumulator value that is out
+   -- of range after such a change is cleared.
+   -- Details: doc/developers/hdmi-frame-sync.md, section "The audio clock"
    p_pcm_acr : process (audio_clk_i)
    begin
       if rising_edge(audio_clk_i) then
@@ -426,17 +418,14 @@ begin
 
    -- Genlock of the raw modes (HDMI at the frame rate of the C64): hdmi_genlock lengthens
    -- 16 lines of the vertical back porch so that the scaler's output picture starts 2.0 ms
-   -- after the core's picture (target_i: 2 x CLK_KHZ pixel clocks) and stays there.
+   -- after the core's picture and stays there.
+   -- Details: doc/developers/hdmi-frame-sync.md, section "The genlock"
 
-   -- Reference of the genlock: the event that the scaler itself takes as the start of a
-   -- picture of the core, the first visible pixel (rising edge of its input data enable,
-   -- not (video_hblank_i or video_vblank_i)) after a rising edge of video_vs_i. The falling
-   -- edge of video_vblank_i alone is not usable: with zoom-in, crop.vhd also blanks the left
-   -- and right border through it, so it falls in every line. video_ref is cleared by the
-   -- rising edge of video_vs_i and set by the first cycle after it in which video_hblank_i
-   -- and video_vblank_i are '0'. This registered level crosses into the HDMI clock domain,
-   -- where its rising edge is the one-cycle pulse hdmi_ref. No reset is needed: the level
-   -- synchronizes itself with the next vsync of the core.
+   -- Reference of the genlock: the first visible pixel after a rising edge of video_vs_i, the moment at
+   -- which the scaler starts to write a new picture. The falling edge of video_vblank_i alone does not
+   -- work: with zoom-in, crop.vhd also blanks the left and right border through it, so it falls in every
+   -- line. The rising edge of video_ref becomes the one-cycle pulse hdmi_ref in the HDMI clock domain.
+   -- No reset needed: the level finds its way with the next vsync of the core.
    p_video_ref : process (video_clk_i)
    begin
       if rising_edge(video_clk_i) then
@@ -473,11 +462,9 @@ begin
 
    hdmi_ref            <= hdmi_ref_s and not hdmi_ref_d;
 
-   -- The mode code crosses into the HDMI clock domain bit by bit (av_pipeline.vhd), so during
-   -- a change between two standard modes a raw code can be visible for one clock cycle. The
-   -- genlock clears all its state whenever enable_i is '0', so such a cycle leaves nothing
-   -- behind, and in that cycle its htotal_o is htotal_i, the htotal of the record of that
-   -- code: the scaler gets exactly the value it would get from that record without the genlock.
+   -- The mode code crosses into the HDMI clock domain bit by bit (av_pipeline.vhd), so during a change
+   -- between two standard modes a raw code can show up for one clock cycle. No harm: in this cycle the
+   -- genlock passes htotal_i through, and it clears all its state as soon as enable_i is '0' again.
    hdmi_raw            <= '1' when video_mode_is_raw(hdmi_video_mode_i) else '0';
    hdmi_genlock_target <= 2 * hdmi_video_mode.CLK_KHZ;      -- 2.0 ms in pixel clocks
 
@@ -497,8 +484,7 @@ begin
          stretch_o => open
       ); -- i_hdmi_genlock
 
-   -- Line length for the scaler: in every mode that is not a raw mode exactly hdmi_htotal
-   -- of the mode record, in the raw modes the line length of the genlock
+   -- Line length for the scaler: the one of the mode record, in the raw modes the one of the genlock
    hdmi_ascal_htotal <= hdmi_htotal when hdmi_raw = '0' else
                         hdmi_genlock_htotal;
 
@@ -613,7 +599,7 @@ begin
          -- Scaler format. 00=16bpp 565, 01=24bpp 10=32bpp
          format            => "01",                         -- input: 24bpp
 
-         -- Polyphase filter coefficients (not used by us)
+         -- Polyphase filter coefficients, written by QNICE (HDMI filters)
          poly_clk          => qnice_poly_clk_i,             -- input
          poly_dw           => qnice_poly_dw_i,              -- input
          poly_a            => qnice_poly_a_i,               -- input

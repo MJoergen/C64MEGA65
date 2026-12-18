@@ -3,59 +3,41 @@
 ;
 ; Dependent menu entries ("smart dependencies") for the Options Menu
 ;
-; A menu line can be tagged in config.vhd with OPTM_DEP(mother, item) or
-; OPTM_DEP2(mother, item_a, item_b) so that it is only visible while one of
-; the items in a 4-bit item MASK of a specific "mother" group is selected
-; (dependency format 2, config.vhd magic 0x2DEF). This is a pure visibility
-; layer: dependent lines keep their own osm_control bit, their saved
-; config-file byte and their default state; the VHDL side multiplexes the
-; active variant explicitly. See doc/path-to-OSM-dependencies.md for the
-; complete design.
+; In config.vhd a menu line can be tagged with OPTM_DEP(mother, item) or
+; OPTM_DEP2(mother, item_a, item_b): it is only visible while one of these
+; items of the group "mother" is selected. A hidden line keeps its bit, its
+; byte in the config file and its selection. Details: doc/developers/menu.md,
+; section "Lines that are only there sometimes"
 ;
-; This file is part of the self-contained menu component (menu.asm,
-; menu_vars.asm, menu_struct.asm, optm_deps.asm) and is included at the end of
-; menu.asm. The routines that operate on plain arrays (OPTM_DEPS_RESOLVE,
-; OPTM_DEPS_VAL) are pure and directly testable in the QNICE emulator, see
-; optm_deps_test.asm. OPTM_DEP_OK and OPTM_DEPS_AFFECTS additionally read the
-; menu initialization record via OPTM_DATA (the single source of truth for the
-; resolved dependency array and the live selected-state array).
+; Part of the menu component, included at the end of menu.asm. RESOLVE and VAL
+; work on plain arrays (emulator testbed optm_deps_test.asm); DEP_OK and
+; AFFECTS read the arrays of the menu initialization record (OPTM_DATA).
 ;
-; The raw per-line dependency word as served by SEL_OPTM_DEPS (config.vhd):
-;   bit 12    : OPTM_G_DEPENDENT flag (1 = this line is dependent)
-;   bits 11-8 : mother item mask (bit k = visible while member k is selected;
-;               for a single-select mother: bit 0 = visible while it is off,
-;               bit 1 = visible while it is on)
-;   bits  7-0 : mother group id (1..254)
-; The resolved per-line dependency word (produced by OPTM_DEPS_RESOLVE):
-;   bit 15    : valid (1 = this line is dependent)
-;   bits 12-9 : mother item mask (bits 11-8 of the raw word, moved up by one)
-;   bits  8-0 : flat index of the FIRST member of the mother group (0..511,
-;               the whole range of the 512-bit menu state M2M$CFM_DATA)
+; Raw dependency word of a line (SEL_OPTM_DEPS of config.vhd, format 2):
+;   bit 12    : 1 = this line is dependent (OPTM_G_DEPENDENT)
+;   bits 11-8 : item mask: bit k = visible while item k of the mother is
+;               selected; single-select mother: bit 0 = off, bit 1 = on
+;   bits  7-0 : group id of the mother (1..254)
+; Resolved word (made by OPTM_DEPS_RESOLVE):
+;   bit 15    : 1 = this line is dependent
+;   bits 12-9 : item mask (bits 11-8 of the raw word, moved up by one)
+;   bits  8-0 : flat index of the first member of the mother group (0..511)
 ;
 ; done by sy2002 in 2026 and licensed under GPL v3
 ; ****************************************************************************
 
 ; ----------------------------------------------------------------------------
-; OPTM_DEP_OK: Runtime visibility predicate for one menu line
+; OPTM_DEP_OK: Is a menu line visible?
 ;
-; Reads the resolved dependency array, the (masked) groups array and the live
-; selected-state array from the menu initialization record (OPTM_DATA). When
-; the dependency feature is off (no record, or OPTM_IR_DEPS is 0) or the line
-; carries no dependency, the line is always visible. Otherwise: for a
-; single-select mother the line is visible iff mask bit <state of the mother
-; line> is set; for a radio mother the members of the mother group are scanned
-; from its first member on, the ordinal k of the currently selected member is
-; determined, and the line is visible iff mask bit k is set (no selected
-; member, or a selected member beyond bit 3: hidden).
+; A line without dependency is always visible, also when there are no
+; dependencies at all (no init record, or OPTM_IR_DEPS is 0). Single-select
+; mother: the line is visible if the mask bit of the state of the mother (0
+; or 1) is set. Radio mother: the line is visible if mask bit k is set, where
+; k is the ordinal of the selected item. No selected item or k > 3: hidden.
 ;
-; Input:
-;   R8: flat index of the menu line to test
-;
-; Output:
-;   C=1: the line is visible (dependency satisfied or no dependency)
-;   C=0: the line is hidden by an unsatisfied dependency
-;
-;   All registers (including R8) are preserved.
+; Input:  R8: flat index of the menu line
+; Output: C=1: visible, C=0: hidden by a dependency
+;         All registers (including R8) are preserved.
 ; ----------------------------------------------------------------------------
 
 OPTM_DEP_OK     INCRB
@@ -142,23 +124,15 @@ _ODO_HID        AND     0xFFFB, SR              ; clear Carry: hidden
                 RET
 
 ; ----------------------------------------------------------------------------
-; OPTM_DEPS_AFFECTS: Does a selectable group control any dependent line?
+; OPTM_DEPS_AFFECTS: Does a group control any dependent line?
 ;
-; Called after a selection change (a radio flip or a single-select toggle) to
-; decide whether the visible menu structure may have changed and therefore
-; needs a real-time redraw. Returns true if the group whose state just changed
-; is the "mother" of at least one dependent line. Identifying the group by its
-; (masked) group word is sufficient: members of one group share the same word,
-; and group words are unique per group id.
+; Called after a selection changed: if the group is the mother of a dependent
+; line, the menu needs to be redrawn. The masked group word identifies the
+; group, because all items of a group have the same word.
 ;
-; Input:
-;   R8: the masked group word of the line whose state just changed
-;
-; Output:
-;   C=1: the group controls at least one dependent line (redraw needed)
-;   C=0: the group controls nothing (no dependents, or feature off)
-;
-;   All registers (including R8) are preserved.
+; Input:  R8: masked group word of the line whose state just changed
+; Output: C=1: the group is a mother (redraw), C=0: it is not, or there are
+;         no dependencies. All registers (including R8) are preserved.
 ; ----------------------------------------------------------------------------
 
 OPTM_DEPS_AFFECTS INCRB
@@ -204,23 +178,18 @@ _ODA_NO         AND     0xFFFB, SR              ; clear Carry: no effect
 ; ----------------------------------------------------------------------------
 ; OPTM_DEPS_RESOLVE: Resolve the raw dependency array in place
 ;
-; Run once per menu open (see HELP_MENU). Rewrites every raw dependency word
-; into the resolved form expected by OPTM_DEP_OK: the item mask moves from
-; bits 11-8 to bits 12-9 and the controlling-line field (bits 8-0) receives the
-; flat index of the FIRST member of the mother group -- for both mother types;
-; OPTM_DEP_OK branches on the single-select flag of that line at runtime.
-; Lines that carry no dependency become 0. Assumes the structure was validated
-; at boot by OPTM_DEPS_VAL; a mother with no members is defensively treated as
-; not dependent.
+; Runs each time the menu opens (HELP_MENU) and turns every raw word into the
+; resolved word for OPTM_DEP_OK (see the top of this file): the mask moves up
+; by one bit, and the group id becomes the flat index of the first item of
+; the mother group. Lines without a dependency become 0, and so does a line
+; whose mother has no items (OPTM_DEPS_VAL does not allow that anyway).
 ;
 ; Input:
 ;   R8: pointer to the raw dependency array (N words, rewritten in place)
 ;   R9: pointer to the (masked) groups array (N words)
 ;  R10: amount of menu items (N)
-;
 ; Output:
-;   R8 is unchanged; the dependency array now holds resolved words.
-;   All other registers are preserved.
+;   The array holds the resolved words; all registers are preserved.
 ; ----------------------------------------------------------------------------
 
 OPTM_DEPS_RESOLVE INCRB
@@ -298,48 +267,40 @@ _RES_DONE       MOVE    R0, R8                  ; restore R8 (array base)
 ; ----------------------------------------------------------------------------
 ; OPTM_DEPS_VAL: Validate the dependency declarations at boot time
 ;
-; Run once at boot (see HELP_MENU_INIT). All failures are authoring errors in
-; config.vhd, hence fatals. The step-1 restrictions checked here are:
+; Runs once at start-up (HELP_MENU_INIT). Every failure is a mistake in
+; config.vhd and therefore fatal:
 ;
-;   class 0  ERR_F_DEPMOTHER  : mother group id is 0 or 255, or has no members
-;   class 1  ERR_F_DEPIDX     : item mask is empty, or contains a bit at or
-;                               beyond the member count (radio mother) / beyond
-;                               bit 1 (single-select mother)
-;   class 2  ERR_F_DEPMIX     : members of one group carry differing
-;                               dependency words (incl. some-tagged/some-not)
-;   class 3  ERR_F_DEPCHAIN   : a line of a mother group is itself dependent
-;   class 4  ERR_F_DEPSPECIAL : a dependent line is a submenu opener/closer or
-;                               is flagged LOAD_ROM / HELP (since dependency
-;                               format 2, MOUNT_DRV and START lines MAY be
-;                               dependent: the mount lines of C64MEGA65 issue
-;                               #93 rely on it)
+;   class 0  ERR_F_DEPMOTHER  : the mother group id is 0 or 255, or the group
+;                               has no items
+;   class 1  ERR_F_DEPIDX     : the item mask is empty or names an item that
+;                               does not exist (single-select: items 0 and 1)
+;   class 2  ERR_F_DEPMIX     : the lines of one group have different
+;                               dependencies (also: some have none)
+;   class 3  ERR_F_DEPCHAIN   : a line of a mother group is dependent itself
+;   class 4  ERR_F_DEPSPECIAL : a dependent line opens or closes a submenu or
+;                               the menu, or is a LOAD_ROM or HELP line (mount
+;                               lines and the start line may be dependent)
 ;
-; SUBMENU and CLOSE lines are recognized from the groups array (bit 14); the
-; remaining special flags (LOAD_ROM, HELP) are stripped from the masked groups
-; window and are therefore supplied by the caller in a separate
-; one-word-per-line array (nonzero = special line).
+; The groups window of config.vhd does not show LOAD_ROM and HELP, so the
+; caller passes them in an extra array (one word per line, nonzero = special).
 ;
 ; Input:
 ;   R8: pointer to the (masked) groups array (N words)
 ;   R9: amount of menu items (N)
 ;  R10: pointer to the raw dependency array (N words)
-;  R11: pointer to the special-line array (N words; nonzero = special)
-;
+;  R11: pointer to the special-line array (N words)
 ; Output:
 ;   C=0: success, all registers preserved
-;   C=1: error
-;        R9:  error class (0..4, see above)
-;        R10: flat index of the offending line
-;
-;   R8 is unchanged; on the success path all registers are preserved.
+;   C=1: error; R9: error class (see above), R10: flat index of the line;
+;        R8 is unchanged
 ; ----------------------------------------------------------------------------
 
 OPTM_DEPS_VAL   INCRB
 
-                MOVE    R8, @--SP               ; preserve the caller globals so
-                MOVE    R9, @--SP               ; the contract holds: R8 unchanged,
-                MOVE    R10, @--SP              ; R9/R10 carry outputs only on the
-                MOVE    R11, @--SP              ; error path
+                MOVE    R8, @--SP               ; preserve the caller globals:
+                MOVE    R9, @--SP               ; R9 and R10 are outputs only
+                MOVE    R10, @--SP              ; on the error path
+                MOVE    R11, @--SP
                 MOVE    R12, @--SP
                 MOVE    R8, R0                  ; R0: groups array base
                 MOVE    R9, R1                  ; R1: amount of menu items (N)
@@ -360,9 +321,7 @@ _VAL_A          CMP     R1, R4                  ; all lines checked?
                 AND     0x1000, R6              ; is line i dependent?
                 RBRA    _VAL_A_NEXT, Z          ; no: skip
 
-                ; class 4: dependent special line (submenu opener/closer,
-                ; bare close, load_rom or help; mount-drive and cursor-start
-                ; lines MAY be dependent since dependency format 2)
+                ; class 4: dependent special line (see above)
                 MOVE    R0, R6                  ; GROUPS[i]
                 ADD     R4, R6
                 MOVE    @R6, R6
@@ -524,29 +483,23 @@ _VAL_ERR        MOVE    R4, R6                  ; R6: offending line index
                 RET
 
 ; ----------------------------------------------------------------------------
-; OPTM_DEPS_MINHID: Guaranteed-hidden line count for the height check
+; OPTM_DEPS_MINHID: Number of dependent lines that are always hidden
 ;
-; Since dependency format 2, dependent lines can be mutually exclusive (e.g.
-; the per-drive mount/status twins of C64MEGA65 issue #93: per drive, at most
-; one of the two is ever visible). The structural menu height therefore
-; over-counts the height a view can actually reach. This routine computes,
-; summed over all mother groups that control at least one dependent line, the
-; MINIMUM number of dependent lines of that mother that are hidden in ANY
-; selectable state of the mother (radio: item 0..count-1, capped at the 4-bit
-; mask width; single-select: off/on). Subtracting the sum from the structural
-; height yields a dependency-aware height bound. The sum is global over all
-; views, so the bound is a safe under-approximation when one mother controls
-; lines in several views; the exact per-view maximum is enforced at authoring
-; time by menu_test.py verify.
+; Dependent lines can exclude each other: of the two mount lines of a drive
+; (C64MEGA65 issue #93) only one is visible at a time. So the height of a view
+; counted from the brackets alone is too large. For each mother, this routine
+; finds the smallest number of its dependent lines that are hidden in any of
+; its states (radio: items 0 to 3 at most, single-select: off and on) and
+; returns the sum. The caller subtracts it from the height of the largest
+; view. The sum counts the lines of all views, so it can be too large and the
+; height too small; menu_test.py verify does the exact check.
 ;
 ; Input:
 ;   R8: pointer to the (masked) groups array (N words)
 ;   R9: pointer to the raw dependency array (N words)
 ;  R10: amount of menu items (N)
-;
 ; Output:
-;   R8: sum of the per-mother minima (0 when there are no dependent lines)
-;   All other registers are preserved.
+;   R8: the sum (0 without dependent lines); all other registers preserved
 ; ----------------------------------------------------------------------------
 
 OPTM_DEPS_MINHID INCRB
@@ -607,9 +560,9 @@ _DMH_MSCAN      CMP     R2, R6
 _DMH_MSCANN     ADD     1, R6
                 RBRA    _DMH_MSCAN, 1
 
-                ; states to test: single-select: 2; radio: min(count, 4),
-                ; because states beyond the 4-bit mask width hide MORE lines
-                ; than any state within it and can never lower the minimum
+                ; states to test: single-select 2, radio min(count, 4): a
+                ; state beyond the mask hides all lines of the mother, so it
+                ; cannot lower the minimum
 _DMH_MSCANE     CMP     0, R7                   ; no members: defensively skip
                 RBRA    _DMH_NEXT, Z            ; (boot-validated: cannot happen)
                 CMP     0, R11
@@ -670,7 +623,4 @@ _DMH_DONE       MOVE    R4, R8                  ; R8: the sum
                 DECRB
                 RET
 
-; OPTM_DEPS_PROBE (the config.vhd feature probe) lives in options.asm, next to
-; its callers HELP_MENU / HELP_MENU_INIT, because it touches the QNICE config
-; device registers (M2M$CFG_OPTM_DEPS etc.). Keeping it out of this file lets
-; the routines above stay pure and emulator-testable in isolation.
+; OPTM_DEPS_PROBE is in options.asm, because it uses the config device.

@@ -2,10 +2,9 @@
 -- Commodore 64 for MEGA65
 --
 -- This module reads and parses the CRT file that is loaded into the HyperRAM device.
--- It stores decoded header information in variours tables.
+-- For each CHIP packet it sends one pulse on cart_bank_wr_o; crt_cacher.vhd keeps the bank tables.
 --
--- This module runs entirely in the HyperRAM clock domain, and therefore the BRAM
--- is placed outside this module.
+-- This module runs entirely in the HyperRAM clock domain.
 --
 -- It acts as a master towards the HyperRAM.
 -- The maximum amount of addressable HyperRAM is 22 address bits @ 16 data bits, i.e. 8 MB of memory.
@@ -16,12 +15,11 @@
 -- req_start_i   : Asserted when the entire CRT file has been loaded verbatim into HyperRAM.
 -- req_address_i : The start address in HyperRAM (in units of 16-bit words).
 -- req_length_i  : The length of the CRT file (in units of bytes).
--- req_eject_i   : Asserted while QNICE requests "no cartridge" (CSR status IDLE, see sw_cartridge_csr).
---                 Whenever the parser is idle, it then reports the neutral cartridge of the power-on
---                 state: id 0, EXROM and GAME high, size 0. This unloads ("ejects") the cartridge.
---                 The C64 must be reset around the eject, see UNLOAD_CRTROM in m2m-rom.asm.
+-- req_eject_i   : '1' while QNICE wants "no cartridge". The idle parser then reports the cartridge of the
+--                 power-on state (id 0, EXROM and GAME high, size 0). The C64 needs a reset around this.
+--                 Details: doc/developers/simulated-cartridges.md, section "Unloading with Space"
 --
--- done by MJoergen in 2023 and licensed under GPL v3
+-- done by MJoergen and sy2002 in 2023 - 2026 and licensed under GPL v3
 ----------------------------------------------------------------------------------
 
 library ieee;
@@ -56,7 +54,7 @@ entity crt_parser is
       avm_readdatavalid_i : in  std_logic;
       avm_waitrequest_i   : in  std_logic;
 
-      -- Decoded CRT headers (connect to cartridge.v)
+      -- Decoded CRT headers (connect to crt_cacher)
       cart_bank_laddr_o   : out std_logic_vector(15 downto 0);     -- bank loading address
       cart_bank_size_o    : out std_logic_vector(15 downto 0);     -- length of each bank
       cart_bank_num_o     : out std_logic_vector(15 downto 0);
@@ -289,9 +287,8 @@ begin
                null;
          end case;
 
-         -- Unload the cartridge: the values of the power-on state (those of rst_i, and size 0). Also in
-         -- the clock cycle that leaves READY_ST or ERROR_ST, so that the parse status never reads "idle"
-         -- while the old cartridge is still reported.
+         -- Unload the cartridge. This also acts in the clock cycle that leaves READY_ST or ERROR_ST,
+         -- so the parse status never reads "idle" while the old cartridge is still reported.
          if req_eject_i = '1' and req_start_i = '0' and
             (state = IDLE_ST or state = READY_ST or state = ERROR_ST) then
             cart_id_o    <= (others => '0');

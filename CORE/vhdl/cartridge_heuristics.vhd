@@ -2,8 +2,8 @@
 -- Commodore 64 for MEGA65
 --
 -- Heuristics engine to detect certain cartridges by looking for a specific
--- behavior. One reason why this is necessary is the fact, that the MEGA65 R3 and
--- R3A boards cannot detect any reset requests made by a cartridge.
+-- behavior. One reason why this is necessary is the fact, that the MEGA65 R3, R3A
+-- and R4 boards cannot detect any reset requests made by a cartridge.
 --
 -- EasyFlash 3:
 -- ============
@@ -19,19 +19,16 @@
 -- Detect next falling edge of phi2: System Address needs to be x"0108"
 -- Detect next falling edge of phi2: System Address needs to be x"0109"
 -- Detect next falling edge of phi2: System Address needs to be x"0013"
--- Now set is_an_EF3_standard to 1 until the next incoming reset
+-- Now set is_an_EF3_o to 1 until the next incoming reset
 --
 -- More details about the EF3:
 -- https://github.com/MJoergen/C64MEGA65/issues/60
+-- doc/developers/expansion-port.md, section "EasyFlash 3 on boards that cannot sense /RESET"
 --
--- Turbo mode (GitHub issue #87):
--- ==============================
+-- Turbo mode (GitHub issue #87): the last three stages expect one CPU access per falling edge of phi2.
+-- busy_o is '1' while a detection runs, so that main.vhd can pause the turbo for these few microseconds.
 --
--- The last three stages expect one CPU access per falling edge of phi2, i.e. a C64 running at
--- 1 MHz. busy_o is '1' while a detection is in progress (from the write to DE00 until the
--- decision), so that main.vhd can pause the turbo mode for these few microseconds.
---
--- done by MJoergen and sy2002 in 2023 and licensed under GPL v3
+-- done by MJoergen and sy2002 in 2023 - 2026 and licensed under GPL v3
 ----------------------------------------------------------------------------------
 
 library ieee;
@@ -66,13 +63,13 @@ architecture synthesis of cartridge_heuristics is
    signal cart_io2_n_d : std_logic;
    signal phi2_d       : std_logic;
 
-   -- This is a gereric down-counter to handle timeouts while waiting for some event.
-   signal counter : natural range 0 to 200*32; -- Multiply by 32, because the main clock is 32 MHz.
+   -- This is a generic down-counter to handle timeouts while waiting for some event.
+   signal counter : natural range 0 to 200*32; -- We load it with 200 (core clock cycles, about 6 us)
 
 begin
 
-   -- Turbo mode: a detection is in progress from STAGE1_ST to STAGE5_ST. Neither IDLE_ST nor
-   -- DONE_ST (which is left only by a reset or by removing the cartridge) slows down the C64.
+   -- A detection is in progress from STAGE1_ST to STAGE5_ST. DONE_ST is left only by a reset or
+   -- when the cartridge leaves the 16K mode.
    busy_o <= '0' when state_ef3 = IDLE_ST or state_ef3 = DONE_ST else '1';
 
    p_EasyFlash_3 : process (clk_main_i)

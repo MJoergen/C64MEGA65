@@ -3,7 +3,7 @@
 ;
 ; Variables for screen.asm
 ;
-; done by sy2002 in 2021 and licensed under GPL v3
+; done by sy2002 in 2021 - 2026 and licensed under GPL v3
 ; ****************************************************************************
 
 ; cursor screen coordinates in chars: next character will be printed here

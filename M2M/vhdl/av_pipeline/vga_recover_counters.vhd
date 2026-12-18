@@ -1,3 +1,12 @@
+----------------------------------------------------------------------------------
+-- MiSTer2MEGA65 Framework
+--
+-- Recovers the column and the row of each pixel from the edges of the data enable and
+-- the sync signals, so that the on-screen menu needs no knowledge of the video mode
+--
+-- MiSTer2MEGA65 done by sy2002 and MJoergen in 2022 - 2026 and licensed under GPL v3
+----------------------------------------------------------------------------------
+
 library ieee;
 use ieee.std_logic_1164.all;
 use ieee.numeric_std.all;

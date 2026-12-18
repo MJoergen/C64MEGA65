@@ -1,38 +1,22 @@
 -------------------------------------------------------------------------------
--- physical_1581_inputs.vhd
+-- Commodore 64 for MEGA65
 --
--- Asynchronous input conditioner for the physical internal 1581 drive
--- (issue #90), read-only milestone. Runs entirely on the 50 MHz controller
--- clock (c64_clk_sd_i == QNICE clock).
+-- Internal 1581: conditioning of the input pins of the floppy connector
 --
--- All raw connector pins are asynchronous and active-low at the pin. This
--- block:
---   * 2-FF metastability-synchronizes every raw pin into clk_i. The first
---     flop of each synchronizer carries the Xilinx `async_reg` attribute so
---     the tool places the pair tightly and does not absorb it into SRLs.
---   * converts the static status lines (track0/write-protect/disk-change) from
---     active-low connector semantics to positive internal semantics.
---   * qualifies the (active-low) INDEX pulse with a leading-edge glitch filter
---     and measures its period and low-pulse width in clk_i cycles.
---   * passes RDATA through the 2-FF synchronizer with its ACTIVE-LOW sense
---     PRESERVED, because the downstream MFM gap stage (physical_1581_mfm_gaps)
---     detects the falling edge of an active-low flux pulse.
+-- The five input pins are asynchronous and active low, DSKCHG like all the
+-- others. Each one passes two flip-flops into the 50 MHz clock; the first one
+-- has async_reg, so that Vivado keeps the pair close and does not turn it into
+-- an SRL. TRACK0, WPROT and DSKCHG come out inverted and unfiltered. RDATA
+-- keeps its active low sense, because the gap stage looks for falling edges.
 --
--- INDEX qualification (spec 6/8): the pin idles high and pulses low once per
--- revolution. An accepted leading (active-going) edge requires f_index to be
--- seen low continuously for >= G_INDEX_MIN_LOW_CYC cycles; only when the low
--- run first reaches that floor does index_edge_o pulse for exactly one cycle.
--- A low run shorter than the floor (electrical glitch) never pulses. The pin
--- must return high before another edge can be accepted. index_period_o latches
--- the cycle count between the last two accepted leading edges; index_width_o
--- latches the low-run length of the last accepted pulse (measured at
--- return-high); index_active_o is the filtered low level.
+-- INDEX idles high and pulses low once per revolution. Only a low level that
+-- lasts G_INDEX_MIN_LOW_CYC cycles is an index pulse: index_edge_o pulses once
+-- when the low level reaches that length, and the pin has to go high again
+-- before the next one. A shorter low is a glitch. index_period_o and
+-- index_width_o measure the accepted pulses, for the diagnostic device only.
+-- Details: doc/developers/the-1581-book.md, section "Input conditioning"
 --
--- NOTE: change_o polarity assumes the board presents disk-change active-low
--- (change asserted => f_diskchanged_i = '0'). This MUST be confirmed against
--- the actual R3 board wiring; invert here if the sensor is active-high.
---
--- C64MEGA65 project, GPLv3.
+-- done by sy2002 in 2026 and licensed under GPL v3
 -------------------------------------------------------------------------------
 library ieee;
 use ieee.std_logic_1164.all;
@@ -54,14 +38,14 @@ entity physical_1581_inputs is
     f_diskchanged_i  : in  std_logic;
     f_rdata_i        : in  std_logic;
     -- conditioned outputs (positive semantics unless noted)
-    rdata_sync_o     : out std_logic;                  -- 2FF-synced flux, active-low sense PRESERVED (decoder expects active-low)
+    rdata_sync_o     : out std_logic;                  -- synchronized flux, still active low
     index_active_o   : out std_logic;                  -- '1' while a filtered index pulse is asserted
-    index_edge_o     : out std_logic;                  -- 1-cycle pulse at an accepted index leading (active-going) edge
+    index_edge_o     : out std_logic;                  -- 1-cycle pulse: an index pulse was accepted
     index_period_o   : out unsigned(31 downto 0);      -- cycles between the last two accepted leading edges
     index_width_o    : out unsigned(31 downto 0);      -- cycles of the last accepted low pulse
     track0_o         : out std_logic;                  -- '1' = head at track 0 (f_track0_i low)
     wprot_o          : out std_logic;                  -- '1' = write protected (f_writeprotect_i low)
-    change_o         : out std_logic                   -- '1' = disk change indicated (f_diskchanged_i low) [polarity per board]
+    change_o         : out std_logic                   -- '1' = disk change indicated (f_diskchanged_i low)
   );
 end entity physical_1581_inputs;
 
@@ -98,7 +82,7 @@ begin
   -- Positive-semantic static status lines (active-low pin -> '1' when asserted).
   track0_o     <= not f_track0_sync;
   wprot_o      <= not f_wprot_sync;
-  change_o     <= not f_chg_sync;             -- board polarity: see header NOTE
+  change_o     <= not f_chg_sync;
 
   -- RDATA keeps its active-low sense for the downstream gap detector.
   rdata_sync_o <= f_rdata_sync;

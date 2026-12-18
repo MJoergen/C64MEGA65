@@ -9,7 +9,7 @@
 ;
 ; The file crts-and-roms.asm needs the environment of shell.asm.
 ;
-; done by sy2002 in 2023 and licensed under GPL v3
+; done by sy2002 in 2023 - 2026 and licensed under GPL v3
 ; ****************************************************************************
 
 ; ----------------------------------------------------------------------------
@@ -107,8 +107,8 @@ _CRTRI_L4       CMP     CRTROM_TYPE_HYPRAM, R2  ; HyperRAM device?
 
 _CRTRI_L5       CMP     CRTROM_TYPE_SDRAM, R2   ; SDRAM device?
                 RBRA    _CRTRI_L6, !Z           ; no
-                                                ; @TODO: future R4 boards
-                                                ; for now: fatal
+                                                ; @TODO: SDRAM of the R4..
+                                                ; ..to R6 boards, now fatal
 
 _CRTRI_L6       MOVE    ERR_F_CR_M_TYPE, R8     ; Fatal: Illegal type
                 MOVE    R2, R9
@@ -190,8 +190,8 @@ _CRTRI_A2       CMP    CRTROM_TYPE_HYPRAM, R2   ; HyperRAM device?
 
 _CRTRI_A3       CMP     CRTROM_TYPE_SDRAM, R2   ; SRAM device?
                 RBRA   _CRTRI_A4, !Z            ; no
-                                                ; @TODO: future R4 boards
-                                                ; for now: fatal
+                                                ; @TODO: SDRAM of the R4..
+                                                ; ..to R6 boards, now fatal
 
 _CRTRI_A4       MOVE    R8, R9                  ; illegal entry type
                 MOVE    ERR_F_CR_A_TYPE, R8
@@ -604,16 +604,14 @@ _HNDLCRTROM_R   MOVE    R2, R10                 ; R10: unchanged
 ; ----------------------------------------------------------------------------
 ; Unload a manually loaded CRT/ROM
 ;
-; Sets the CSR status of the CRT/ROM device to "idle" (nothing loaded),
-; waits until the device reports that its parser is idle and clears the load
-; flag, so that the menu shows OPTM_S_CRTROM ("<Load>") again. A device such
-; as the C64 cartridge (sw_cartridge_csr.vhd) treats the status "idle" as
-; "no cartridge" and ejects it. The wait has a time limit of a fraction of a
-; second because a device without a parser (e.g. a loader that hardwires its
-; parse status to "OK") never reports "idle". The menu is up to the caller.
+; Sets the CSR status of the device to idle (nothing loaded), waits until its
+; parser is idle and clears the load flag, so that the menu shows <Load>
+; (OPTM_S_CRTROM) again. The C64 cartridge (sw_cartridge_csr.vhd) ejects the
+; cartridge when it sees idle. A device without a parser never reports idle,
+; so we give up after 65536 polls. Redrawing the menu is up to the caller.
 ;
-; Called by the core via its UNLOAD_CRTROM callback (see shell.asm,
-; HANDLE_MOUNTING), because the core knows the side effects, e.g. a reset.
+; The core calls this from its UNLOAD_CRTROM callback (see HANDLE_MOUNTING in
+; shell.asm), because only the core knows the side effects, e.g. a reset.
 ;
 ; Input:  R8: CRT/ROM id
 ; Output: none, all registers remain unchanged
@@ -625,7 +623,7 @@ CRTROM_M_UNLD   INCRB
                 MOVE    R9, R1                  ; R1, R2: save R9, R10
                 MOVE    R10, R2
 
-                MOVE    ERR_FATAL_INSTC, R9     ; sanity check the id
+                MOVE    ERR_FATAL_INSTC, R9     ; check the id
                 RSUB    CRTROM_CHK_NO, 1
 
                 MOVE    CRTROM_MAN_DEV, R8      ; R8: CRT/ROM device id

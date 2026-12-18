@@ -3,37 +3,29 @@
 ;
 ; Warning windows (C64MEGA65 issue #213)
 ;
-; A warning window is a full-screen window that explains the side effects of a
-; setting before it is applied. The user has to press a sequence of four keys
-; to go on, so that this does not happen by accident: Cursor left, right, up
-; and down. Space, Run/Stop and Enter leave the window and nothing changes. F13
-; and then Enter ticks the box "Do not show this warning again".
+; A warning window explains the side effects of a setting before it is
+; applied. To go on, the user presses Cursor left, right, up and down one
+; after the other, so that nobody does it by accident. Space, Run/Stop and
+; Enter go back and nothing changes. F13 and then Enter ticks the box
+; "Do not show this warning again".
 ;
-; This file contains the core-independent machinery. The core decides in its
-; callback function OSM_SEL_PRE (m2m-rom.asm) which selection needs a warning,
-; and it supplies the text. This is how it shows a window:
+; This file is the machinery. The core decides in OSM_SEL_PRE (m2m-rom.asm)
+; which selection needs a warning, and it supplies the text:
 ;
-;   1. WARN$OPEN        Draws an empty window. The OSM is off from now on, so
-;                       nobody sees the window while it is being filled.
-;   2. SCR$PRINTSTR     Prints the text, as often as needed. The text starts
-;                       in the first line of the window: first "\n", then the
-;                       title (WARN$OPEN has colored the second line) and then
-;                       lines 4 to 17 for the text itself.
-;   3. WARN$ASK         Prints the instructions below the text, shows the
-;                       window and waits for the decision of the user.
+;   1. WARN$OPEN        Switches the OSM off and draws an empty window
+;   2. SCR$PRINTSTR     Prints the text: first "\n", then the title (line 2,
+;                       colored by WARN$OPEN), then the lines 4 to 17
+;   3. WARN$ASK         Prints the instructions, shows the window and waits
 ;
-; If the user wants to go on, then the OSM is off after WARN$ASK and the core
-; needs to draw the menu again (OPTM_SHOW and SCR$OSM_O_ON) unless something
-; else uses the screen next. If the user leaves the window, then OSM_SEL_PRE
-; returns OSM_SEL_CANCEL, and OPTM_CB_SEL (options.asm) undoes the selection and
-; draws the menu.
+; If the user goes on, the OSM is off and the core draws the menu again
+; (OPTM_SHOW and SCR$OSM_O_ON), unless something else uses the screen next.
+; If the user goes back, OSM_SEL_PRE returns OSM_SEL_CANCEL, and OPTM_CB_SEL
+; (options.asm) undoes the selection and draws the menu.
 ;
-; WARN$WAIT is a window of its own. A core can ignore a reset while a virtual
-; drive holds unsaved data. If a setting needs a reset and there is such data,
-; then WARN$WAIT waits until everything is on the SD card.
-;
-; HANDLE_IO is called while a window waits for a key, so the core keeps
-; running and the virtual drives keep working.
+; WARN$WAIT is a window of its own: a core can ignore a reset while a virtual
+; drive holds unsaved data, so it waits until everything is on the SD card.
+; All windows call HANDLE_IO while they wait, so the drives keep working.
+; Details: doc/developers/menu.md, section "Warning windows"
 ;
 ; done by sy2002 in 2026 and licensed under GPL v3
 ; ****************************************************************************

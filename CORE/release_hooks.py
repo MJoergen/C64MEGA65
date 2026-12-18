@@ -3,6 +3,8 @@
 The generic make_release.py imports this module when present. Keep release
 policy in CORE/release.toml whenever possible; use hooks only for checks or
 artifacts that cannot be expressed declaratively.
+
+done by sy2002 in 2026 and licensed under GPL v3
 """
 
 import re
@@ -17,13 +19,10 @@ _CFG_FILE_RE = re.compile(
 def validate(ctx):
     """Run core-specific validation before the output folder is written.
 
-    Guard against silent drift between the two independent sources that build
-    the on-SD config file name: CFG_FILE in CORE/vhdl/config.vhd (the name the
-    core opens at runtime) and shell_config.filename in CORE/release.toml (the
-    name this release ships). The generic tool only cross-checks CORE_VERSION,
-    so changing the prefix or extension in one place but not the other would
-    otherwise ship a release whose config the core silently ignores (issue
-    #239 added the ".cfg" extension). Raising here aborts the release.
+    Two places build the name of the config file: CFG_FILE in
+    CORE/vhdl/config.vhd (the file the core opens) and shell_config.filename in
+    CORE/release.toml (the file the release ships). If they disagree, the core
+    does not find its config file, so we stop the release (issue #239).
     """
     if not ctx.config.shell_config_enabled:
         return None
@@ -47,10 +46,8 @@ def validate(ctx):
             "If you intentionally changed the config file name, update both "
             "this guard and shell_config.filename in CORE/release.toml.")
 
-    # Cross-check the concrete file name both sources produce for this build.
-    # CORE_VERSION == ctx.version is already enforced by the generic tool
-    # (check_config_vhd), so config.vhd yields exactly this name; the
-    # release.toml pattern must agree.
+    # The generic tool already checked CORE_VERSION against ctx.version
+    # (check_config_vhd), so this is the name of config.vhd
     core_name = f"c64mega65-{ctx.version}.cfg"
     toml_name = ctx.config.shell_config_filename.format(
         version=ctx.version,

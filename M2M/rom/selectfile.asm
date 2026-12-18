@@ -6,8 +6,9 @@
 ; Expects that an on-screen-display is already active and uses the facilities
 ; of screen.asm for displaying everything. The file selectfile.asm needs the
 ; environment of shell.asm.
+; Details: doc/developers/firmware.md, section "The file browser"
 ;
-; done by sy2002 in 2022 and licensed under GPL v3
+; done by sy2002 in 2022 - 2026 and licensed under GPL v3
 ; ****************************************************************************
 
 ; ----------------------------------------------------------------------------
@@ -384,15 +385,12 @@ _SCROLL_DO2     MOVE    R11, R3                 ; new visible head
                 RBRA    _SCROLL_1LN, Z
                 RBRA    _S_DRAW_DIRLIST, 1      ; redraw directory list
 
-                ; Scroll by one line: Move the lines on the screen by one line
-                ; and print only the entry that appears instead of clearing
-                ; and redrawing the whole list. This is a lot faster and does
-                ; not flicker when the cursor up/down keys repeat quickly.
-                ; The result on screen, including the internal cursor, is the
-                ; same as after _S_DRAW_DIRLIST: Scrolling only happens when
-                ; the directory has more entries than the screen has rows,
-                ; i.e. all rows are in use before and after the scroll, and
-                ; the selected line (R4) stays where it is.
+                ; Scroll by one line: move the lines on the screen and print
+                ; only the entry that appears. This is fast and does not
+                ; flicker while cursor up/down repeat. The screen and the
+                ; internal cursor end up as after _S_DRAW_DIRLIST, because
+                ; we only scroll when all rows are in use, and the selected
+                ; line (R4) stays where it is.
                 ;
                 ; R9: +1: lines move up, the new entry is on the last row
                 ;     -1: lines move down, the new entry is on the first row

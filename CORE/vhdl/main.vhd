@@ -1,10 +1,17 @@
 ----------------------------------------------------------------------------------
 -- Commodore 64 for MEGA65
 --
--- Wrapper for the MiSTer core that runs exclusively in the core's clock domain
+-- Wrapper for the MiSTer core that runs in the core's clock domain (clk_main_i)
+--
+-- Everything that has to work in step with the C64 lives here: the Expansion Port
+-- with hardware and simulated cartridges, the simulated REU, RR-Net, the IEC bus
+-- with the simulated drives and the internal 1581, keyboard, audio and the resets.
+-- The QNICE side of the drives and of the ROMs, and the controller of the internal
+-- 1581, run on the QNICE clock (c64_clk_sd_i).
+-- Map of the whole core: doc/developers/architecture.md, section "The layers"
 --
 -- based on C64_MiSTer by the MiSTer development team
--- port done by MJoergen and sy2002 in 2023 and licensed under GPL v3
+-- port done by MJoergen and sy2002 in 2021 - 2026 and licensed under GPL v3
 ----------------------------------------------------------------------------------
 
 library ieee;
@@ -29,11 +36,8 @@ entity main is
     reset_soft_i           : in    std_logic;
     reset_hard_i           : in    std_logic;
 
-    -- Soft-reset that comes from the MEGA65's reset button or from the
-    -- QNICE M2M$CSR_RESET reset pulse but not from sw_cartridge_wrapper. Used
-    -- in the auto-reset scenarios where toggling SIMREU or switching between
-    -- the hardware expansion slot and SIMCRT triggers an auto-reset. We need
-    -- this to reliably start the SIMCRT cartridges after such an auto-reset.
+    -- Soft reset from the reset button and from the Shell (M2M$CSR_RESET) that restarts the simulated
+    -- cartridge (see cartridge_inst). The reset of sw_cartridge_wrapper after loading a .crt is not in it.
     cart_soft_reset_i      : in    std_logic;
     cart_soft_reset_o      : out   std_logic;  -- gated by prevent_reset
 
@@ -51,21 +55,19 @@ entity main is
     c64_rom_i              : in    std_logic_vector(1 downto 0);
 
     -- Video mode selection:
-    -- c64_ntsc_i: PAL/NTSC switch: selects the VIC-II (6569 or 6567R8), the CIA TOD reference (50 or 60 Hz)
-    --    and the video_sync geometry; every change triggers the mode-change reset (mode_change_reset_proc)
+    -- c64_ntsc_i: PAL/NTSC switch: VIC-II 6569 or 6567R8, CIA TOD 50 or 60 Hz, geometry of video_sync.
+    --    Every change resets the C64 (mode_change_reset_proc)
     -- clk_main_speed_i: The core's clock speed depends on mode and needs to be very exact for avoiding clock drift.
-    --    It is always the vanilla speed of the active standard (CORE_CLK_SPEED_PAL or CORE_CLK_SPEED_NTSC),
-    --    also while the HDMI flicker-free clock is running, and it changes in the same cycle as c64_ntsc_i
+    --    It is the speed of the original clock of the standard, also while the HDMI flicker-free clock runs
+    --    (see iec_drive_ce_proc)
     -- video_retro15kHz_i: Analog video output configuration: Horizontal sync frequency: '0'=30 kHz ("normal" on "modern" analog monitors), '1'=retro 15 kHz
     c64_ntsc_i             : in    std_logic;                    -- 0 = PAL mode (6569), 1 = NTSC mode (6567R8)
     clk_main_speed_i       : in    natural;
     video_retro15khz_i     : in    std_logic;
 
-    -- Turbo mode (GitHub issue #87), encoded like the turbo_mode and turbo_speed ports of the MiSTer core:
-    -- c64_turbo_mode_i: bit 0 = C128 (turbo while a program sets bit 0 of $D030), bit 1 = Smart (turbo except
-    --    for 0.5 s after any IEC clock activity, see turbo_smart_iec_detector_proc), "00" = Off.
-    --    A change never resets the C64 and takes effect within one 1 MHz cycle.
-    -- c64_turbo_speed_i: "00" = 2x, "01" = 3x, "10" = 4x (up to 2, 3 or 4 CPU accesses per 1 MHz cycle)
+    -- Turbo mode (GitHub issue #87), encoded like turbo_mode and turbo_speed of the MiSTer core. C128: turbo
+    -- while a program sets bit 0 of $D030. Smart: turbo except for 0.5 s after IEC clock activity. A change
+    -- never resets the C64. Details: doc/developers/turbo.md
     c64_turbo_mode_i       : in    std_logic_vector(1 downto 0); -- bit 0 = C128, bit 1 = Smart, "00" = Off
     c64_turbo_speed_i      : in    std_logic_vector(1 downto 0); -- "00" = 2x, "01" = 3x, "10" = 4x
 
@@ -74,19 +76,15 @@ entity main is
     c64_sid_port_i         : in    unsigned(2 downto 0);         -- Right SID Port: 0=same as left, 1=DE00, 2=D420, 3=D500, 4=DF00
     c64_cia_ver_i          : in    std_logic;                    -- CIA version: 0=6526 "old", 1=8521 "new"
 
-    -- GEOS Real-Time-Clock: the emulated PCF8583 hangs off the cassette port, so switching it on
-    -- makes the C64 see a datasette. That breaks software which expects an empty tape port, which
-    -- is why this is an OSM option that defaults to off. See issues #133, #164 and #187.
+    -- GEOS Real-Time-Clock: the PCF8583 hangs off the cassette port, so with the RTC on the C64 sees a
+    -- datasette. Therefore it is off by default, see rtcf83_inst.
     c64_rtc_geos_i         : in    std_logic;                    -- 1 = connect the RTC to the cassette port
 
-    -- Master volume from the OSM "Volume" slider (5% steps): 0..20 = 0%..100%.
-    -- Applied as a perceptual, loudness-linear attenuation to the final audio
-    -- mix below, so it affects the HDMI and the analog audio output equally.
+    -- Master volume of the menu in 5% steps: 0..20 = 0%..100% (audio_volume_proc)
     audio_volume_i         : in    natural range 0 to 20;
 
-    -- Stereo Mix from the OSM "Stereo: %s" submenu inside the Volume submenu (issue #247), in
-    -- MiSTer's AUDIO_MIX encoding: "00" = Full Stereo (no mix), "01" = Wide Stereo (25%),
-    -- "10" = Narrow Stereo (50%), "11" = Mono (100%). Applied in front of the master volume.
+    -- Stereo Mix (GitHub issue #247) in MiSTer's AUDIO_MIX encoding: "00" = Full Stereo, "01" = Wide Stereo,
+    -- "10" = Narrow Stereo, "11" = Mono (audio_stereo_mix_proc)
     audio_stereo_mix_i     : in    std_logic_vector(1 downto 0);
 
     -- Mode selection for Expansion Port (aka Cartridge Port):
@@ -107,9 +105,8 @@ entity main is
     kb_key_num_i           : in    integer range 0 to 79;        -- cycles through all MEGA65 keys
     kb_key_pressed_n_i     : in    std_logic;                    -- low active: debounced feedback: is kb_key_num_i pressed right now?
 
-    -- Configurable keyboard shortcuts (GitHub issue #142): bit n = '1' means that the function key F(9+n)
-    -- is configured as the freezer key: bit 0 = F9, 1 = F10, 2 = F11, 3 = F12, 4 = F13, 5 = F14 (F10, F12
-    -- and F14 are Shift+F9, Shift+F11 and Shift+F13). The default configuration is F9 = Freeze.
+    -- Keyboard shortcuts (GitHub issue #142): bit n = '1' means that F(9+n) is the freezer key: bit 0 = F9,
+    -- 1 = F10, ..., 5 = F14 (F10, F12 and F14 are Shift+F9, Shift+F11 and Shift+F13). Default: F9 = Freeze
     kb_sc_freeze_i         : in    std_logic_vector(5 downto 0);
 
     -- MEGA65 joysticks and paddles
@@ -185,22 +182,15 @@ entity main is
     iec_srq_n_i            : in    std_logic;
     iec_srq_n_o            : out   std_logic;
 
-    -- Per-drive mode from the "Drive Settings" OSM submenu (issues #90 and #93),
-    -- 2 bits per drive: "00" = Disk Image: If mounted, "01" = Disk Image: Always,
-    -- "10" = Internal 1581 (this drive is backed by the real internal 3.5" DD
-    -- floppy; the Shell enforces at most one drive in this state), "11" = Off
-    -- (drive held in reset so its IEC device number stays free for the hardware
-    -- IEC port). drive_unmount_i = 1 keeps the pre-V6 behavior of unmounting the
-    -- drive's disk image on a soft core reset; 0 keeps the image mounted (hard
-    -- resets always unmount, see vdrives_inst).
+    -- "Drive Settings" of the menu (GitHub issues #90 and #93), two bits per drive:
+    -- "00" = Disk Image: If mounted, "01" = Disk Image: Always, "10" = Internal 1581, "11" = Off.
+    -- drive_unmount_i: "Unmount on reset" per drive; a hard reset always unmounts (see vdrives_inst)
     drive_mode_i           : in    std_logic_vector(2 * G_VDNUM - 1 downto 0);
     drive_unmount_i        : in    std_logic_vector(G_VDNUM - 1 downto 0);
 
-    -- MEGA65 physical internal 1581 (issues #90 and #244): one drive backed by
-    -- the real internal 3.5" DD floppy, read and write. The physical controller
-    -- runs in the QNICE 50 MHz clock domain (c64_clk_sd_i); c64_rst_sd_i is its
-    -- reset. The f_* pins connect ONLY to the controller; f_wgate_o / f_wdata_o
-    -- come straight from the registered output stage of its writer (idle '1').
+    -- The MEGA65's internal 3.5" floppy drive as a 1581 (GitHub issues #90 and #244). Its controller runs on
+    -- the QNICE clock (c64_clk_sd_i). Only the controller drives the f_* pins.
+    -- Details: doc/developers/the-1581-book.md
     c64_rst_sd_i           : in    std_logic;                    -- QNICE-domain (50 MHz) reset for the physical controller
     f_rdata_i              : in    std_logic;                    -- raw read flux from the drive
     f_index_i              : in    std_logic;
@@ -216,11 +206,8 @@ entity main is
     f_wgate_o              : out   std_logic := '1';             -- write gate, active low (issue #244)
     f_wdata_o              : out   std_logic := '1';             -- write data pulses, active low, gated by WGATE
 
-    -- Physical internal 1581 QNICE diagnostic device (issues #90 and #244;
-    -- C_DEV_C64_PHYS1581 = 0x0108). Same QNICE 50 MHz domain (c64_clk_sd_i) as
-    -- the controller, so no CDC. Observational, no wait-state; the only
-    -- writable word is WR_CTRL (0x9A, precomp override), writes elsewhere are
-    -- ignored.
+    -- Diagnostic device of the internal 1581 (QNICE device C_DEV_C64_PHYS1581), on the QNICE clock.
+    -- See doc/developers/1581-diagnostics.md
     phys_diag_ce_i         : in    std_logic;
     phys_diag_we_i         : in    std_logic;
     phys_diag_addr_i       : in    std_logic_vector(7 downto 0);
@@ -286,6 +273,7 @@ entity main is
     cartridge_exrom_i      : in    std_logic_vector( 7 downto 0);
     cartridge_game_i       : in    std_logic_vector( 7 downto 0);
     cartridge_size_i       : in    std_logic_vector(22 downto 0);
+    -- the five cartridge_bank_* inputs are not used in main.vhd
     cartridge_bank_laddr_i : in    std_logic_vector(15 downto 0);
     cartridge_bank_size_i  : in    std_logic_vector(15 downto 0);
     cartridge_bank_num_i   : in    std_logic_vector(15 downto 0);
@@ -322,12 +310,13 @@ entity main is
     rrnetmk3_data_i        : in    std_logic_vector(7 downto 0);
     rrnetmk3_data_o        : out   std_logic_vector(7 downto 0);
 
-    -- Ethernet interface
-    eth_rx_ready_o         : out   std_logic;                     -- One-cycle strobe per received byte
-    eth_rx_valid_i         : in    std_logic;                     -- One-cycle strobe per received byte
+    -- Ethernet interface (RR-Net, core clock): a byte moves in a cycle in which valid and ready are '1'.
+    -- eth_wrapper.vhd in the framework crosses into the clock of the Ethernet PHY.
+    eth_rx_ready_o         : out   std_logic;                     -- RR-Net can take a byte
+    eth_rx_valid_i         : in    std_logic;                     -- A received byte is there
     eth_rx_last_i          : in    std_logic;                     -- Last byte of frame
     eth_rx_data_i          : in    std_logic_vector(7 downto 0);  -- Received byte
-    eth_tx_ready_i         : in    std_logic;                     -- Pulses '1' on the byte-boundary cycle
+    eth_tx_ready_i         : in    std_logic;                     -- The TX FIFO can take a byte
     eth_tx_valid_o         : out   std_logic;                     -- Client presents a byte
     eth_tx_last_o          : out   std_logic;                     -- Client marks the last byte
     eth_tx_data_o          : out   std_logic_vector(7 downto 0);  -- Byte to transmit
@@ -350,58 +339,36 @@ end entity main;
 architecture synthesis of main is
 
   --------------------------------------------------------------------------------------------------
-  -- SIGNAL-FAMILY LEGEND (read this before the declarations below)
+  -- SIGNAL-FAMILY LEGEND
   --------------------------------------------------------------------------------------------------
+  --   core_*            the MiSTer core (fpga64_sid_iec). Decodes are active high: core_roml, core_romh,
+  --                     core_ioe (/IO1, $DExx), core_iof (/IO2, $DFxx), core_ba, core_dma. Low active
+  --                     lines carry _n: core_irq_n, core_nmi_n, core_exrom_n, core_game_n
+  --   cart_*_i/_o/_oe_o the ports to the Expansion Port (level shifters in the board tops).
+  --                     cart_*_oe_o = '1' drives the pin, '0' releases it (tristate, sense)
+  --   cart_out_*,       cart_out_* goes towards the pin, cart_in_* comes from the pin. _n = low active,
+  --   cart_in_*,        _q = registered. Only /ROML, /ROMH, /IO1, /IO2 pass a second register (cart_pin_*):
+  --   cart_pin_*          core --> cart_out_X   --(reg)--> cart_out_X_q --> pin
+  --                       core --> cart_out_X_n --(reg)--> cart_out_X_n_q --(reg)--> cart_pin_X_n_q --> pin
+  --                       pin  --> cart_in_X_q  --(hardware-slot mode only)--> cart_in_X --> core
+  --   crt_*             simulated cartridge (.crt): bank cache, cartridge RAM, EXROM/GAME of cartridge.vhd
+  --   reu_*             simulated REU: reu_* between reu_inst and the core, sim_reu_* between reu_inst
+  --   sim_reu_*, map_*  and reu_mapper, map_* between reu_mapper and avm_cache
+  --   c64_iec_*         IEC lines between the C64 core and the simulated drives; iec_* the drives, their
+  --   iec_*, hw_iec_*   mount interface and the hardware IEC port; hw_iec_* what that port reads.
+  --                     All IEC lines are low active and get ANDed
+  --   p1581_*           internal 1581: iec_drive, its controller, the FIFOs and the diagnostic device
+  --   c64_ram_*         bus of the core to the C64 RAM; the CPU reads c64_ram_data (cpu_data_in_proc)
+  --   vga_*             raw RGB and sync of the VIC-II; feeds HDMI as well as VGA, despite the name
   --
-  -- Signals in this architecture are grouped by name prefix. Each family has its own direction and
-  -- polarity conventions; the prefix tells you which "world" a signal lives in:
-  --
-  --   core_*        MiSTer C64 core side (fpga64_sid_iec). Bus-access decodes/strobes are
-  --                 ACTIVE-HIGH (core_roml, core_romh, core_ioe [= IO1 = $DExx],
-  --                 core_iof [= IO2 = $DFxx], core_ba, core_dma); the genuinely low-active lines
-  --                 carry _n (core_irq_n, core_nmi_n, core_exrom_n, core_game_n).
-  --
-  --   cart_out_* /  Physical Expansion Port (connector-pin) side. cart_out_* is driven OUT toward
-  --   cart_in_*     the pin (or the core-side decode of such an access); cart_in_* is sensed IN from
-  --                 the pin. Suffix _n = active-low (the slash lines /ROML /ROMH /IO1 /IO2 /DMA
-  --                 /RESET /GAME /EXROM /NMI /IRQ); _q = registered, the register nearest the
-  --                 connector except for /ROML, /ROMH, /IO1 and /IO2, which pass a second register
-  --                 cart_pin_*_n_q (asserted one tick after the address, issue #259);
-  --                 bare = combinational / core-facing. Pipeline shape:
-  --                     core --> cart_out_X  --(flop)--> cart_out_X_q --> pin
-  --                     core --> cart_out_X_n --(flop)--> cart_out_X_n_q --(flop)--> cart_pin_X_n_q --> pin
-  --                     pin  --> cart_in_X_q --(gate)--> cart_in_X    --> core
-  --
-  --   cart_*_i /    The actual entity PORTS to the level-shifted connector (wired up in mega65.vhd).
-  --   cart_*_o /    cart_*_oe_o is the output-enable: '1' drives the pin, '0' tristates / senses it.
-  --   cart_*_oe_o
-  --
-  --   crt_*         Simulated ".crt" cartridge path (SIMCRT): BRAM bank-cache data, exrom/game,
-  --                 IO write-enables. Fed from sw_cartridge_wrapper / cartridge.vhd in mega65.vhd.
-  --
-  --   reu_* /       Simulated 1750 REU. reu_dma_* = DMA between MiSTer's reu and the C64 core;
-  --   sim_reu_* /   sim_reu_* = reu <-> reu_mapper; map_* = the reu_mapper <-> avm_cache Avalon
-  --   map_*         bridge out to HyperRAM (see the avm_* top-level ports).
-  --
-  --   c64_iec_* /   Serial IEC bus (all lines low-active, hence the ANDing). c64_iec_* = the C64
-  --   iec_* /       core's bus lines; hw_iec_* = sensed from the hardware CBM-488 port; iec_* = the
-  --   hw_iec_*      simulated drives plus the SD/mount interface and the hardware-port entity ports.
-  --
-  --   c64_ram_* /   The core's external RAM bus, the raw (unprocessed, pre-scaler) video output, and
-  --   vga_* /       the SID audio. NB: vga_* is just pre-pipeline RGB and feeds BOTH the analog VGA
-  --   audio_*       and the HDMI path downstream, despite the name.
-  --
-  --   Resets: see the RESET SEMANTICS block further down. reset_core_n is the go-to reset for this
-  --   file; NEVER use reset_soft_i / reset_hard_i directly.
+  --   Resets: read RESET SEMANTICS below. Use reset_core_n, never reset_soft_i or reset_hard_i.
   --------------------------------------------------------------------------------------------------
 
   -- Generic MiSTer C64 signals
   signal   c64_pause     : std_logic;
   signal   c64_drive_led : std_logic_vector(G_VDNUM - 1 downto 0);
 
-  -- Error indication of the 1581 engines (issue #257): the 1581 DOS blinks its POWER LED (CIA PA5)
-  -- while an error is pending. c1581_error_led turns that into "blinks and is lit right now", and
-  -- the drive LED of the MEGA65 shows it in addition to the activity (see drive_led_o).
+  -- Power LEDs of the 1581 engines and their error blink (GitHub issue #257), see drive_led_o
   signal   c64_drive_pwr_led : std_logic_vector(G_VDNUM - 1 downto 0);   -- power LEDs of the 1581 engines
   signal   c64_drive_err_led : std_logic_vector(G_VDNUM - 1 downto 0);   -- their error blink
 
@@ -433,13 +400,9 @@ architecture synthesis of main is
   signal   mix_l     : signed(15 downto 0);             -- after the Stereo Mix crossfeed (#247)
   signal   mix_r     : signed(15 downto 0);
 
-  -- Master-volume LUT (used by audio_volume_proc): perceptual, loudness-linear
-  -- attenuation for the OSM "Volume" slider. Each 5% step is a 5 percentage-point
-  -- change in *perceived* loudness, so 50% sounds half as loud as 100% (-10 dB),
-  -- 25% a quarter (-20 dB), and so on. The amplitude gain therefore follows
-  -- (percent/100)^1.661, stored here as unsigned Q15 (0x8000 = gain 1.0).
-  -- Index 0 = 0% (mute) .. index 20 = 100% (bit-transparent). Generated by
-  -- M2M/rom/tests/menu_test.py's LUT derivation; keep in sync with the slider.
+  -- Master volume (audio_volume_proc): gain = (percent / 100) ^ 1.661 as unsigned Q15 (x"8000" = 1.0), so
+  -- that 50% sounds half as loud as 100% (-10 dB). Index 0 = mute, 20 = 100% (bit-transparent).
+  -- CORE/vhdl/test/tb_stereo_mix/golden.py checks the values. Details: doc/developers/audio.md
   type     vol_lut_t is array (0 to 20) of unsigned(15 downto 0);
   constant C_VOL_LUT : vol_lut_t := (
      x"0000", x"00E2", x"02CB", x"057B", x"08D6", x"0CCD", x"1154", x"1662",
@@ -481,44 +444,33 @@ architecture synthesis of main is
   signal   cache_dirty      : std_logic_vector(G_VDNUM - 1 downto 0);
   signal   prevent_reset    : std_logic;
 
-  -- Per-drive decode of drive_mode_i (see the port comment; issues #90 and #93).
-  -- All in the main clock domain (drive_mode_i is derived from CDC-d OSM bits).
+  -- Decode of drive_mode_i, see iec_drv_reset_gen
   signal   drv_mode_if_mounted : std_logic_vector(G_VDNUM - 1 downto 0);
   signal   drv_mode_off        : std_logic_vector(G_VDNUM - 1 downto 0);
   signal   phys_1581_en        : std_logic_vector(G_VDNUM - 1 downto 0);
 
-  -- Physical-mode switch sequencer (issue #93): iec_drive's physical_mode input
-  -- gets the SEQUENCED vector phys_1581_en_q, which is forced to all-zeros for
-  -- C_PHYS_SWITCH_GAP cycles whenever the decoded vector changes. The all-zero
-  -- gap (~8 us, invisible to the C64 and to the 1581 DOS) guarantees that the
-  -- 50 MHz physical_1581_controller sees its enable drop on EVERY source
-  -- switch -- re-arming its conservative disk-change latch and idling its FSMs
-  -- -- and that the phys mux select inside c1581_multi never moves while any
-  -- drive engine observes live phys signals. This holds by construction,
-  -- independent of the order in which the Shell flips the OSM bits.
+  -- iec_drive gets phys_1581_en_q, which is all zero for C_PHYS_SWITCH_GAP cycles (about 8 us) after every
+  -- change of the drive modes. So the controller of the internal 1581 sees its enable fall at every switch
+  -- (this re-arms its disk change latch), and the multiplexer in c1581_multi never moves while a drive
+  -- engine looks at the live signals. This holds whatever the order in which the Shell changes the bits.
   constant C_PHYS_SWITCH_GAP   : natural := 255;
   signal   phys_switch_cnt     : natural range 0 to C_PHYS_SWITCH_GAP := 0;
   signal   phys_1581_en_oh     : std_logic_vector(G_VDNUM - 1 downto 0);
   signal   phys_1581_en_d      : std_logic_vector(G_VDNUM - 1 downto 0) := (others => '0');
   signal   phys_1581_en_q      : std_logic_vector(G_VDNUM - 1 downto 0) := (others => '0');
 
-  -- Per-drive image-drive busy/dirty flags for the source-toggle idle-gate (issues #90
-  -- and #93): drive LED (activity of the 1541 and 1581 image engines, incl. WD1772
-  -- command-busy) OR that drive's dirty write-back cache. Per drive, so the Shell can
-  -- scope its mode-change gate to the drive that is actually being changed (hardware-
-  -- testing finding: a global gate let drive 9's lingering physical activity veto
-  -- harmless drive-8 mode changes). Generated in the main clock domain, 2-FF-synced
-  -- into the 50 MHz diag domain (c64_clk_sd_i) where the QNICE Shell reads it as a level.
+  -- One bit per drive: busy or holding unsaved data, synchronized into the QNICE clock. The Shell reads it
+  -- through the diagnostic device before it changes the mode of that drive. Per drive, so that a busy
+  -- drive 9 does not block a change of drive 8.
   signal   img_drive_busy   : std_logic_vector(G_VDNUM - 1 downto 0);
   signal   img_busy_sd_m    : std_logic_vector(G_VDNUM - 1 downto 0);
   signal   img_busy_sd_s    : std_logic_vector(G_VDNUM - 1 downto 0);
 
-  -- Read-side reset for the physical-1581 read FIFO: the SAME reset event as the
-  -- write side (c64_rst_sd_i = QNICE/framework reset), 2-FF-synchronized into the
-  -- read clock domain (clk_main_i). Both Gray-pointer pairs of an async FIFO must
-  -- reset from ONE common event or the pointers desynchronize permanently; a
-  -- core-only reset (reset_core_n) must NOT reset either side -- residual bytes
-  -- after an aborted operation are drained by the WD front end (fdc1772) instead.
+  -- Reset of the core clock side of the two FIFOs of the internal 1581: the QNICE reset c64_rst_sd_i,
+  -- synchronized. Both sides of an asynchronous FIFO must reset from the same event, or their Gray
+  -- pointers disagree and the FIFO delivers stale bytes. So never reset a FIFO with reset_core_n: what is
+  -- left in it after a C64 reset is drained (read FIFO by fdc1772, write FIFO by the controller).
+  -- Details: doc/developers/the-1581-book.md, section "Clock domains and resets"
   signal   p1581_fiforst_m  : std_logic := '1';
   signal   p1581_fiforst_s  : std_logic := '1';
 
@@ -539,13 +491,10 @@ architecture synthesis of main is
   signal   iec_sd_buf_data_out : vd_vec_array(G_VDNUM - 1 downto 0)(7 downto 0);
   signal   iec_sd_buf_wr       : std_logic;
 
-  -- Upstream M2M issue #57: an UNPACKED SystemVerilog array port ("sd_lba[NDR]" is
-  -- [0:NDR-1], ascending) that is associated with a VHDL "downto" array actual gets its
-  -- elements cross-wired in mixed-language elaboration (elements match leftmost-to-
-  -- leftmost), so with two drives each drive would read/write the track the OTHER drive
-  -- addressed -- observed in the wild in the MegaPET core. Therefore the three unpacked
-  -- array outputs of iec_drive.sv are bound to ASCENDING-range signals (leftmost-to-
-  -- leftmost = index-preserving) and copied per element in iec_sd_order_gen below.
+  -- Upstream M2M issue #57: the outputs sd_lba, sd_blk_cnt and sd_buff_din of iec_drive.sv are unpacked
+  -- SystemVerilog arrays with an ascending range. Bound to a "downto" VHDL array, Vivado matches the
+  -- elements from the left, and each drive gets the requests of the other one. So we bind them to these
+  -- ascending signals and copy them element by element (iec_sd_order_gen).
   signal   iec_sd_lba_sv       : vd_vec_array(0 to G_VDNUM - 1)(31 downto 0);
   signal   iec_sd_blk_cnt_sv   : vd_vec_array(0 to G_VDNUM - 1)( 5 downto 0);
   signal   iec_sd_buf_dout_sv  : vd_vec_array(0 to G_VDNUM - 1)( 7 downto 0);
@@ -555,13 +504,12 @@ architecture synthesis of main is
   signal   iec_par_data_out    : std_logic_vector(7 downto 0);
 
   --------------------------------------------------------------------------------------------------
-  -- Physical internal 1581 ABI (issue #90)
+  -- Internal 1581 (GitHub issues #90 and #244)
   --------------------------------------------------------------------------------------------------
-  -- Intermediate signals bridging the SystemVerilog iec_drive (all ports appear
-  -- as std_logic / std_logic_vector on the VHDL side) with the VHDL
-  -- physical_1581_controller (numeric_std.unsigned data buses) and the dual-clock
-  -- read FIFO. Each signal is typed to match its DRIVER, so the only type
-  -- conversions needed are on the CONSUMER (input-side) associations.
+  -- Between iec_drive (SystemVerilog: std_logic_vector), the controller and the FIFOs (unsigned). Each
+  -- signal has the type of its driver, so conversions are only needed where a signal is read.
+  -- Details: doc/developers/the-1581-book.md,
+  --          section "The interface between the WD1772 model and the controller"
   -- iec_drive OUTPUTS -> controller / rdfifo:
   signal   p1581_active        : std_logic;
   signal   p1581_cia_motor_on  : std_logic;
@@ -602,13 +550,9 @@ architecture synthesis of main is
   signal   p1581_byte_data     : unsigned(7 downto 0);   -- rdfifo rd_data_o        -> iec_drive phys_byte_data
   signal   p1581_byte_empty    : std_logic;              -- rdfifo rd_empty_o       -> iec_drive phys_byte_empty
 
-  -- fdc1772 delivery-v2 diagnostic taps (issue #90 round 10). The five event
-  -- toggles are generated in the drive clock domain (clk_main_i) and 2-FF-synced
-  -- below into the 50 MHz diag domain (c64_clk_sd_i), same precedent as
-  -- img_drive_busy: a toggle is a slow, quasi-static level, so a plain 2-FF sync
-  -- is sufficient and each edge marks exactly one event. p1581_dbg_pres_cnt is
-  -- NOT synced: it is quasi-static long before (and after) its fin toggle and is
-  -- captured inside physical_1581_diag on the synced fin edge.
+  -- Event toggles of fdc1772 for the diagnostic device: made on the core clock and synchronized into the
+  -- QNICE clock (p1581_dbg_sync_proc). One edge is one event. p1581_dbg_pres_cnt needs no synchronizer:
+  -- it is stable around its fin toggle and is taken at the synchronized edge.
   signal   p1581_dbg_lost_tgl      : std_logic;
   signal   p1581_dbg_drain_tgl     : std_logic;
   signal   p1581_dbg_staledone_tgl : std_logic;
@@ -635,8 +579,7 @@ architecture synthesis of main is
   attribute async_reg of p1581_dbg_busycmd_sd_s   : signal is "true";
   attribute async_reg of p1581_dbg_fin_sd_m       : signal is "true";
   attribute async_reg of p1581_dbg_fin_sd_s       : signal is "true";
-  -- issue #244: the three write-path event toggles of fdc1772 (drive clock),
-  -- 2-FF-synced like the five above and counted in the diag (map v8)
+  -- The same for the three toggles of the write path (GitHub issue #244)
   signal   p1581_dbg_wr_fin_tgl     : std_logic;
   signal   p1581_dbg_wr_wp_tgl      : std_logic;
   signal   p1581_dbg_wr_drop_tgl    : std_logic;
@@ -653,13 +596,8 @@ architecture synthesis of main is
   attribute async_reg of p1581_dbg_wr_drop_sd_m   : signal is "true";
   attribute async_reg of p1581_dbg_wr_drop_sd_s   : signal is "true";
 
-  -- Physical write path (issue #244, WRITE-SPEC 5.2). The write request rides on
-  -- the read request channel (p1581_rd_op = WROP_*); deleted/precomp are
-  -- quasi-static with it, like p1581_rd_track/_sector. The data bytes cross from
-  -- the drive clock (clk_main_i) to the 50 MHz controller through
-  -- physical_1581_wfifo; full/level are native on the drive side (the DRQ
-  -- source), the read side is first-word-fall-through. feed/lost/busy are 50 MHz
-  -- levels, 2-FF-synced inside fdc1772.
+  -- Write path (GitHub issue #244): the request travels on the read request channel (p1581_rd_op = WROP_*),
+  -- the bytes cross from the core clock to the controller through physical_1581_wfifo
   signal   p1581_wr_deleted      : std_logic;              -- iec_drive -> controller wr_deleted_i
   signal   p1581_wr_precomp      : std_logic;              -- iec_drive -> controller wr_precomp_i
   signal   p1581_wr_byte_wr      : std_logic;              -- iec_drive -> wfifo wr_en_i   (drive clock)
@@ -699,8 +637,7 @@ architecture synthesis of main is
   signal   p1581_diag_wr_reason_acc   : std_logic_vector(7 downto 0);
   signal   p1581_diag_wr_wflags       : std_logic_vector(4 downto 0);
 
-  -- physical_1581 read-only diagnostics (issue #90): controller diag_* taps and
-  -- the two previously-open st_* outputs, fed to physical_1581_diag (device 0x0108).
+  -- Diagnostic taps of the controller for physical_1581_diag
   signal   p1581_head_cyl        : unsigned(7 downto 0);
   signal   p1581_locked          : std_logic;
   signal   p1581_diag_in_bits    : std_logic_vector(15 downto 0);
@@ -727,7 +664,7 @@ architecture synthesis of main is
   signal   p1581_diag_rd_req_sec : unsigned(7 downto 0);
   signal   p1581_diag_rd_req_side: std_logic;
   signal   p1581_diag_runt       : std_logic;             -- controller diag_runt_o -> diag runt_i (both 50 MHz)
-  signal   p1581_diag_est        : unsigned(11 downto 0); -- adaptive quantiser half-cell estimate, Q8.4 (round 12)
+  signal   p1581_diag_est        : unsigned(11 downto 0); -- adaptive estimate of the half cell, Q8.4
   signal   p1581_diag_a1_candidate : std_logic;
   signal   p1581_diag_a1_reject    : std_logic;
   signal   p1581_diag_a1_train     : std_logic;
@@ -741,11 +678,9 @@ architecture synthesis of main is
   signal   p1581_diag_rd_ahead_drop : std_logic;          -- an adoption was given up, the live path took over (map v9)
   signal   p1581_fifo_level      : unsigned(9 downto 0);  -- rdfifo wr_level_o      -> diag fifo_level_i (both 50 MHz)
 
-  -- Turbo mode (issue #87): Smart disk-activity detector (turbo_smart_iec_detector_proc).
-  -- turbo_disk_access = '1' while there was IEC clock activity within the last 0.5 s; it switches
-  -- the Smart mode back to 1 MHz. hw_iec_clk_n_in comes straight from the asynchronous pin of the
-  -- hardware IEC port (handle_hardware_iec_proc), so the detector reads it through its own 2-FF
-  -- synchronizer (hw_iec_clk_n_d, hw_iec_clk_n_sync); the existing IEC paths stay untouched.
+  -- Turbo mode "Smart" (GitHub issue #87): turbo_disk_access = '1' while there was IEC clock activity in
+  -- the last 0.5 s (turbo_smart_iec_detector_proc). hw_iec_clk_n_in comes straight from the pin, so the
+  -- detector has a synchronizer of its own.
   signal   turbo_disk_access : std_logic := '0';
   signal   hw_iec_clk_n_d    : std_logic := '1';
   signal   hw_iec_clk_n_sync : std_logic := '1';
@@ -775,49 +710,28 @@ architecture synthesis of main is
   -- and will therefore also exit games which prevent you from exiting them via reset and you can
   -- also exit from simulated cartridges using a hard reset.
   --
-  -- Three-tier reset hierarchy (each tier strictly contains the one below):
-  --    long  MEGA65 reset button (>= 1.5 s) => framework reset_m2m_n  (asserts reset_hard_i)
-  --    short MEGA65 reset button            => framework reset_core_n (asserts reset_soft_i + hr_rst)
-  --    QNICE Shell M2M$CSR_RESET pulse      => reset_soft_i only (no hr_rst, no AV-pipeline glitch)
-  -- The QNICE pulse (issued via the RESET_CORE helper in CORE/m2m-rom/m2m-rom.asm) is intentionally
-  -- a strict subset of a short button press: it soft-resets the C64 only and does not disturb the
-  -- ASCAL/HDMI pipeline, so OSM-driven resets (kernal swap, EXP_PORT/REU toggle, .crt mount) keep
-  -- the picture stable. See the routing in M2M/vhdl/top_mega65-r{3,4,5,6}.vhd and the rationale
-  -- comment in M2M/vhdl/QNICE/qnice.vhd:96-110.
-  --
   -- When pulsing reset_soft_i from the outside (mega65.vhd), then you need to ensure that this
-  -- pulse is at least 32 clock cycles long. Currently (see mega65.vhd) there are three sources that
-  -- trigger reset_soft_i: The M2M reset manager, sw_cartridge_wrapper, and the QNICE Shell's
-  -- M2M$CSR_RESET write pulse (via RESET_CORE in CORE/m2m-rom/m2m-rom.asm, which inserts a small
-  -- QNICE delay loop between the OR/AND CSR writes to widen the pulse to >= 64 main_clk cycles
-  -- after the 2-stage CDC in framework.vhd). All three sources honor the 32-cycle minimum.
+  -- pulse is at least 32 clock cycles long. Currently (see mega65.vhd) there are two sources that
+  -- trigger reset_soft_i: The framework (reset button and the M2M$CSR_RESET bit of the Shell) and
+  -- sw_cartridge_wrapper. Both are ensuring that the reset pulse is at least 32 clock cycles long (the
+  -- Shell with a delay loop in RESET_CORE). reset_hard_i comes from a long press of the reset button,
+  -- from the start of the clocks and from the PRG loader.
   --
-  -- A fourth source of soft resets lives inside main.vhd: the mode-change reset (mode_change_reset_proc).
-  -- Every change of c64_ntsc_i (PAL <-> NTSC, including the change that happens when the Shell restores a
-  -- saved NTSC setting after power-on) produces exactly one mode_reset pulse of C_MODE_RST_LEN = 1024
-  -- cycles, so that the KERNAL re-runs its PAL/NTSC detection ($02A6) under the new VIC-II and clock.
-  -- mode_reset joins hard_reset_proc next to reset_soft_i (it pulls reset_core_n low, never hard_reset_n)
-  -- and cart_soft_reset (re-initializes the simulated cartridge). The other soft resets are silently
-  -- dropped while prevent_reset = '1'; the mode-change reset is deferred instead and fires as soon as
-  -- prevent_reset = '0', because a lost mode-change reset would leave the KERNAL in the wrong region.
-  -- For the same reason a pulse that is running when prevent_reset rises is aborted and re-armed: the
-  -- C64 always gets one complete C_MODE_RST_LEN pulse after the write-back.
+  -- A reset that is coming from a hardware cartridge via cart_in_reset_n_q (which is low active, R5/R6
+  -- only) resets the C64 like reset_soft_i, but it does not restart a simulated cartridge and it is not
+  -- sent back to the cartridge (see combined_reset_proc). We can assume that the pulse will be long
+  -- enough because cartridges are aware of minimum reset durations. (Example: The EF3 pulses the reset
+  -- for 7xphi2, which is way longer than 32 cycles.)
   --
-  -- Changes of the turbo settings (c64_turbo_mode_i, c64_turbo_speed_i, issue #87) never reset the C64:
-  -- the core picks them up at its next turbo decision, i.e. within one 1 MHz cycle.
-  --
-  -- A reset that is coming from a hardware cartridge via cart_in_reset_n_q (which is low active) is treated
-  -- just like reset_soft_i. We can assume that the pulse will be long enough because cartridges are
-  -- aware of minimum reset durations. (Example: The EF3 pulses the reset for 7xphi2, which is way longer
-  -- then 32 cycles.)
+  -- A change between PAL and NTSC soft-resets the C64, too (mode_change_reset_proc). In contrast to the
+  -- other soft resets it is not dropped while prevent_reset = '1', but delayed.
   --
   -- CAUTION: NEVER DIRECTLY USE THE INPUT SIGNALS
   --       reset_soft_i and
   --       reset_hard_i
   -- IN MAIN.VHD AS YOU WILL RISK DATA CORRUPTION!
-  -- Exceptions are the processes "hard_reset" and "handle_cartridge_triggered_resets",
-  -- which "know what they are doing". (mode_change_reset_proc is no exception: it only reads
-  -- c64_ntsc_i and prevent_reset, and hard_reset_proc turns its mode_reset into a protected reset.)
+  -- Exceptions are hard_reset_proc, handle_cartridge_triggered_resets_proc and the GEOS RTC
+  -- (rtcf83_inst), which "know what they are doing".
   --
   -- The go-to signal for all standard reset situations within main.vhd:
   --       reset_core_n
@@ -827,21 +741,21 @@ architecture synthesis of main is
   -- protected by using the signal prevent_reset.
   --
   -- hard_reset_n IS NOT MEANT TO BE USED IN MAIN.VHD
-  -- with the exception of the "cpu_data_in", the reset input of "cartridge_inst" and the
-  -- reset_hard_core_i input of vdrives_inst (a hard reset must always unmount the disk
-  -- images, even for drives whose "Unmount on reset" OSM setting is off).
+  -- with the exception of cpu_data_in_proc, the reset input of cartridge_inst and the
+  -- reset_hard_core_i input of vdrives_inst (a hard reset unmounts all disk images).
+  --
+  -- Details: doc/developers/clocks-and-resets.md, section "Soft and hard reset in main.vhd"
   signal   reset_core_n     : std_logic                            := '1';
   signal   reset_core_int_n : std_logic                            := '1';
   signal   hard_reset_n     : std_logic                            := '1';
 
-  constant C_HARD_RST_DELAY : natural                              := 100_000; -- roundabout 1/30 of a second
+  constant C_HARD_RST_DELAY : natural                              := 100_000; -- about 3 ms
   signal   hard_rst_counter : natural                              := 0;
   signal   hard_reset_n_d   : std_logic                            := '1';
   signal   cold_start_done  : std_logic                            := '0';
 
-  -- Mode-change reset (issue #181): PAL <-> NTSC switches re-run the KERNAL's region detection.
-  -- C_MODE_RST_LEN must be >= 32 (RESET SEMANTICS) and long enough to cover the clock switch in
-  -- clk.vhd (a few hr_clk cycles, below 1 us); 1024 cycles = 31 us.
+  -- Mode-change reset (GitHub issue #181), see mode_change_reset_proc. C_MODE_RST_LEN must be >= 32 and
+  -- cover the clock switch in clk.vhd (below 1 us): 1024 cycles are about 32 us.
   constant C_MODE_RST_LEN   : natural                              := 1024;
   signal   ntsc_d           : std_logic                            := '0';   -- power-on standard is PAL
   signal   mode_rst_pending : std_logic                            := '0';
@@ -880,11 +794,11 @@ architecture synthesis of main is
   signal   core_dma_we    : std_logic;
   signal   core_irq_ext_n : std_logic;
 
-  -- Hardware DMA cartridges and the VIC-II (issue #259): see comment block at cart_dma_ba_proc below
+  -- Hardware DMA cartridges and the VIC-II (GitHub issue #259): see the comment above cart_dotclk_shape_proc
   constant C_CART_BA_RECHARGE_TICKS : natural := 4;             -- clk_main_i ticks BA is driven high after a VIC stall
-  constant C_CART_DMA_GRACE_RD_CYCLES : natural := 3;           -- BA-low cycles in which a cartridge read is still served: the VIC takes the bus in the fourth
-  constant C_CART_DMA_SENSE_TICK  : natural := 23;              -- cart_phi_low_cnt of the first tick in which the BA/R/W transceiver is released to sense R/W (6 ticks after PHI2 rose)
-  constant C_CART_DMA_SENSE_TICKS : natural := 2;               -- ... and the number of such ticks; R/W is valid in the input register in the tick after them
+  constant C_CART_DMA_GRACE_RD_CYCLES : natural := 3;           -- BA-low cycles with a grace read; the VIC-II takes the bus in the fourth
+  constant C_CART_DMA_SENSE_TICK  : natural := 23;              -- first tick of the R/W sensing (6 ticks after PHI2 rose)
+  constant C_CART_DMA_SENSE_TICKS : natural := 2;               -- ... and its length; R/W is in the input register one tick later
   signal   core_dotclk_d1       : std_logic := '0';             -- dot clock pulse delay line, see cart_dotclk_shape_proc
   signal   core_dotclk_d2       : std_logic := '0';
   signal   core_dotclk_d3       : std_logic := '0';
@@ -1095,10 +1009,9 @@ begin
   drive_led_col_o <= x"00FF00" when unsigned(cache_dirty) = 0 else
                      x"FFFF00";
 
-  -- the drive led is on if a drive is active (the 1541's LED, the 1581's activity LED or its WD1772
-  -- being busy), in the lit phases of a 1581's error blink, or if the dirty cache is dirty and/or
-  -- currently being flushed to the SD card. (A 1541 blinks its one LED itself on an error, that is
-  -- part of c64_drive_led.)
+  -- the drive led is on if a drive is active (the 1541's LED, the 1581's activity LED or its WD1772 being
+  -- busy), in the lit phases of the error blink of a 1581 (a 1541 blinks its own LED), or if the cache is
+  -- dirty and/or currently being flushed to the SD card
   drive_led_o     <= ((or c64_drive_led) or (or c64_drive_err_led)) when unsigned(cache_dirty) = 0 else
                      '1';
 
@@ -1113,17 +1026,11 @@ begin
 
   end generate drive_err_led_gen;
 
-  -- "This image drive is busy or holds unsaved data" for the idle-gate (issues #90 and
-  -- #93), one bit per drive: consulted by the QNICE Shell (via the phys-1581 diag device)
-  -- before it allows a mode change of THAT drive. The LED covers live drive activity of
-  -- both image engines; the per-drive dirty flag covers a write cache awaiting SD flush.
-  -- While the INTERNAL drive is the active source its LED reflects PHYSICAL activity,
-  -- which the physical busy word already covers -- so mask each drive's LED with its mode
-  -- bit. The error blink of a 1581 (c64_drive_err_led) is deliberately not part of this
-  -- word: a drive that only reports an error is idle, and a mode change must not be
-  -- refused in the lit phases of a blink. (A 1541 blinks its own LED on an error, which is
-  -- part of c64_drive_led.) Slow, quasi-static levels, so a plain 2-FF sync into the diag
-  -- clock domain is sufficient.
+  -- "This drive is busy or holds unsaved data", one bit per drive. The Shell reads it before it changes the
+  -- mode of the drive. While a drive is the internal 1581, its LED shows the mechanism, which the Shell
+  -- checks with another word of the diagnostic device, so the LED is masked then. The error blink is not
+  -- part of it: a drive that only reports an error is idle, and its mode change must not be refused.
+  -- Details: doc/developers/drives.md, section "Switching a drive to the internal 1581"
   img_drive_busy <= (c64_drive_led and not phys_1581_en) or cache_dirty;
 
   img_busy_sync_proc : process (c64_clk_sd_i)
@@ -1134,7 +1041,7 @@ begin
     end if;
   end process img_busy_sync_proc;
 
-  -- common-event FIFO read-side reset (see the signal declaration comment)
+  -- FIFO reset of the internal 1581 (see p1581_fiforst_m)
   p1581_fiforst_sync_proc : process (clk_main_i)
   begin
     if rising_edge(clk_main_i) then
@@ -1143,10 +1050,8 @@ begin
     end if;
   end process p1581_fiforst_sync_proc;
 
-  -- 2-FF sync of the fdc1772 delivery-v2 diagnostic event toggles and of the
-  -- three write-path toggles (issue #244) from the drive clock domain into the
-  -- 50 MHz diag domain; edge detection and counting happen inside
-  -- physical_1581_diag (see the signal declaration comments)
+  -- Synchronizers for the event toggles of fdc1772 (see p1581_dbg_lost_tgl); the diagnostic device
+  -- detects the edges and counts them
   p1581_dbg_sync_proc : process (c64_clk_sd_i)
   begin
     if rising_edge(c64_clk_sd_i) then
@@ -1176,9 +1081,7 @@ begin
   hard_reset_proc : process (clk_main_i)
   begin
     if rising_edge(clk_main_i) then
-      -- mode_reset is a soft reset: it reaches reset_core_n (protected by prevent_reset) but never
-      -- hard_reset_n; mode_change_reset_proc only raises it while prevent_reset = '0' and aborts and
-      -- re-arms it when prevent_reset rises during the pulse
+      -- mode_reset is a soft reset like reset_soft_i: it never touches hard_reset_n
       if reset_soft_i = '1' or reset_hard_i = '1' or cart_reset_counter /= 0 or mode_reset = '1' then
         -- Due to sw_cartridge_wrapper's logic, reset_soft_i stays high longer than reset_hard_i.
         -- We need to make sure that this is not interfering with hard_reset_n
@@ -1194,7 +1097,7 @@ begin
         -- The idea of the hard reset is, that while reset_core_n is back at '1' and therefore the core is
         -- running (not being reset any more), hard_reset_n stays low for C_HARD_RST_DELAY clock cycles.
         -- Reason: We need to give the KERNAL time to execute the routine $FD02 where it checks for the
-        -- cartridge signature "CBM80" in $8003 onwards. In case reset_n = '0' during these tests (i.e. hard
+        -- cartridge signature "CBM80" at $8004. In case hard_reset_n = '0' during these tests (i.e. hard
         -- reset active) we will return zero instead of "CBM80" and therefore perform a hard reset.
         reset_core_int_n <= '1';
         if hard_rst_counter = 0 then
@@ -1207,14 +1110,12 @@ begin
   end process hard_reset_proc;
 
   -- Mode-change reset: soft-reset the C64 once per change of c64_ntsc_i, so that the KERNAL re-detects
-  -- PAL/NTSC. MiSTer resets while its PLL relocks; we have four permanently running MMCMs instead, so
-  -- the reset is generated here. A change that arrives while prevent_reset = '1' (a virtual drive still
-  -- writes back) stays pending and fires afterwards; several changes inside that window give one reset.
-  -- If prevent_reset rises while the pulse runs, hard_reset_proc releases reset_core_int_n at once and
-  -- the C64 would see only a few cycles of reset; the pulse is therefore aborted and re-armed, so that a
-  -- complete pulse follows as soon as prevent_reset = '0' again.
+  -- PAL/NTSC. MiSTer resets while its PLL relocks; our four MMCMs never stop, so we make the reset here.
+  -- In contrast to the other soft resets it is not dropped while prevent_reset = '1' (a virtual drive
+  -- writes back) but waits. A pulse that prevent_reset cuts short is repeated in full afterwards.
   -- c64_ntsc_i is a registered OSM bit, so no synchronizer is needed. ntsc_d starts as PAL, which makes
   -- the restore of a saved NTSC setting after power-on an ordinary mode change.
+  -- Details: doc/developers/clocks-and-resets.md, section "Switching between PAL and NTSC"
   mode_change_reset_proc : process (clk_main_i)
   begin
     if rising_edge(clk_main_i) then
@@ -1277,7 +1178,7 @@ begin
     c64_ram_data <= x"00";
 
     -- We are emulating what is written here: https://www.c64-wiki.com/wiki/Reset_Button
-    -- and avoid that the KERNAL ever sees the CBM80 signature during hard reset reset.
+    -- and avoid that the KERNAL ever sees the CBM80 signature during a hard reset.
     -- But we cannot do it like on real hardware using the exrom signal because the
     -- MiSTer core is not supporting this.
     if hard_reset_n = '0' and c64_ram_addr_o(15 downto 12) = x"8" and cold_start_done = '1' then
@@ -1323,9 +1224,8 @@ begin
   -- MiSTer Commodore 64 core / main machine
   --------------------------------------------------------------------------------------------------
 
-  -- Turbo mode (issue #87), bit 0 = C128, bit 1 = Smart: like MiSTer's c64.sv, Smart is masked while the
-  -- Smart disk-activity detector sees IEC clock activity (turbo_disk_access). Both modes pause while the
-  -- EF3 heuristics are busy (turbo_ef3_pause, see cartridge_heuristics_inst).
+  -- Turbo mode (GitHub issue #87): like in MiSTer's c64.sv, Smart pauses while the disk is busy
+  -- (turbo_disk_access). Both modes pause while the EF3 detection runs (turbo_ef3_pause).
   core_turbo_mode(0) <= c64_turbo_mode_i(0) and not turbo_ef3_pause;
   core_turbo_mode(1) <= c64_turbo_mode_i(1) and not turbo_disk_access and not turbo_ef3_pause;
 
@@ -1366,9 +1266,8 @@ begin
       sim_crt_i     => c64_exp_port_mode_i(C_SIM_CRT), -- turbo mode for SIMCRTs and protection for hardware cartridges
 
       -- VGA/SCART interface
-      -- PAL (6569, 63 cycles x 312 lines): the hsync frequency is 15.64 kHz (period 63.94 us).
-      -- NTSC (6567R8, 65 cycles x 263 lines): the hsync frequency is 15.73 kHz (period 63.56 us).
-      -- The VIC-II's hsync pulse is wide (12.69 us in PAL); video_sync_inst shortens it, see below.
+      -- PAL: 6569, 63 cycles x 312 lines. NTSC: 6567R8, 65 cycles x 263 lines. video_sync_inst shortens
+      -- the wide hsync pulse of the VIC-II.
       ntscmode      => c64_ntsc_i,
       hsync         => vga_hs,
       vsync         => vga_vs,
@@ -1383,7 +1282,7 @@ begin
       io_ext        => core_io_ext,        -- input
       io_data       => core_io_data,       -- input
       irq_n         => core_irq_n,         -- input: low active
-      nmi_n         => core_nmi_n,         -- input: important: in parallel with SIMCRT's or HW CRT's NMI, we always need to deliver the Restore key here, too. Otherwise Restore will never generate an NMI as it should.
+      nmi_n         => core_nmi_n,         -- input: low active, includes the Restore key
       nmi_ack       => core_nmi_ack,       -- output
       ba            => core_ba,            -- output
       roml          => core_roml,          -- output: CPU access to 0x8000-0x9FFF
@@ -1453,15 +1352,11 @@ begin
       cass_write    => cass_write,         -- output
       cass_motor    => cass_motor,         -- output
 
-      -- The emulated PCF8583 real-time-clock for GEOS answers on this line; it is only
-      -- connected when the user switches the RTC on in the OSM (see cass_sense below).
+      -- the GEOS real-time clock answers here while it is switched on (see rtcf83_inst)
       cass_sense    => cass_sense,        -- input
 
-      -- On a real C64 the cassette read line and the IEC SRQ line share the same PCB trace and
-      -- both feed CIA1's /FLAG pin (edge-triggered IRQ source). We route the IEC SRQ here so that
-      -- IEC devices using SRQ (e.g. the Meatloaf modem emulation) work. Both lines are low active,
-      -- so we AND them; the cassette read line is hardcoded '1' (inactive) as we do not emulate
-      -- a datasette. See https://github.com/MJoergen/C64MEGA65/issues/219
+      -- On a real C64 the cassette read line and the IEC SRQ line share one trace to the /FLAG pin of
+      -- CIA 1. We have no datasette, so this is SRQ of the hardware IEC port (GitHub issue #219).
       cass_read     => hw_iec_srq_n_in and '1',
 
       -- Access custom Kernal: C64's Basic and DOS
@@ -1485,82 +1380,39 @@ begin
   cart_out_a <= "11" & c64_ram_addr_o(13 downto 0) when core_umax_romh = '1'
                 else c64_ram_addr_o;
 
-  -- Live (combinational) and registered (one-cycle-held) "is the current access targeting
-  -- the cart"? The live view leads the address and R/W pins by one clk_main_i tick; the
-  -- registered view is in phase with them and with the release of /ROML, /ROMH, /IO1, /IO2
-  -- (these four are asserted one tick later, see cart_output_pipeline_proc).
-  -- The data-direction envelope below uses both: live opens the window for early release /
-  -- early write-data setup, registered holds the window closed through the pin tail.
+  -- Is the current access for the cartridge? The live decode cart_out_sel is one tick ahead of the address
+  -- pins, the registered cart_out_sel_q is in phase with them. The data direction uses both: the live
+  -- one opens the window early, the registered one keeps it open until the pins change again.
   cart_out_sel <= '1' when cart_out_roml_n   = '0' or cart_out_romh_n   = '0' or
                             cart_out_io1_n    = '0' or cart_out_io2_n    = '0' or
                             core_umax_unmapped   = '1' else '0';
 
-  -- Turbo mode (issue #87): the C64's write enable as the expansion port sees it.
-  -- In turbo mode, a CPU access that is not turbo-eligible (I/O, IO1/IO2, the cartridge areas, the write
-  -- to $FF00) waits for the next clean 1 MHz cycle, and core_cpu_deferred is '1' while it waits. Such a
-  -- waiting write must not reach the port: a cartridge that samples R/W at the falling edge of PHI2 would
-  -- see it twice, in the waiting cycle and again in the clean cycle. The core already gates the strobes
-  -- ROML, ROMH, IO1 and IO2 of a waiting access; this covers the areas without a strobe, i.e. the Ultimax
-  -- unmapped area and the $FF00 trigger of a hardware REU. While core_cpu_deferred = '1', R/W stays high
-  -- and the data bus behaves as for a read. The simulated REU uses exp_port_we, too, so that its $FF00
-  -- trigger fires in the clean cycle in which the CPU actually writes, as with turbo off.
-  -- With turbo off, core_cpu_deferred is constantly '0', so exp_port_we equals c64_ram_we.
+  -- Turbo mode (GitHub issue #87): an access to the port waits for a clean 1 MHz cycle, and
+  -- core_cpu_deferred is '1' while it waits. The core gates the selects of a waiting access, but the
+  -- Ultimax unmapped area and the $FF00 trigger of a hardware REU have none, and a cartridge would see a
+  -- waiting write twice. So the port and the simulated REU use exp_port_we: a waiting write is a read
+  -- until it runs. With turbo off exp_port_we equals c64_ram_we.
+  -- Details: doc/developers/expansion-port.md, section "R/W in turbo mode"
   exp_port_we <= c64_ram_we and not core_cpu_deferred;
 
-  -- The address mux in fpga64_buslogic.vhd has multiple inputs (cpuHasBus, aec, cpuAddr,
-  -- vicAddr) that change on the same clock edge, producing combinational glitches during
-  -- CPU<->VIC bus handoffs. These glitches reach the Expansion Port connector on address,
-  -- ROML, ROMH, IO1, IO2, and R/W and would corrupt edge-triggered cart sampling.
+  -- Register everything that goes out to the cartridge. The address mux in fpga64_buslogic.vhd glitches
+  -- each time the bus is handed over between the CPU and the VIC-II, and real cartridges do not forgive
+  -- glitches. PHI2 and BA come from clean registers of the core, so they go out directly. The dot clock has
+  -- its own register (cart_dotclk_shape_proc), and cart_out_d_q holds the byte of a write until its end.
   --
-  -- We register the address, the four selects and R/W here through a single flip-flop stage, which
-  -- filters out the transient values and keeps only stable, post-settling values
-  -- (cart_out_a_q, cart_out_roml_n_q, cart_out_romh_n_q, cart_out_io1_n_q, cart_out_io2_n_q, cart_out_rw_q).
+  -- /ROML, /ROMH, /IO1 and /IO2 pass a second register (cart_pin_*_n_q) and therefore fall one tick after
+  -- the address and rise together with it:
   --
-  -- Address before select (issue #259, doc/dev-idun/README.md): the address and R/W go to the pins
-  -- from this stage, but /ROML, /ROMH, /IO1 and /IO2 go there from a second register each
-  -- (cart_pin_roml_n_q, cart_pin_romh_n_q, cart_pin_io1_n_q, cart_pin_io2_n_q), which samples the
-  -- decode ORed with its registered copy: it falls one tick after the registered copy and rises
-  -- with it. So the select of a CPU access is asserted one clk_main_i tick after the address and
-  -- R/W of that access reach the pins (the edge at which PHI2 rises), and it is released at the
-  -- edge at which they change again. A decode that is low for a single tick does not reach the
-  -- pin. On a real C64 the PLA and the I/O decoder derive the selects from the address, which is
-  -- therefore valid 25 to 40 ns before /ROML and /ROMH and longer before /IO1 and /IO2. If address
-  -- and selects leave the FPGA at the same clock edge instead, a few nanoseconds of routing and
-  -- driver delay, different for every line and every build, decide which of them a cartridge sees
-  -- first, and a cartridge that reacts to a select at once may still see the address of the bus
-  -- phase before: the Idun cartridge then answered a ROM read with two of its handlers at the same
-  -- time. One tick (31.7 ns in PAL, 30.6 ns in NTSC) is several times what these differences are
-  -- expected to be (a few nanoseconds; they were not measured on a build). PHI2, the address, R/W,
-  -- the write data, the data bus direction, the sample points of the read data and the release of
-  -- the selects are not affected by this rule.
+  --    tick     16    17    18    19
+  --    PHI2     ______/~~~~~~~~~~~~~
+  --    A, R/W   xxxxxx<  valid
+  --    /ROML    ~~~~~~~~~~~~\_______
   --
-  -- The price is one tick of every time that starts at a select. In particular a cartridge that
-  -- times its bus access from the falling edge of PHI2 (Kung Fu Flash) finds the select of a CPU
-  -- access 19 instead of 18 ticks after that edge, which is still earlier than measured on real C64s but
-  -- leaves such a cartridge less margin than before: do not delay the selects any further.
+  -- CAUTION: The Idun cartridge needs the address before the select, and the Kung Fu Flash has no time to
+  -- spare. So do not "optimize" the second register away and do not delay the selects any further.
+  -- Details: doc/developers/expansion-port.md, section "Address before select"
   --
-  -- /ROMH of a VIC-II fetch in Ultimax mode is delayed in the same way, but there the rule is not
-  -- exact: the address of the fetch reaches the pins one tick after the bus has switched to the
-  -- VIC-II, and in the tick before the pins show the VIC-II's address of the cycle before. If that
-  -- address selects ROMH as well (the usual case), /ROMH falls at the edge at which the address of
-  -- the fetch appears (without the second register: one tick ahead of it), otherwise one tick
-  -- after it. A VIC-II fetch from ROMH that is followed by a CPU access of ROMH keeps /ROMH low
-  -- across the change of the address.
-  --
-  -- We also register cart_out_d_q, a one-cycle-delayed copy of the C64's outgoing write byte,
-  -- to hold valid write data during the registered tail of a cart write.
-  --
-  -- BA is NOT registered because it comes from a clean register output in the core (VIC-II
-  -- output); in hardware-DMA mode it is additionally driven by the registered BA recharge
-  -- logic (cart_dma_ba_proc, issue #259). The dot clock is shaped and registered in
-  -- cart_dotclk_shape_proc below (issue #259).
-  --
-  -- PHI2 is NOT registered as it is already generated cart-port-faithful in fpga64_sid_iec.vhd
-  --
-  -- While the C64 is in reset (cart_quiet, see cart_quiet_proc) the registers keep the port quiet:
-  -- the address is $0000, /ROML, /ROMH, /IO1, /IO2 and R/W are high. The gate acts on the inputs of
-  -- the registers, so the pins remain plain register outputs. The data bus is released by
-  -- handle_hardware_expansion_proc (cart_quiet_q), which makes cart_out_sel_q irrelevant meanwhile.
+  -- While the C64 is in reset, the registers keep the port quiet (cart_quiet, see cart_quiet_proc).
   cart_output_pipeline_proc : process (clk_main_i)
   begin
     if rising_edge(clk_main_i) then
@@ -1592,36 +1444,19 @@ begin
     end if;
   end process cart_output_pipeline_proc;
 
-  -- ---------------------------------------------------------------------------------------------
-  -- A quiet Expansion Port while the C64 is in reset (issue #233, doc/dev-kff2/STATUS.md)
+  -- Quiet port in reset (GitHub issue #233): in the cycles in which the core's reset is active, the port
+  -- shows the address $0000, /ROML, /ROMH, /IO1, /IO2 and R/W high, and a released data bus. PHI2, the dot
+  -- clock, BA, /RESET and /DMA go on as usual. On a busy port in reset the Kung Fu Flash 2 does not start
+  -- on R5/R6, and a held Kernal address would make a 1541 Ultimate with Kernal replacement answer.
   --
-  -- In hardware-slot mode, in the C64 cycles in which the core's reset is active, the address lines
-  -- show $0000 (what the CPU half of a reset cycle shows anyway), /ROML, /ROMH, /IO1, /IO2 and R/W
-  -- are high and the data bus is released. PHI2, the dot clock, BA, /RESET, the sensing of the
-  -- cartridge's lines and the handling of /DMA are not affected by this rule; during a DMA only
-  -- /ROML and /ROMH stay high. Without this rule the VIC-II keeps fetching in reset, so the address
-  -- bus, the data bus direction and, in Ultimax mode, /ROMH switch twice per cycle. The Kung Fu
-  -- Flash 2 holds the C64 in reset until it has measured 100 clean PHI2 periods and on an R5/R6 does
-  -- not finish that check on such a port; on the C128 core, whose port is static in reset, it does.
-  -- Likely cause, not proven (issue #233). The address is not held at its last value: after a reset
-  -- at READY that is a Kernal address, and a 1541 Ultimate with Kernal replacement probes, outside
-  -- Ultimax mode, every PHI2-high read of $E000-$FFFF with BA high, select or not.
+  -- cart_quiet samples reset_core_n in the tick in which PHI2 falls, the same tick in which fpga64_sid_iec
+  -- samples it. So the pins go quiet and come back at the edge into tick 1, where they change from one
+  -- cycle to the next anyway. cart_quiet_q is one tick later, in phase with the pins, and releases the
+  -- data bus.
   --
-  -- cart_quiet is the core's sampled reset: fpga64_sid_iec samples reset_n once per cycle, in the
-  -- tick in which PHI2 falls (CYCLE_CPUF), and cart_quiet_proc samples reset_core_n, the same input,
-  -- in the same tick, in every Expansion Port mode. Both change at the edge into tick 0. cart_quiet
-  -- gates the inputs of the pin-facing registers, so the pins go quiet and come back at the edge into
-  -- tick 1, the edge at which they change from the CPU half of one cycle to the VIC half of the next:
-  -- the last cycle before a reset and the first cycle after it appear on the port as complete as any
-  -- other. cart_quiet_q is one tick later, in phase with the pins, and releases the data bus. Both
-  -- start as '1', like the core's reset, and so do the registers: the port is quiet from the start.
-  --
-  -- The two samplers agree as long as the core is not paused: with pause_i = '1' PHI2 stops, so
-  -- cart_quiet keeps its value, while fpga64_sid_iec goes on sampling reset_n. A reset that begins
-  -- or ends during a pause would reach the port only with the first PHI2 fall after the pause. This
-  -- core never pauses the C64 (OPTM_PAUSE in config.vhd is false); whoever changes that has to give
-  -- cart_quiet_proc a sampling condition that does not depend on PHI2.
-  -- ---------------------------------------------------------------------------------------------
+  -- CAUTION: This agrees with the core only while PHI2 runs, and pause_i stops PHI2. This core never
+  -- pauses the C64 (OPTM_PAUSE in config.vhd is false). If you change that, sample without PHI2.
+  -- Details: doc/developers/expansion-port.md, section "Quiet port in reset"
   cart_quiet_proc : process (clk_main_i)
   begin
     if rising_edge(clk_main_i) then
@@ -1632,7 +1467,7 @@ begin
     end if;
   end process cart_quiet_proc;
 
-  -- Cartridge input ports are treated as asynchronuous to clk_main_i and must be registered to avoid metastability.
+  -- Cartridge input ports are treated as asynchronous to clk_main_i and must be registered to avoid metastability.
   -- From UG473 Chapter 1 we have this wonderful paragraph:
   --   The setup time of the block RAM address and write enable pins must not be violated.  Violating the address setup
   --   time (even if write enable is Low) can corrupt the data contents of the block RAM.
@@ -1657,106 +1492,21 @@ begin
     end if;
   end process cart_input_pipeline_proc;
 
-  -- ---------------------------------------------------------------------------------------------
-  -- Hardware DMA cartridges and the VIC-II (issue #259)
+  -- Genuine Commodore REUs (1700, 1764, 1750) are more picky than modern DMA cartridges. The MOS 8726 in
+  -- them wants to see a C64 that behaves like this (GitHub issue #259):
   --
-  -- Three things that a real C64 does and that the MOS 8726 REC in the Commodore 1700/1764/1750
-  -- REUs turned out to depend on. Modern DMA cartridges (REU Grande, RAD, TeensyROM, Ultimate)
-  -- are indifferent to all three, which is why they worked before:
+  --    1. The dot clock is a 50% square wave and its edges keep away from the edges of PHI2
+  --    2. BA goes high quickly when the VIC-II is done. The pull-up alone is too slow, so we drive it high
+  --    3. After BA went low the RAM still answers for up to three cycles ("grace cycles")
+  --    4. R/W, /IO1 and /IO2 are high when a DMA starts (we drive them, same reason as in 2)
   --
-  --   1. DOTCLK is a 50 % square wave on a real C64 and the REC derives its DRAM control timing
-  --      from it. The core's internal pixel enable (core_dotclk) is a single clk_main_i pulse,
-  --      i.e. a 25 % duty cycle, and its rising edge coincides with the falling edge of PHI2.
-  --      cart_dotclk_shape_proc turns it into a square wave (2 ticks high, 2 ticks low) and
-  --      places it so that both PHI2 edges sit one full clk_main_i tick away from the nearest
-  --      DOTCLK edge: PHI2 rises one tick after a DOTCLK falling edge and falls one tick after a
-  --      DOTCLK rising edge. The internal pixel enable is untouched.
+  -- cart_dotclk_shape_proc does 1, cart_dma_ba_proc decides 2 to 4, and handle_hardware_expansion_proc
+  -- drives the pins. 2 to 4 act only in hardware-slot mode while a cartridge pulls /DMA.
+  -- Details: doc/developers/expansion-port.md, sections "The dot clock", "DMA cartridges and the VIC-II"
+  -- and "The start of a DMA"
   --
-  --   2. The VIC-II drives BA actively high when it releases the bus. During a hardware DMA the
-  --      FPGA keeps the BA/R/W/IO1/IO2 transceiver in input mode to sense R/W, so after a VIC
-  --      stall the FPGA used to release BA from a driven low and the line crawled up through
-  --      its pull-up, right into the window in which the cartridge samples it. Now the FPGA
-  --      drives BA high for C_CART_BA_RECHARGE_TICKS before it hands the transceiver back to
-  --      input mode (cart_ba_recharge, cart_ba_drive_high). The VIC model releases BA at the
-  --      start of the VIC half of a cycle, for badlines and sprites alike, so this happens at
-  --      once and the cartridge sees a clean high long before PHI2 rises, like on a real C64;
-  --      the core serves the CPU half of that very cycle. Should BA ever rise at the very end of
-  --      the VIC half instead (a DMA write to $D011 can do that), the core serves only the next
-  --      cycle: then BA is kept low until that cycle starts and driven high at its beginning.
-  --      While the FPGA drives the transceiver, R/W is driven high, the fail-safe level (the
-  --      cartridge does not drive R/W in the VIC half, and a line left high after the release
-  --      can never turn a floating bus into a RAM write), and no RAM write is performed.
-  --
-  --   3. After BA drops, the REC keeps accessing the bus. A real C64 accepts this because the
-  --      VIC only takes the bus in the fourth BA-low cycle (AEC stays high in the CPU half of the
-  --      first three, the RAM answers; the VIC model does the same: baCnt, addrValid). Measured
-  --      (VICE x64sc, reu_clk_inc_post_write; dw/style's badoublewrite test; the test programs
-  --      of issue #259 on a 1764): after a write the REC performs one more counted access in the
-  --      first BA-low cycle, i.e. the next write of a fetch, or the next read of a swap, and then
-  --      stops. A read that is on the bus while BA is low is held like a 6510 holds a read cycle
-  --      with RDY low: the REC keeps it on the bus until the VIC takes it and latches the data of
-  --      every such cycle. For a stash or a verify this is the read of the next byte, which does
-  --      not count (stashes are never corrupted by stalls) and whose data the verify comparator
-  --      judges. For a swap it is the counted read of the first BA-low cycle, whose latch the REC
-  --      writes into the REU after the stall. One exception: if that read of a swap is the last
-  --      one of the transfer, the REC does not hold it. It writes the byte to the C64 in the
-  --      second BA-low cycle and the transfer is over (real C64s in VICE's test programs
-  --      REU/reutiming2, reference data f3, f4, g3, g4: such a transfer ends before the stall
-  --      does and stores the value of the first BA-low cycle; found on a 1764 by the C128 core,
-  --      eilers/c128Mega65 commit 76077dd). Where the FPGA releases the data bus in such a
-  --      cycle, the port pull-ups pull it to $FF within the cycle: every verify that a stall
-  --      interrupts then reports a FAULT on the first stalled byte (uniform $FF data never does,
-  --      the REU data stays intact, and serving the first BA-low cycle alone changes nothing),
-  --      and a swap stores $FF in the REU for the byte it read in the first BA-low cycle, while
-  --      the C64 receives the correct byte. cart_dma_ba_proc therefore raises core_dma_grace
-  --      after every served access except a swap's read (a read that follows a write: the REC
-  --      stops at once there, its next access is a write, and a served read could fight it):
-  --      fpga64_sid_iec grants the CPU half of each grace cycle and handle_hardware_expansion_proc
-  --      serves it in the cartridge's direction, told apart by the direction of the two
-  --      preceding served cycles. After a fetch's write: exactly one grace cycle, served as a
-  --      write, gated on the cartridge addressing the byte after the previous write (an idle
-  --      cartridge that merely leaves its last address on the bus is never served, and a fetch
-  --      to a fixed C64 address still loses this one write). After a read (stash, verify, the
-  --      first access of a session) and after a swap's write: C_CART_DMA_GRACE_RD_CYCLES = 3
-  --      grace cycles, the whole AEC window of a real C64, each served as a read with the read
-  --      data driven for whatever address the cartridge shows (a fixed-C64-address transfer
-  --      reads the same address again; read data driven at an idle cartridge harms nothing).
-  --      After a swap's write the second of these cycles can be the REC's last write instead
-  --      of a held read, and BA shares its transceiver direction with R/W, so the FPGA cannot
-  --      watch R/W while it drives BA low. In that one cycle it keeps off the data bus, lets
-  --      go of the transceiver for C_CART_DMA_SENSE_TICKS in the middle of PHI2 high, reads
-  --      R/W two ticks after the release (one tick is not safely enough for the transceiver
-  --      to turn around) and from that tick on drives the transceiver again, BA low and R/W
-  --      at the level it reads: a write goes to the RAM in the tick of every DMA write and
-  --      ends the grace; a held read gets its read data one tick later, which is later than
-  --      in the other grace cycles and does not need to be in time: the REC stores what it
-  --      latches in the third BA-low cycle. BA is without a driver for about 63 ns, in which
-  --      the 4.7 kOhm pull-up works against the transceiver's bus hold; how far the line
-  --      rises in that time depends on the board. So the two ticks lie where a REC is least
-  --      likely to look at BA: six ticks away from both PHI2 edges and between two rising
-  --      edges of the dot clock, one tick away from each, with the falling edge between them
-  --      one tick after the release (the C128 core lets go of BA for three ticks at this
-  --      point of the cycle on a MEGA65, with a 1764).
-  --      The grace ends early if BA rises before that.
-  --
-  --   4. On a real C64 the PLA and the address decoder drive /IO1 and /IO2 at all times. Here
-  --      they share the transceiver with BA and R/W, which is in input mode while a cartridge
-  --      has the bus. A REC takes the bus right after the CPU's write to its command register,
-  --      and if its /DMA arrives while the FPGA still drives that write at the pins (until two
-  --      ticks after PHI2 fell), releasing the transceiver at once would leave /IO2 and R/W
-  --      low, with nothing but the 4.7 kOhm pull-ups to raise them against the transceiver's
-  --      bus hold (the crawl of item 2), possibly into the PHI2 phase of the REC's first DMA
-  --      cycle, where a low /IO2 means a register access. So a DMA begins like a stall ends:
-  --      for C_CART_BA_RECHARGE_TICKS the FPGA keeps the transceiver and drives BA as the VIC
-  --      has it and R/W, /IO1 and /IO2 high, and only then lets go (cart_dma_ba_proc primes
-  --      cart_ba_recharge while no cartridge has the bus). No access that the core serves
-  --      falls into these ticks: a /DMA that fpga64_sid_iec takes at its second sampling
-  --      point, tick 9, is served from tick 16 of that cycle, and the transceiver is released
-  --      in tick 13 then.
-  --
-  -- 2, 3 and 4 are confined to c64_exp_port_mode_i(C_SIM_CRT) = '0' with /DMA asserted, 1 to the
-  -- DOTCLK pin. SIMCRT, SIMREU and non-DMA cartridges see no change apart from the dot clock.
-  -- ---------------------------------------------------------------------------------------------
+  -- 1. core_dotclk is a one-tick pulse whose rising edge comes with the falling edge of PHI2. Turn it into
+  -- a square wave of 2 ticks high and 2 ticks low, with every PHI2 edge one tick away from a dot clock edge.
   cart_dotclk_shape_proc : process (clk_main_i)
   begin
     if rising_edge(clk_main_i) then
@@ -1784,13 +1534,11 @@ begin
       end if;
 
       if c64_exp_port_mode_i(C_SIM_CRT) = '0' and cart_in_dma_n_q = '0' then
-        -- Remember what the cartridge did in its last served cycle (not during a grace cycle,
-        -- where the FPGA drives R/W itself) and in the one before. A served access arms the grace
-        -- cycles, except a read that follows a write (a swap's read: the REC stops at
-        -- once when BA drops after it, and the FPGA must not drive read data against the write
-        -- a DMA master of another make might perform there). The history is shifted in the
-        -- first tick of the served cycle, so from the second tick on core_dma_prev_* describe
-        -- the cycle before this one; the last tick decides.
+        -- History of the served cycles: core_dma_last_* is the last one, core_dma_prev_* the one before.
+        -- It shifts in the first tick of a served cycle, and the last tick decides. Grace cycles do not count
+        -- (the FPGA drives R/W there). Every served access arms the grace, except a read that follows a
+        -- write: that is the read of a swap, after which the REC stops at once, and read data driven in the
+        -- next cycle could fight the write of a DMA master that does not stop.
         if core_dma_cycle = '1' and core_ba = '1' and core_dma_grace = '0' then
           if core_dma_cycle_q = '0' then          -- first tick of a served cycle: shift the history
             core_dma_prev_we    <= core_dma_last_we;
@@ -1802,11 +1550,9 @@ begin
           core_dma_grace_armed  <= (not cart_in_rw_q) or not (core_dma_prev_valid and core_dma_prev_we);
         end if;
 
-        -- 3. BA dropped right after a served access: keep serving the cartridge, as reads for
-        --    C_CART_DMA_GRACE_RD_CYCLES cycles after a read (stash, verify, or the first access of
-        --    a session) and after a write that followed a read (a swap, whose next access is a
-        --    read that the REC holds like any other, or follows with its last write), as one
-        --    write after a write that followed a write (a fetch).
+        -- 3. BA fell right after a served access: start the grace. Three reads after a read (stash, verify)
+        --    and after a write that followed a read (swap), one write after a write that followed a write
+        --    (fetch)
         if core_ba = '0' and core_ba_q = '1' and core_dma_grace_armed = '1' then
           core_dma_grace       <= '1';
           core_dma_grace_cnt   <= 0;
@@ -1816,16 +1562,12 @@ begin
           core_dma_sense_rd    <= '0';
           core_dma_grace_armed <= '0';
         end if;
-        -- The second grace cycle after a swap's write (core_dma_sense_cyc): the REC holds its read,
-        -- or it writes, if that read was the last one of its transfer. The FPGA cannot sense R/W
-        -- while it drives BA (one transceiver direction for both), so it releases the transceiver
-        -- for C_CART_DMA_SENSE_TICKS in the middle of PHI2 high (core_dma_sense_rel). In the tick
-        -- after them cart_in_rw_q holds the cartridge's R/W, read two ticks after the release:
-        -- from that tick on (core_dma_sense_dec) the transceiver is driven again, with R/W at the
-        -- level of cart_in_rw_q, which from then on reads back what the FPGA drives. One tick
-        -- later the direction is registered for the data bus and for the end of the grace
-        -- (core_dma_sense_rd, core_dma_sense_wr). Each port function depends on one registered
-        -- flag at a time, so that the transceiver controls change without decode glitches.
+        -- The second grace cycle after a swap's write (core_dma_sense_cyc): the REC holds its read, or it
+        -- writes its last byte. BA and R/W share one direction pin, so release the transceiver for
+        -- C_CART_DMA_SENSE_TICKS in the middle of PHI2 high (core_dma_sense_rel), then drive it again with
+        -- R/W at the level that was read (core_dma_sense_dec). One tick later the direction is registered
+        -- (core_dma_sense_rd, core_dma_sense_wr), so that every port function depends on one register only.
+        -- Details: doc/developers/expansion-port.md, section "The last write of a swap"
         if core_dma_grace = '1' and core_dma_sense_cyc = '1' then
           if cart_phi_low_cnt = C_CART_DMA_SENSE_TICK - 1 then
             core_dma_sense_rel <= '1';
@@ -1837,12 +1579,9 @@ begin
             core_dma_sense_rd  <= cart_in_rw_q;
           end if;
         end if;
-        -- ... which ends with the served DMA cycle for a write, after C_CART_DMA_GRACE_RD_CYCLES
-        -- served cycles for a read (the VIC takes the bus in the next one), or as soon as BA rises
-        -- (never within a VIC stall, which keeps BA low for at least three cycles). Grace reads
-        -- count as a served read for the history (the swap continues with a write); after a grace
-        -- write core_dma_last_we stays set, the fetch continues with writes; a write found in
-        -- the second grace cycle after a swap's write ends the grace as a write after a read.
+        -- End of the grace: after the one write, after C_CART_DMA_GRACE_RD_CYCLES reads (the VIC-II takes
+        -- the bus in the next cycle), or when BA rises. Then the grace goes into the history: the reads as
+        -- one read, a write found in the sense cycle as a write after a read.
         if core_dma_grace = '1' then
           v_grace_end := false;
           if core_ba = '1' then
@@ -1886,11 +1625,8 @@ begin
           cart_ba_drive_high   <= '0';
           cart_ba_recharge_cnt <= 0;
         elsif cart_ba_recharge = '1' then
-          -- ... and then high for C_CART_BA_RECHARGE_TICKS: at once when the VIC released BA in
-          -- its own half of the cycle (the normal case: the core serves the CPU half of this very
-          -- cycle, and the cartridge sees BA high long before PHI2 rises, like on a real C64),
-          -- otherwise (BA released at the very end of the VIC half, which the core serves only
-          -- one cycle later) at the start of the first served DMA cycle
+          -- ... and then high for C_CART_BA_RECHARGE_TICKS: at once if the VIC-II released BA in its own
+          -- half of the cycle (the normal case), otherwise at the start of the first served DMA cycle
           if (core_ba_q = '0' and cart_phi_low_cnt <= 15) or (core_dma_cycle = '1' and core_dma_cycle_q = '0') then
             cart_ba_drive_high <= '1';
           end if;
@@ -1920,9 +1656,7 @@ begin
         core_dma_last_valid  <= '0';
         core_dma_prev_we     <= '0';
         core_dma_prev_valid  <= '0';
-        -- 4. No cartridge on the bus: keep the recharge primed, so that the first ticks of a
-        --    DMA are spent like the ticks after a stall, with the transceiver driven: BA as the
-        --    VIC has it, R/W, /IO1 and /IO2 high. See the comment block above.
+        -- 4. No cartridge on the bus: keep the recharge primed, so that a DMA starts like a stall ends
         cart_ba_recharge     <= '1';
         cart_ba_drive_high   <= core_ba;
         cart_ba_recharge_cnt <= 0;
@@ -1933,12 +1667,12 @@ begin
   -- Handle signals that go to the Expansion Port hardware
   handle_hardware_expansion_proc : process (all)
   begin
-    -- C64 Expansion Port (aka Cartridge Port) control lines
+    -- C64 Expansion Port (aka Cartridge Port) control lines. The board tops turn the *_oe_o into:
     -- *_en is low active else tri-state high impedance
     -- *_dir=1 means FPGA->Port, =0 means Port->FPGA
 
-    -- Tristate all expansion port drivers that we can directly control
-    -- @TODO: As soon as we support modules that can act as busmaster, we need to become more flexible here
+    -- Tristate all expansion port drivers that we can directly control. Hardware-slot mode switches them
+    -- on below, and lets go of them while a DMA cartridge pulls /DMA.
     cart_ctrl_oe_o  <= '0';
     cart_addr_oe_o  <= '0';
     cart_data_oe_o  <= '0';
@@ -1948,7 +1682,7 @@ begin
     cart_en_o       <= '1';
 
     -- For the time being, we are treating GAME, EXROM, NMI and IRQ as READ-ONLY on all board revisions at all times
-    -- @TODO: As soon as we support more sophisticted modules, we need to become more flexible here, too
+    -- @TODO: As soon as we support more sophisticated modules, we need to become more flexible here, too
     cart_game_oe_o  <= '0';
     cart_exrom_oe_o <= '0';
     cart_nmi_oe_o   <= '0';
@@ -1963,12 +1697,11 @@ begin
     -- Bi-directional reset handling:
     -- The "zero" here is (similar to above) just the deactivated output in non-hardware cartridge mode.
     -- As soon as hardware cartridge mode is on, we will switch back and forth between READ and WRITE.
-    -- On R3/R3A boards, we will never be able to read, because the driver is uni-directional output-only.
-    -- This fact is mitigated by top_mega65-r3.vhd setting cart_in_reset_n_q to '1' and therefore we are always
-    -- "reading" the situation "no reset from the cartridge" on R3/R3A boards.
-    -- But on R5/R6 and newer boards, we will be able to sense the reset from the cartridge and therefore we will
-    -- not need cartridge_heuristics_inst and handle_cartridge_triggered_resets. Instead, cartridges like the EF3
-    -- and the KFF "are just working" on these newer boards.
+    -- On R3/R3A and R4 boards, we will never be able to read, because the driver is uni-directional
+    -- output-only. The board tops tie cart_reset_i to '1' there, and therefore we are always "reading" the
+    -- situation "no reset from the cartridge". But on R5/R6 boards, we are able to sense the reset from the
+    -- cartridge and therefore we do not need cartridge_heuristics_inst and
+    -- handle_cartridge_triggered_resets_proc. Instead, cartridges like the EF3 and the KFF "are just working".
     cart_reset_oe_o <= '0';
 
     -- Default values for all signals
@@ -2024,6 +1757,8 @@ begin
       -- We also need to ensure that we are not transmitting any reset that comes from the cartridge
       -- itself, because in such a case the cartridge wants to reset the C64 but does not want to be reset by the C64,
       -- which is why we use reset_core_int_n instead of reset_core_n.
+      -- CAUTION: With reset_core_n, R5/R6 would read their own /RESET back and hold the C64 in reset for ever
+      -- (see combined_reset_proc).
       cart_reset_o    <= reset_core_int_n when cart_reset_counter = 0 and cart_res_flckr_ign = 0 else '1';
       cart_reset_oe_o <= not cart_reset_o;
 
@@ -2034,11 +1769,7 @@ begin
       cart_ba_o       <= core_ba;
 
       -- ...but use registered versions of address, ROML, ROMH, IO1, IO2 and RW to avoid glitches.
-      -- ROML, ROMH, IO1 and IO2 come from registers of their own (cart_pin_*_n_q), so that the select
-      -- of a CPU access is asserted one tick after its address.
-      --
-      -- See comment block before cart_output_pipeline_proc to understand the separation
-      -- of unregistered and registered signals here.
+      -- The four selects come from a second register each, see cart_output_pipeline_proc.
       cart_a_o        <= cart_out_a_q;      -- Ultimax override is baked in via cart_out_a
       cart_roml_o     <= cart_pin_roml_n_q;
       cart_romh_o     <= cart_pin_romh_n_q;
@@ -2059,16 +1790,10 @@ begin
       -- Switch the data lines bi-directionally so that the CPU can also
       -- write to the cartridge, e.g. for bank switching.
       --
-      -- Envelope on the level-shifter direction (cart_data_oe_o) AND on the outgoing
-      -- write data (cart_d_o): the live decode opens the cart-read / cart-write window
-      -- one clk_main_i tick before the cart pins R/W and A0..A15 update and two ticks
-      -- before /ROML, /ROMH, /IO1 or /IO2 is asserted, and the registered decode keeps
-      -- it open until the pins update again (the edge into tick 1, at which the selects
-      -- rise). That gives the cart "release early" / "drive early" at the leading edge
-      -- of an access (a bus-settle margin before /ROML asserts) and "hold late" at the
-      -- trailing edge (the FPGA drives the data bus again only at the edge at which
-      -- /ROML rises). Also kills combinational-glitch propagation onto F_DATA_DIR for
-      -- the same reason the strobe pipeline kills it onto the strobes.
+      -- The live decode cart_out_sel opens the window one tick before address and R/W change at the pins,
+      -- the registered cart_out_sel_q keeps it open until they change again: the FPGA lets go of the bus
+      -- early for a read, and drives the byte of a write early and until the select rises.
+      -- Details: doc/developers/expansion-port.md, section "Writes and the data bus"
 
       if cart_in_dma_n_q = '0' then
         -- When changing to DMA mode, we first set the FPGA pins to input (tristate)
@@ -2086,13 +1811,8 @@ begin
         cart_data_oe_o <= cart_in_rw_q;
 
         if core_ba = '0' and core_dma_grace = '1' then
-          -- Issue #259: grace cycle(s) after a served cartridge access, the part of a VIC stall in
-          -- which a real C64 still answers the bus (AEC high). The MOS 8726 REC still accesses the
-          -- bus there: the next write of a fetch in the first BA-low cycle, or a read that it
-          -- holds through the first three (the next read of a stash or a verify, or the read a
-          -- swap performs in the first one; see comment block at cart_dma_ba_proc). Serve it in
-          -- the cartridge's own direction, and drive R/W like the cartridge does, so there is no
-          -- bus fight.
+          -- Grace cycle (GitHub issue #259, see cart_dma_ba_proc): BA is low, but a real C64 still answers
+          -- the bus. Serve the cartridge in its own direction and drive R/W like the cartridge does.
           cart_ctrl_oe_o <= '1';
           cart_ba_o      <= '0';
           cart_io1_o     <= '1';
@@ -2100,23 +1820,13 @@ begin
           core_dma_we    <= '0';
           cart_data_oe_o <= '0';
           if core_dma_grace_rd = '1' then
-            -- stash, verify, swap: the cartridge reads, in this and in the next grace cycles.
-            -- Drive the read data (cart_d_o carries core_dma_din for the address the cartridge
-            -- shows, see above) without an address gate: a fixed-C64-address transfer reads the
-            -- same address again, and read data driven at an idle cartridge harms nothing.
+            -- stash, verify, swap: drive the read data for whatever address the cartridge shows (no
+            -- address gate: read data driven at an idle cartridge harms nothing)
             cart_rw_o      <= '1';
             cart_data_oe_o <= '1';
             if core_dma_sense_cyc = '1' then
-              -- The second grace cycle after a swap's write. The REC holds the read of the first
-              -- BA-low cycle here, unless that read was the last one of its transfer: then it
-              -- writes the byte in this cycle and the transfer is over (see comment block at
-              -- cart_dma_ba_proc). So the data bus is left to the cartridge, the transceiver is
-              -- released for C_CART_DMA_SENSE_TICKS to sense R/W, and from the tick after them
-              -- the cycle is served in the direction that cart_in_rw_q shows: BA low again and
-              -- R/W driven at that level (cart_in_rw_q then reads back the FPGA's own drive and
-              -- keeps it), a write reaches the RAM like any DMA write, a held read gets its data
-              -- one tick later for the rest of the cycle (the REC latches again in the third
-              -- BA-low cycle, which is served as a read from its start).
+              -- The second grace cycle after a swap's write: keep off the data bus, release the transceiver
+              -- for C_CART_DMA_SENSE_TICKS to sense R/W, then serve the cycle in the direction that was read
               cart_ctrl_oe_o <= not core_dma_sense_rel;
               cart_data_oe_o <= core_dma_sense_rd;
               if core_dma_sense_dec = '1' then
@@ -2125,9 +1835,8 @@ begin
               end if;
             end if;
           else
-            -- fetch: accept the write of the next byte. The same address gate keeps an idle
-            -- cartridge (bus-held previous address) from writing stale data into RAM; a fetch to
-            -- a fixed C64 address therefore still loses this one write, as before.
+            -- fetch: accept only the write of the next byte. An idle cartridge leaves its last address on
+            -- the bus and must not write stale data into the RAM.
             cart_rw_o <= '0';
             if cart_in_a_q = core_dma_last_addr_p1 then
               core_dma_we <= '1';
@@ -2138,13 +1847,9 @@ begin
           -- Due to a hardware limitation, we can not do both at the same time. Fortunately, we don't need to,
           -- since when BA is to be driven low, we don't care about the RW signal.
           -- When VIC needs the bus, set cartridge signals to safe values.
-          -- Issue #259: after the stall the same branch drives BA actively HIGH for
-          -- C_CART_BA_RECHARGE_TICKS (cart_ba_recharge, cart_ba_drive_high, see comment block at
-          -- cart_dma_ba_proc). As long as the FPGA drives the transceiver, cart_in_rw_q only
-          -- reads back our own level, so the RAM write enable is forced off explicitly.
-          -- BA is never driven high against the VIC: when a stall begins while a DMA is being
-          -- handed over, cart_ba_drive_high (primed with core_ba while no cartridge has the bus,
-          -- cleared one tick after BA fell) is one tick behind.
+          -- The same branch drives BA high for a few ticks after a stall and at the start of a DMA
+          -- (cart_ba_drive_high, see cart_dma_ba_proc), but never while core_ba is low: no fight with the
+          -- VIC-II. cart_in_rw_q then reads back our own R/W, so there is no RAM write.
           cart_ctrl_oe_o <= '1';
           cart_ba_o      <= cart_ba_drive_high and core_ba;
           cart_io1_o     <= '1';
@@ -2175,6 +1880,8 @@ begin
     end if;
   end process handle_hardware_expansion_proc;
 
+  -- What the core sees of the Expansion Port: /GAME, /EXROM, /IRQ, /NMI, the DMA request and the I/O read
+  -- path (core_io_*). The simulated REU and RR-Net win the reads in their windows.
   handle_cores_expansion_port_signals_proc : process (all)
     variable core_dma_v : std_logic;
   begin
@@ -2342,11 +2049,9 @@ begin
       busy_o         => cart_heur_busy
     ); -- cartridge_heuristics_inst
 
-  -- Turbo mode (issue #87): the EF3 detection expects one CPU access per 1 MHz cycle
-  -- (see cartridge_heuristics.vhd), so the turbo mode pauses while a detection is in progress, i.e. for a
-  -- few microseconds after a write to $DE00 while a 16K cartridge is in the expansion port. This applies
-  -- only where the detection is used: in hardware-cartridge mode on the boards that need
-  -- handle_cartridge_triggered_resets_proc (R3/R3A/R4).
+  -- Turbo mode (GitHub issue #87): the EF3 detection expects one CPU access per 1 MHz cycle, so the turbo
+  -- pauses while a detection runs (a few microseconds after a write to $DE00 in 16K mode). Only where the
+  -- detection is used: hardware-slot mode on R3/R3A and R4.
   turbo_ef3_pause <= cart_heur_busy when (G_BOARD = "MEGA65_R3" or G_BOARD = "MEGA65_R4") and
                                          c64_exp_port_mode_i(C_SIM_CRT) = '0' else '0';
 
@@ -2386,9 +2091,9 @@ begin
         if cart_is_an_ef3 = '1' and c64_ram_we = '1' and cart_out_io1_n = '0' and c64_ram_addr_o = x"DE0F" then
           -- Modes that lead to a reset: https://gitlab.com/easyflash/easyflash3-core/-/blob/master/src/ef3.vhdl#L695
           -- We are deliberately not supporting the Kernal mode x"02" of the EF3, because in Kernal mode, the EF3 manipulates the address line A14.
-          -- While we could emulate the behavior on our side of the transciever, the problem is, that the transciever and the EF3 would fight" against
+          -- While we could emulate the behavior on our side of the transceiver, the problem is, that the transceiver and the EF3 would "fight" against
           -- each other: There might be situations where the core sets A14 to zero while the EF3 sets it to one and this "fight" would lead to quite
-          -- some current flowing which might damage either the MEGA65's transciever or the EF3's CPLD or other logic parts.
+          -- some current flowing which might damage either the MEGA65's transceiver or the EF3's CPLD or other logic parts.
           if c64_ram_data_o = x"00" or c64_ram_data_o = x"04" or c64_ram_data_o = x"05" or c64_ram_data_o = x"07" then
             cart_reset_counter <= C_EF3_RESET_LEN;
             cart_res_flckr_ign <= 2; -- avoid a short cart_reset_o after cart_reset_counter reached zero
@@ -2442,12 +2147,9 @@ begin
   -- Simulated Cartridge
   --------------------------------------------------------------------------------------------------
 
-  -- The freezer key (configurable via kb_sc_freeze_i, default F9, GitHub issue #142) only reaches
-  -- cartridge_inst if the simulated cartridge has a freeze button, i.e. for the cartridge types that
-  -- cartridge.vhd implements freezing for: 1 = Action Replay, 3 = Final Cartridge III and
-  -- 20 = Super Snapshot V5. For every other type cartridge.vhd would answer the freezer key with a
-  -- plain NMI, which is the job of the Restore key. The Restore key path is unchanged: it always
-  -- creates an NMI without entering the freezer (suppress_freeze_i).
+  -- The freezer key (kb_sc_freeze_i, default F9, GitHub issue #142) only reaches cartridge_inst for the types
+  -- with a freeze button: 1 = Action Replay, 3 = Final Cartridge III, 20 = Super Snapshot V5. For the other
+  -- types cartridge.vhd would turn it into a plain NMI, which is the job of the Restore key.
   crt_is_freezer <= '1' when to_integer(unsigned(cartridge_id_i)) = 1 or
                              to_integer(unsigned(cartridge_id_i)) = 3 or
                              to_integer(unsigned(cartridge_id_i)) = 20 else
@@ -2461,15 +2163,12 @@ begin
   -- to the neutral state. Due to the fact, that sw_cartridge_wrapper uses a soft reset to
   -- make sure the C64 starts the cartridge, we must not reset cartridge_inst on soft reset.
   --
-  -- cart_soft_reset is OR'd into cart_loading_i (NOT into rst_i): on OSM-driven soft resets
-  -- this re-runs the global init block AND the per-cart case-arm's cart_loading_i='1'
-  -- sub-clause, leaving cartridge_inst in the cart's autostart configuration. Using rst_i
-  -- would leave exrom_o=1/game_o=1 (no cart visible) because the rst_i block sits AFTER
-  -- the case statement and last-assignment-wins. Required for bank-switched carts.
-  --
-  -- Additionally we are outputting cart_soft_reset via cart_soft_reset_o, so that in mega65.vhd
-  -- we can trigger a bank 0 cache reload in i_sw_cartridge_wrapper so that the CBM80 signature
-  -- can be seen after the OSM-driven reset.
+  -- So cart_soft_reset (reset button, Shell, PAL/NTSC switch) goes into cart_loading_i and not into
+  -- rst_i: every cartridge type then takes its start configuration again. rst_i would leave EXROM and
+  -- GAME high (no cartridge), because its block sits after the case statement in cartridge.vhd.
+  -- mega65.vhd gets cart_soft_reset as well (cart_soft_reset_o): the cacher starts from scratch and
+  -- loads bank 0 again, so that the Kernal sees the CBM80 signature after the reset.
+  -- Details: doc/developers/simulated-cartridges.md, section "Resets"
   cartridge_inst : entity work.cartridge
     port map (
       clk_i          => clk_main_i,
@@ -2500,27 +2199,12 @@ begin
       nmi_ack_i      => core_nmi_ack
     ); -- cartridge_inst
 
-  -- The RAM of the Action Replay (cartridge type 1, GitHub issue #69)
-  --
-  -- The cartridge has one RAM of 8 kB. Its own decoder (an 82S129 PROM that sees A13 to A15, /IO2, three
-  -- bits of the register $DE00 and the freeze flip-flop) selects it, not the PLA of the C64, and it does not
-  -- care who drives the bus. While the RAM is switched on (bit 5 of $DE00, which is crt_roml_we for this
-  -- cartridge type):
-  --   * It answers at $8000-$9FFF and at $DF00-$DFFF, and $DF00-$DFFF is the page $1F00-$1FFF of the RAM,
-  --     i.e. the same bytes as $9F00-$9FFF. The software of the cartridge relies on that: with its fastloader
-  --     installed, a LOAD stores the ROM bank that it has to return to through $DFB9 and executes that byte
-  --     as the operand of an "LDA #" at $9FB8.
-  --   * It takes every write to $8000-$9FFF and to $DF00-$DFFF, whatever the mode of the cartridge is. Outside
-  --     of Ultimax mode the PLA does not select ROML for a write (the byte goes to the RAM of the C64, too),
-  --     so core_roml cannot be the condition for these writes.
-  -- The RAM is cartridge_ram in sw_cartridge_wrapper.vhd. Its address is the low 13 bits of the address bus
-  -- ($1Fxx for an access to $DFxx) below the bank crt_bank_lo_o: cartridge.vhd selects bank 0 with every
-  -- write to $DE00 that switches the RAM on. The read side is in cpu_data_in_proc. crt_addr_roml looks at
-  -- the address bus of the core, which also carries the addresses of the VIC-II and of a DMA; c64_ram_we
-  -- makes a write of it, so a DMA write (simulated REU) to these areas lands in the RAM of the cartridge,
-  -- too, as it would with the real one. The schematic of the cartridge:
-  -- https://www.zimmers.net/anonftp/pub/cbm/schematics/cartridges/c64/freezer/MK.gif
-  -- The record with the table of the PROM and the known corner cases: doc/dev-actionreplay/STATUS.md
+  -- Action Replay (cartridge type 1): The cartridge decodes its 8 kB of RAM (cartridge_ram in
+  -- sw_cartridge_wrapper.vhd) by itself and does not ask the PLA. As soon as the RAM is switched on via
+  -- $DE00, it is visible at $8000-$9FFF and the last page of it additionally at $DF00-$DFFF. And it takes
+  -- every write to these areas, no matter which mode the cartridge is in, so we cannot use core_roml as the
+  -- condition. The fastloader of the cartridge depends on all of this (GitHub issue #69).
+  -- Details: doc/developers/simulated-cartridges.md, section "Action Replay"
   crt_ar_ram      <= crt_roml_we when to_integer(unsigned(cartridge_id_i)) = 1 else '0';
   crt_addr_roml   <= '1' when c64_ram_addr_o(15 downto 13) = "100" else '0';
 
@@ -2534,14 +2218,11 @@ begin
   -- Generate video output for the M2M framework
   --------------------------------------------------------------------------------------------------
 
-  -- The M2M framework needs the signals vga_hblank_o, vga_vblank_o, and vga_ce_o.
-  -- video_sync counts one dot per four clk32 cycles and follows c64_ntsc_i (like MiSTer's c64.sv):
-  --    PAL : 504 dots per line, 312 lines; hsync pulse shortened to 4.821 us (period 63.94 us);
-  --          cropped to 382x270 via hblank and vblank
-  --    NTSC: 520 dots per line, 263 lines; hsync pulse shortened to 4.644 us (period 63.56 us);
-  --          cropped to 404x250 via hblank and vblank (MiSTer: "NTSC mode has 250 visible lines only")
-  -- These numbers are measured by CORE/vhdl/test/tb_ntsc/run.sh video (real VIC-II plus video_sync).
-  -- wide stays '0': MiSTer sets it only for 600 and 800 line HDMI modes with vertical crop.
+  -- The M2M framework needs the signals video_hblank_o, video_vblank_o, and video_ce_o.
+  -- video_sync shortens the hsync pulse of the VIC-II and crops the picture like MiSTer's c64.sv:
+  -- PAL 382 x 270, NTSC 404 x 250 visible pixels. wide stays '0': MiSTer sets it only for its 600 and
+  -- 800 line HDMI modes with vertical crop.
+  -- Details: doc/developers/video.md, section "The picture that leaves the C64"
   --
   -- IMPORTANT: For the C64 core, we need to use the video_sync component that is located in
   -- "C64_MiSTerMEGA65/rtl/video_sync.vhd" and NOT the version that is located in the M2M framework.
@@ -2671,23 +2352,15 @@ begin
     end if;
   end process audio_processing_proc;
 
-  -- Stereo Mix (issue #247): crossfeed for the hard-panned stereo SID setups, which
-  -- can be tiring on headphones. The arithmetic is that of aud_mix_top in MiSTer's
-  -- sys/audio_out.sv, i.e. what MiSTer's C64 core offers as "Stereo Mix" (there,
-  -- pre_in is the halved opposite channel, so the shift amounts below already
-  -- include that halving):
+  -- Stereo Mix (GitHub issue #247): crossfeed for stereo SID setups, which are tiring on headphones. This
+  -- is the arithmetic of aud_mix_top in MiSTer's sys/audio_out.v (its pre_in is the halved opposite
+  -- channel, so the shifts below already contain that halving):
   --   "00" Full Stereo   (MiSTer "None"): no mix
   --   "01" Wide Stereo   (MiSTer "25%"):  87.5% own side + 12.5% opposite side
   --   "10" Narrow Stereo (MiSTer "50%"):  75% / 25%
   --   "11" Mono          (MiSTer "100%"): 50% / 50%
-  -- Every blend is a weighted average whose weights sum to one, so it cannot clip:
-  -- even with the rounding of the shifts the result stays within the signed 16-bit
-  -- range, and the 17-bit intermediate plus clamp16 (MiSTer's output clamp) are a
-  -- guard only. A mono SID setup
-  -- drives both channels with the same signal, which Full, Wide and Narrow pass
-  -- through unchanged and Mono changes by one LSB at most, so the setting is only
-  -- audible with a stereo SID. Registered on the main clock in front of the
-  -- master volume; the extra cycle of latency is inaudible.
+  -- The weights of each blend add up to one, so it cannot clip; clamp16 is only a guard.
+  -- Details: doc/developers/audio.md, section "Stereo Mix"
   audio_stereo_mix_proc : process (clk_main_i)
     variable l, r   : signed(16 downto 0);
     variable lm, rm : signed(16 downto 0);
@@ -2727,13 +2400,9 @@ begin
     end if;
   end process audio_stereo_mix_proc;
 
-  -- Apply the OSM master-volume attenuation to the final mix. Registered on the
-  -- main clock so Vivado maps the two 16x17 products to pipelined DSP48 slices;
-  -- the one-cycle latency (~32 ns) is inaudible. At 100% (Q15 gain 0x8000) the
-  -- multiply is bit-transparent, and the gain is always <= 1.0 so the result can
-  -- never clip. This is the single point that feeds both the HDMI and the analog
-  -- audio path, so the slider (and the Stereo Mix in front of it) works
-  -- identically on both outputs.
+  -- Apply the master volume (C_VOL_LUT) to the final mix. Registered, so that Vivado maps the two products
+  -- into DSP48 slices. At 100% the multiply is bit-transparent, and the gain is never above 1.0, so the
+  -- result cannot clip. This is the one point that feeds both the HDMI and the analog audio output.
   audio_volume_proc : process (clk_main_i)
     variable gain   : signed(16 downto 0);
     variable prod_l : signed(32 downto 0);
@@ -2771,12 +2440,8 @@ begin
     hw_iec_clk_n_in  <= '1';
     hw_iec_data_n_in <= '1';
 
-    -- SRQ: on a real C64 this line is connected to the cassette read line and feeds CIA1's /FLAG pin,
-    -- generating an IRQ on falling edges. The C64 itself never drives SRQ (it only senses it), so we
-    -- keep the output driver disabled and only read iec_srq_n_i. Some IEC devices use SRQ to interrupt
-    -- the C64 (e.g. the Meatloaf modem emulation), so we route the (synchronized) input to CIA1 /FLAG
-    -- via hw_iec_srq_n_in below. Default '1' (inactive) when the hardware IEC port is not enabled.
-    -- See https://github.com/MJoergen/C64MEGA65/issues/219
+    -- SRQ: the C64 only senses it and never drives it. It goes to /FLAG of CIA 1 (see cass_read of
+    -- fpga64_sid_iec_inst). Default '1' (inactive) when the hardware IEC port is not enabled.
     iec_srq_en_o     <= '0';
     iec_srq_n_o      <= '1';
     hw_iec_srq_n_in  <= '1';
@@ -2809,10 +2474,8 @@ begin
     end if;
   end process handle_hardware_iec_proc;
 
-  -- 2-FF synchronizer for the asynchronous IEC SRQ pin into the main clock domain.
-  -- We deliberately do NOT debounce: SRQ feeds CIA1's edge-triggered /FLAG pin and debouncing
-  -- could swallow short but legitimate pulses. The ~2 cycle latency (~63 ns) is irrelevant
-  -- compared to the C64's ~1 us CPU cycle. See https://github.com/MJoergen/C64MEGA65/issues/219
+  -- 2-FF synchronizer for the SRQ pin. No debouncing: /FLAG of CIA 1 reacts to edges, and a filter could
+  -- swallow short pulses (GitHub issue #219).
   iec_srq_sync_proc : process (clk_main_i)
   begin
     if rising_edge(clk_main_i) then
@@ -2825,9 +2488,7 @@ begin
   -- Turbo mode "Smart": disk-activity detector (issue #87)
   --------------------------------------------------------------------------------------------------
 
-  -- 2-FF synchronizer for the clock line of the hardware IEC port, used only by the detector below.
-  -- hw_iec_clk_n_in is the asynchronous pin iec_clk_n_i while the hardware IEC port is enabled and
-  -- '1' otherwise (handle_hardware_iec_proc).
+  -- 2-FF synchronizer for the clock line of the hardware IEC port, only for the detector below
   hw_iec_clk_sync_proc : process (clk_main_i)
   begin
     if rising_edge(clk_main_i) then
@@ -2836,15 +2497,12 @@ begin
     end if;
   end process hw_iec_clk_sync_proc;
 
-  -- Same semantics as disk_access in MiSTer's c64.sv: every edge of an IEC clock line sets
-  -- turbo_disk_access and restarts a 0.5 s timer (clk_main_speed_i / 2 cycles of clk_main_i); when the
-  -- timer has expired, turbo_disk_access returns to '0'. While it is '1', the Smart mode runs at 1 MHz
-  -- (see core_turbo_mode), so that loading from disk keeps working.
-  -- Watched lines: c64_iec_clk_out (C64 -> bus), c64_iec_clk_in (simulated drives -> C64) and the
-  -- clock line of the hardware IEC port (real drives); there is no parallel cable (PARPORT => 0).
-  -- The detector is independent of the C64 resets. Its internal state lives in process variables and
-  -- the marker lines must stay as they are: the testbench in CORE/vhdl/test/tb_turbo/ extracts the
-  -- process between them and fails if its copy differs.
+  -- Like disk_access in MiSTer's c64.sv: every edge of an IEC clock line sets turbo_disk_access and restarts
+  -- a 0.5 s timer. While it is '1', Smart runs at 1 MHz (see core_turbo_mode), so that loading works.
+  -- Watched: the clock line of the C64, the one of the simulated drives and the one of the hardware IEC
+  -- port. The detector does not depend on any reset.
+  -- CAUTION: Keep the marker lines. CORE/vhdl/test/tb_turbo cuts the process out between them and fails
+  -- if its copy differs.
   -- [turbo_smart_iec_detector begin]
   turbo_smart_iec_detector_proc : process (clk_main_i)
     variable clk_out_prev : std_logic := '1';
@@ -2876,24 +2534,14 @@ begin
   iec_par_stb_in  <= '0';
   iec_par_data_in <= (others => '0');
 
-  -- Per-drive mode decode (issues #90 and #93). Everything in this block is in the main
-  -- clock domain (drive_mode_i is derived from CDC-d OSM bits in mega65.vhd).
-  --
-  -- The reset equation implements all four "Drive Settings" states and thereby the MiSTer
-  -- options "P2oPQ,Enable Drive #8,If Mounted,Always,Never;" (c64.sv:228-231, reset wiring
-  -- c64.sv:1076-1080), plus our "Internal 1581" state:
-  --   * "Disk Image: If mounted": the drive runs only while an image is mounted (this was
-  --     the only implemented behavior before V6/issue #93).
-  --   * "Disk Image: Always": the drive also runs unmounted and answers on the IEC bus
-  --     like a real drive without a disk inserted.
-  --   * "Internal 1581": the drive is backed by the REAL internal mechanism, so there is
-  --     no disk image to mount -- the drive must run unmounted (issue #90). Without this
-  --     exception the drive (and with it the forced-active 1581 engine inside iec_drive.sv)
-  --     would stay in reset until a D81 image is mounted, making the physical drive dead.
-  --   * "Off" (MiSTer's "Never"): the drive is held in reset permanently. A drive in reset
-  --     is provably inert on the AND-wired IEC bus (c1541_multi.sv/c1581_multi.sv drive
-  --     their outputs to '1' while in reset), so its device number stays free, e.g. for a
-  --     real drive or an SD2IEC on the hardware IEC port.
+  -- Reset of each drive from its "Drive Settings" (GitHub issues #90 and #93). This is MiSTer's option
+  -- "Enable Drive #8: If Mounted, Always, Never" plus our "Internal 1581":
+  --   Disk Image: If mounted   the drive runs only while an image is mounted
+  --   Disk Image: Always       the drive also runs without an image, like a real drive without a disk
+  --   Internal 1581            the drive runs without an image, because it uses the real floppy drive
+  --   Off                      held in reset. A drive in reset releases the IEC lines, so its device number
+  --                            is free for a real drive or an SD2IEC on the hardware IEC port
+  -- Details: doc/developers/drives.md, section "Drive modes and resets"
 
   iec_drv_reset_gen : for i in 0 to G_VDNUM - 1 generate
     drv_mode_if_mounted(i) <= '1' when drive_mode_i(2 * i + 1 downto 2 * i) = "00" else '0';
@@ -2913,11 +2561,9 @@ begin
     iec_sd_buf_data_out(i) <= iec_sd_buf_dout_sv(i);
   end generate iec_sd_order_gen;
 
-  -- Defense in depth: at most ONE drive may be in physical mode. The Shell
-  -- enforces this (see _OSM_PRE_STEAL in CORE/m2m-rom/m2m-rom.asm), but a
-  -- corrupt config file -- or one saved before the per-drive modes existed --
-  -- restored into M2M$CFM_DATA could select "Internal 1581" for both drives.
-  -- Keep the lowest-numbered drive in that case.
+  -- At most one drive may be the internal 1581. The Shell makes sure of that (_OSM_PRE_STEAL in
+  -- CORE/m2m-rom/m2m-rom.asm), but a broken or old config file could still select it for both drives:
+  -- then the lower drive wins.
   phys_1581_oh_gen : for i in 0 to G_VDNUM - 1 generate
     g_first : if i = 0 generate
       phys_1581_en_oh(0) <= phys_1581_en(0);
@@ -3000,12 +2646,8 @@ begin
       rom_wr_i     => c1541rom_we_i,
       rom_data_o   => c1541rom_data_o,
 
-      -- MEGA65 physical internal 1581 (issues #90 and #93): per-drive mode vector; the
-      -- phys_* bundle below is shared and driven by the ONE drive whose bit is set (the
-      -- Shell enforces at most one; the switch sequencer above additionally forces an
-      -- all-zero gap on every change). Connects to the VHDL physical_1581_controller +
-      -- rdfifo (both in the c64_clk_sd_i 50 MHz domain). Inert while all bits are 0, so
-      -- image-mode behavior is unchanged.
+      -- Internal 1581 (GitHub issues #90 and #93): one bit per drive, at most one is set. The phys_* signals
+      -- below connect the 1581 of that drive with the controller. All bits '0': image mode as in MiSTer.
       physical_mode      => phys_1581_en_q,
 
       -- phys OUTPUTS (iec_drive -> controller / rdfifo)
@@ -3046,10 +2688,8 @@ begin
       phys_motor_on      => p1581_motor_on,
       phys_head_settled  => p1581_head_settled,
 
-      -- physical write path (issue #244): the op parameters to the controller,
-      -- the byte push into the write FIFO and its drive-side full/level (all on
-      -- this module's clock), and the controller's feed/lost/busy levels
-      -- (2-FF-synced inside fdc1772)
+      -- write path (GitHub issue #244): parameters, bytes into the write FIFO and its levels (core clock),
+      -- and the levels of the controller (synchronized inside fdc1772)
       phys_wr_deleted    => p1581_wr_deleted,
       phys_wr_precomp    => p1581_wr_precomp,
       phys_wr_byte_wr    => p1581_wr_byte_wr,
@@ -3060,8 +2700,7 @@ begin
       phys_wr_lost       => p1581_wr_lost,
       phys_wr_busy       => p1581_wr_busy,
 
-      -- fdc1772 delivery-v2 diagnostic taps (drive clock; synced/captured above
-      -- and inside physical_1581_diag, see the p1581_dbg_* declarations)
+      -- event toggles for the diagnostic device (see p1581_dbg_sync_proc)
       phys_dbg_lost_tgl      => p1581_dbg_lost_tgl,
       phys_dbg_drain_tgl     => p1581_dbg_drain_tgl,
       phys_dbg_staledone_tgl => p1581_dbg_staledone_tgl,
@@ -3074,16 +2713,12 @@ begin
     ); -- iec_drive_inst
 
   --------------------------------------------------------------------------------------------------
-  -- Physical internal 1581 controller + read-byte FIFO (issue #90) + write-byte FIFO (issue #244)
+  -- Internal 1581: controller, read-byte FIFO (GitHub issue #90) and write-byte FIFO (GitHub issue #244)
   --------------------------------------------------------------------------------------------------
-  -- The controller lives in the QNICE 50 MHz domain (c64_clk_sd_i); its reset is
-  -- c64_rst_sd_i (== qnice_rst one level up). The f_* mechanism pins connect ONLY
-  -- here. The read-byte stream crosses back to the drive clock (clk_main_i) through
-  -- the dual-clock rdfifo, the write-byte stream comes in through the dual-clock
-  -- wfifo. The controller owns the MFM encoder and the writer, so f_wgate/f_wdata
-  -- come from its writer's registered output stage. G_CAPABLE=true on every board
-  -- (feature gated by the OSM "Internal 1581" drive mode via phys_1581_en, not by
-  -- synthesis).
+  -- The controller runs on the QNICE clock (c64_clk_sd_i) with the QNICE reset c64_rst_sd_i, the bytes
+  -- cross between it and the core clock through the two FIFOs. G_CAPABLE is true on every board: the
+  -- menu switches the internal 1581 on, not the synthesis.
+  -- Details: doc/developers/the-1581-book.md, section "Clock domains and resets"
   i_physical_1581_controller : entity work.physical_1581_controller
     generic map (
       G_CAPABLE => true
@@ -3141,9 +2776,8 @@ begin
       byte_wr_o        => p1581_fifo_wr_en,
       byte_ovf_i       => p1581_fifo_wr_full,
 
-      -- write operation parameters (quasi-static with the request toggle, like
-      -- rd_track_i) + the write-byte stream (wfifo read side, FWFT, 50 MHz) +
-      -- the levels back to the drive domain (synced inside fdc1772)
+      -- write operation: parameters (stable with the request toggle), bytes from the write FIFO, and the
+      -- levels back to iec_drive
       wr_deleted_i     => p1581_wr_deleted,
       wr_precomp_i     => p1581_wr_precomp,
       wr_precomp_mode_i=> p1581_wr_precomp_mode,
@@ -3230,18 +2864,15 @@ begin
       diag_wr_wflags_o       => p1581_diag_wr_wflags
     ); -- i_physical_1581_controller
 
-  -- the two write pins: straight from the writer's registered output stage
-  -- (reset and idle '1'; WGATE opens only under the WRITE-SPEC 6.1 conjunction)
+  -- the two write pins come straight from the registered output stage of the writer (idle '1')
   f_wgate_o <= p1581_f_wgate;
   f_wdata_o <= p1581_f_wdata;
 
   i_physical_1581_rdfifo : entity work.physical_1581_rdfifo
     generic map (
-      -- Depth = 512 = one full physical sector. The FIFO is a CRC quarantine:
-      -- the controller can capture a complete field without any drive-CPU
-      -- consumption, then fdc1772 releases it only after a clean result (or
-      -- drains it unseen on error). The controller additionally reports any
-      -- write-while-full as a data error so a drop can never be silent.
+      -- 512 bytes, one sector: the FIFO is a quarantine. fdc1772 presents the bytes only after the CRC of
+      -- the sector was good, and drains them unseen otherwise. The controller reports a byte that does not
+      -- fit as a data error, so a lost byte is never silent.
       G_AW => 9
     )
     port map (
@@ -3252,12 +2883,8 @@ begin
       wr_data_i  => p1581_fifo_wr_data,
       wr_full_o  => p1581_fifo_wr_full,
       wr_level_o => p1581_fifo_level,
-      -- read side: drive clock, clk_main_i (fdc1772 drains at its DRQ cadence).
-      -- Reset by the SAME event as the write side (QNICE reset, synced into this
-      -- domain) -- never by reset_core_n alone: a one-sided reset would zero the
-      -- read Gray pointer against a live write pointer and permanently
-      -- desynchronize the FIFO (stale/shifted CRC-clean sector data). Leftover
-      -- bytes after a core reset are drained by fdc1772 while no op is delivering.
+      -- read side: core clock (fdc1772 reads at the pace of its DRQ). Reset from the same event as the
+      -- write side, never by reset_core_n (see p1581_fiforst_m)
       rd_clk_i   => clk_main_i,
       rd_rst_i   => p1581_fiforst_s,
       rd_en_i    => p1581_byte_rd_en,
@@ -3265,13 +2892,9 @@ begin
       rd_empty_o => p1581_byte_empty
     ); -- i_physical_1581_rdfifo
 
-  -- Write-byte FIFO (issue #244, WRITE-SPEC 3.3/5.4): fdc1772 pushes one byte per
-  -- data-register write on the drive clock; the controller pops them at disk pace
-  -- on the 50 MHz clock. Four entries (G_AW = 2), LUTRAM, Gray-coded pointers. Both
-  -- sides reset from the SAME event as the rdfifo -- the QNICE reset, synchronized
-  -- into each side's own clock -- and never from reset_core_n: residue after an
-  -- aborted or reset operation is drained by the controller, which pops in every
-  -- state that does not consume (the disabled state included).
+  -- Write-byte FIFO (GitHub issue #244): fdc1772 pushes one byte per write of its data register, the
+  -- controller takes them at disk pace. Four entries. Both sides reset from the QNICE reset like the read
+  -- FIFO; the controller drains what is left after an aborted operation.
   i_physical_1581_wfifo : entity work.physical_1581_wfifo
     generic map (
       G_DW => 8,
@@ -3295,20 +2918,18 @@ begin
     ); -- i_physical_1581_wfifo
 
   --------------------------------------------------------------------------------------------------
-  -- Physical internal 1581 QNICE diagnostic register bank (issues #90 and #244)
+  -- Internal 1581: diagnostic device (GitHub issues #90 and #244)
   --------------------------------------------------------------------------------------------------
-  -- Device C_DEV_C64_PHYS1581 = 0x0108. Runs on c64_clk_sd_i (== QNICE clock ==
-  -- controller clock), so it observes the controller with zero CDC. Observational
-  -- with two exceptions: WR_CTRL (word 0x9A, map v8) drives the controller's
-  -- precomp override, and RD_CTRL (word 0xA5, map v10) switches the decoder's
-  -- tolerance for a weak sync byte off. It never touches the gate. See
-  -- doc/1581_dd_debug_device.md for the register map and how to read it from QNICE.
+  -- QNICE device C_DEV_C64_PHYS1581 = 0x0108, on the QNICE clock like the controller. It only watches,
+  -- with two exceptions: WR_CTRL (word 0x9A) sets the write precompensation, and RD_CTRL (word 0xA5)
+  -- switches off the tolerance of the decoder for a weak sync byte.
+  -- Details: doc/developers/1581-diagnostics.md
   i_physical_1581_diag : entity work.physical_1581_diag
     port map (
       clk_i             => c64_clk_sd_i,
       rst_i             => c64_rst_sd_i,
 
-      -- live controller state (existing st_* outputs)
+      -- live controller state
       st_media_ready_i  => p1581_media_ready,
       st_index_i        => p1581_index,
       st_track0_i       => p1581_track0,
@@ -3352,20 +2973,18 @@ begin
       diag_head_valid_i   => p1581_diag_head_valid,
       diag_head_dir_out_i => p1581_diag_head_dir,
 
-      -- image-drive busy/dirty (main clock domain, 2-FF-synced above; issue #90 idle-gate)
+      -- image drives busy or holding unsaved data (synchronized in img_busy_sync_proc)
       img_drive_busy_i    => img_busy_sd_s,
 
-      -- WD-dialogue trace taps (issue #90 bring-up)
+      -- requests of the WD1772 model, for the trace ring
       rd_req_evt_i        => p1581_diag_rd_req,
       rd_req_op_i         => p1581_diag_rd_req_op,
       rd_req_track_i      => p1581_diag_rd_req_trk,
       rd_req_sector_i     => p1581_diag_rd_req_sec,
       rd_req_side_i       => p1581_diag_rd_req_side,
 
-      -- delivery-v2 observability (map v4, issue #90 round 10): the five event
-      -- toggles are 2-FF-synced above (p1581_dbg_sync_proc); pres_cnt crosses
-      -- unsynced as a quasi-static bus captured inside on the synced fin edge;
-      -- fifo level and runt pulse are native 50 MHz
+      -- delivery of the read bytes: the toggles are synchronized in p1581_dbg_sync_proc, the rest is on
+      -- the QNICE clock
       dbg_lost_i          => p1581_dbg_lost_sd_s,
       dbg_drain_i         => p1581_dbg_drain_sd_s,
       dbg_staledone_i     => p1581_dbg_staledone_sd_s,
@@ -3384,13 +3003,11 @@ begin
       match_id_i          => p1581_diag_match_id,
       dam_miss_i          => p1581_diag_dam_miss,
 
-      -- map v9 read-ahead strobes (issue #257), native 50 MHz
+      -- read-ahead buffer (GitHub issue #257)
       diag_rd_ahead_i      => p1581_diag_rd_ahead,
       diag_rd_ahead_drop_i => p1581_diag_rd_ahead_drop,
 
-      -- map v8 write instruments (issue #244): controller taps (50 MHz), the pin
-      -- levels, the wfifo pop + read-side level, and the three fdc1772 write
-      -- toggles (2-FF-synced above in p1581_dbg_sync_proc)
+      -- write path (GitHub issue #244): controller, pins, write FIFO and the three write toggles of fdc1772
       diag_wr_phase_i        => p1581_diag_wr_phase,
       diag_wr_session_i      => p1581_diag_wr_session,
       diag_wr_feed_i         => p1581_diag_wr_feed,
@@ -3431,23 +3048,18 @@ begin
     ); -- i_physical_1581_diag
 
   -- 16 MHz chip enable for the IEC drives, so that ph2_r and ph2_f can be 1 MHz (C1541's CPU runs with 1 MHz)
-  -- Uses a fractional counter to compensate for the input clock not being exactly 32 MHz: the same algorithm
-  -- as MiSTer's drive_ce in c64.sv (msum = ntsc ? 32727264 : 31527954), with our MMCM-exact clock speeds.
-  -- clk_main_speed_i is CORE_CLK_SPEED_PAL (31.527778 MHz) in PAL and CORE_CLK_SPEED_NTSC (32.727273 MHz)
-  -- in NTSC, so the drives run at 1 MHz in both standards. Like MiSTer's drive_ce (c64.sv has no reset
-  -- there), the chip enable runs freely and is not affected by any reset: the drives have their own reset
-  -- input, and the GEOS RTC (rtcf83_inst), which counts these pulses, keeps time while the C64 is held in
-  -- reset. iec_dce_sum stays below msum by construction, also when msum drops at a switch from NTSC to
-  -- PAL: the sum is below 32727273, nextsum below 48727273, and one subtraction of 31527778 leaves less
-  -- than 17200000, which is below msum again.
+  -- Fractional counter like drive_ce in MiSTer's c64.sv, with clk_main_speed_i as the modulus, so that the
+  -- 16 MHz are right in PAL and in NTSC (the 1581 divides them down to 2 MHz for its 6502). Like in MiSTer
+  -- there is no reset: the drives have their own, and the GEOS RTC (rtcf83_inst) counts these pulses also
+  -- while the C64 is held in reset.
   --
   -- It is important that also in the HDMI-Flicker-Free-mode we are using the vanilla clock speed given by
   -- CORE_CLK_SPEED_PAL (or CORE_CLK_SPEED_NTSC) and not a speed-adjusted version of this speed. Reason:
-  -- Otherwise the drift-compensation in iec_drive_ce_proc would compensate for the flicker-free clock
-  -- (slower than the original clock in PAL, faster in NTSC) and keep the chip enable at exactly 16 MHz
-  -- even though the C64 itself runs slower or faster. This leads to a different frequency ratio C64 vs
-  -- 1541 and therefore to incompatibilities such as the one described in this GitHub issue:
-  -- https://github.com/MJoergen/C64MEGA65/issues/2
+  -- Otherwise the drift-compensation in iec_drive_ce_proc would compensate for the flicker-free clock and
+  -- keep the chip enable at exactly 16 MHz even though the C64 itself runs slower or faster. This leads to
+  -- a different frequency ratio C64 vs 1541 and therefore to incompatibilities such as the one described
+  -- in this GitHub issue: https://github.com/MJoergen/C64MEGA65/issues/2
+  -- Details: doc/developers/drives.md, section "The clock of the drives"
   iec_drive_ce_proc : process (all)
     variable msum, nextsum : integer;
   begin
@@ -3474,10 +3086,8 @@ begin
       clk_core_i       => clk_main_i,
       reset_core_i     => not reset_core_n,
 
-      -- "Unmount on reset" (issue #93): a drive whose bit is 0 keeps its disk image
-      -- mounted across a soft core reset; reset_hard_core_i qualifies the reset so that a
-      -- HARD reset (the universal escape hatch) still unmounts everything. This is one of
-      -- the documented hard_reset_n exceptions, see the RESET SEMANTICS block above.
+      -- "Unmount on reset" (GitHub issue #93): a drive whose bit is 0 keeps its image across a soft reset.
+      -- A hard reset always unmounts (one of the users of hard_reset_n, see RESET SEMANTICS).
       unmount_on_reset_i => drive_unmount_i,
       reset_hard_core_i  => not hard_reset_n,
 
@@ -3527,13 +3137,13 @@ begin
   --------------------------------------------------------------------------------------------------
 
   -- Consists of a three-stage pipeline:
-  -- 1) main2hr_avm_fifo does the CDC using a FIFO (as the name suggests) by utilizing Xilinx the specific "xpm_fifo_axis":
-  --    It connects to the raw HyperRAM Avalon Memory Mapped interface that M2M's arbiter offers and converts the
-  --    signals into the core's clock domain
+  -- 1) main2hr_avm_fifo (in mega65.vhd) does the CDC using a FIFO (as the name suggests) by utilizing the
+  --    Xilinx specific "xpm_fifo_axis": It connects to the raw HyperRAM Avalon Memory Mapped interface that
+  --    M2M's arbiter offers and converts the signals into the core's clock domain
   -- 2) avm_cache_inst optimizes latency, particularly for longer, subsequent RAM accesses
   -- 3) reu_mapper_inst: Converts the Avalon interface into the interface that the REU expects PLUS
   --    it includes an optimization ("hack") that ensures that the REU is cycle accurate
-  -- The result of stage (3) is then passed to i_main which uses these signals directly with MiSTer's reu_inst
+  -- The result of stage (3) goes to MiSTer's reu_inst. Details: doc/developers/simulated-reu.md
   reu_mapper_inst : entity work.reu_mapper
     generic map (
       G_BASE_ADDRESS => X"0" & C_HMAP_REU & X"000"
@@ -3590,27 +3200,15 @@ begin
 
   -- Instantiate the PCF8583 RTC I2C emulator: GEOS uses it to read the date and time.
   --
-  -- The chip is wired to the cassette port: the C64 clocks I2C out via the cassette write line
-  -- (SCL) and the cassette motor line (SDA out) and reads the answer back via the cassette sense
-  -- line (SDA in). All three are low active.
+  -- The chip is wired to the cassette port: the C64 clocks I2C out via the cassette write line (SCL) and
+  -- the cassette motor line (SDA out) and reads the answer back via the cassette sense line (SDA in). The
+  -- sense line is also how the C64 detects a datasette, so a connected RTC makes every program believe
+  -- that a tape is attached. That broke demos, games and the TRAP16/TRAP17 tests of the C64 Emulator Test
+  -- Suite, which is why the RTC is a menu option and off by default: then the sense line is held at '1'.
+  -- See GitHub issues #133, #164 and #187.
   --
-  -- Since the sense line is also how the C64 detects a datasette, having the RTC permanently
-  -- connected makes every program believe that a tape is attached. That broke several demos and
-  -- games plus the TRAP16/TRAP17 tests of the C64 Emulator Test Suite, which is why the RTC is
-  -- switchable via the OSM and defaults to off: when it is off, the sense line is held at '1'
-  -- (inactive) and the C64 sees an empty cassette port.
-  --
-  -- See https://github.com/MJoergen/C64MEGA65/issues/133,
-  --     https://github.com/MJoergen/C64MEGA65/issues/164 and
-  --     https://github.com/MJoergen/C64MEGA65/issues/187
-  --
-  -- Timing is wired the way MiSTer does it (c64.sv line 1560: rtcF83 #(16000000, 0) with .ce(drive_ce)):
-  -- rtcF83.sv advances its seconds counter only on ce, so it counts the 16 MHz pulses of iec_drive_ce,
-  -- which are exact in PAL and in NTSC (see iec_drive_ce_proc). This keeps the PCF8583 correct in both
-  -- standards without a mode-dependent generic. The I2C side of rtcF83.sv is sampled on every clk.
-  -- While the HDMI flicker-free clock runs, the RTC follows the speed of the C64 like the CIA TOD clock
-  -- does. iec_drive_ce runs freely like MiSTer's drive_ce, so the RTC keeps counting while the C64 is
-  -- held in reset (for example during the SD card wait of the Shell after power-on).
+  -- Like in MiSTer (rtcF83 #(16000000, 0) with .ce(drive_ce)), rtcF83.sv counts the 16 MHz pulses of
+  -- iec_drive_ce, which are right in PAL and NTSC and keep running while the C64 is in reset.
   rtcf83_inst : component rtcf83
     generic map (
       CLOCK_RATE => 16_000_000,

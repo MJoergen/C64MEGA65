@@ -5,7 +5,7 @@
 -- This is a helper module for the core that needs to parse files
 -- after they have been read.
 --
--- done by MJoergen in 2023 and licensed under GPL v3
+-- done by MJoergen in 2023 - 2026 and licensed under GPL v3
 ----------------------------------------------------------------------------------
 
 library ieee;

@@ -1,51 +1,27 @@
 -------------------------------------------------------------------------------
--- physical_1581_wfifo.vhd
+-- Commodore 64 for MEGA65
 --
--- Dual-clock asynchronous FIFO for the physical internal 1581 write-byte
--- stream (issue #244). Write side runs on the drive clock (fdc1772 pushes one
--- byte per data-register write while the controller asks to be fed); read
--- side runs on the 50 MHz controller clock, which pops one byte per 32 us
--- disk slot. Default depth is 4 (G_AW = 2): the DOS can run at most three
--- bytes ahead of the disk, and nothing is left in flight when an op ends.
+-- Internal 1581: the write FIFO. fdc1772 pushes one byte per write of its
+-- data register (core clock), the controller takes one byte per word slot of
+-- 32 us (50 MHz). Four entries, and DRQ means "not full": the DOS has more
+-- slack than with the one data register of a real WD1772, never less.
 --
--- Textbook Gray-code async FIFO (Cummings, SNUG 2002):
---   * Binary and Gray write/read pointers, each G_AW+1 bits wide (the extra
---     MSB distinguishes full from empty).
---   * The Gray pointer of each domain is 2-FF synchronized into the opposite
---     domain (the first flop carries the Xilinx `async_reg` attribute).
---   * FULL  when the next write-Gray equals the synced read-Gray with the top
---     two bits inverted.
---   * EMPTY when the next read-Gray equals the synced write-Gray.
---   * Storage is a shared dual-port array in distributed LUTRAM: clocked
---     write port, asynchronous read of the current head (first-word-fall-
---     through: rd_data_o always shows the head; rd_en_i pops it).
+-- A Gray-code FIFO after Cummings (SNUG 2002). The Gray pointer of each side
+-- crosses into the other clock domain through two flip-flops, both with
+-- ASYNC_REG. rd_data_o always shows the head (first word fall through). Each
+-- side computes its own fill level in its own clock domain, so no level has to
+-- cross clocks:
 --
--- Occupancy taps, one per side, each native to its own domain so that no
--- level ever has to cross:
---   * wr_level_o (write domain) is conservative-high: pops show up only
---     after their Gray pointer has crossed the 2-FF sync. It is the DRQ
---     source of the drive ("is there room?") and never claims room that is
---     not there.
---   * rd_level_o (read domain) is conservative-low: pushes show up only after
---     their Gray pointer has crossed. A consumer that waits for a threshold
---     is never told there is more than there really is.
---   At every instant: wr_level_o >= true occupancy >= rd_level_o.
+--     wr_level_o  >=  true fill level  >=  rd_level_o
 --
--- Reset discipline: both sides must reset from the same event, each reset
--- synchronized into its own domain, with the two reset windows overlapping.
--- A one-sided reset permanently desynchronizes the Gray pointers and
--- corrupts data silently (the lesson of the read milestone). The pointer
--- synchronizers are cleared by the reset of the domain they belong to, so
--- the occupancy taps read 0 from the first reset cycle on instead of
--- carrying the pre-reset pointer of the other side for two cycles.
---
--- Depth = 2**G_AW. G_AW must be >= 2.
+-- Both sides must be reset by the same event. A reset of one side alone leaves
+-- the pointers out of step, and the FIFO delivers wrong data from then on.
+-- Details: doc/developers/the-1581-book.md, section "Clock domains and resets"
 --
 -- Adapted from AExp physical_fdd_wfifo.vhd (sy2002 2026, GPLv3), which in
 -- turn is physical_1581_rdfifo.vhd with the read-side level tap; changes:
 -- generic data width G_DW, synchronizers cleared by their domain's reset.
---
--- C64MEGA65 project, GPLv3.
+-- done by sy2002 in 2026 and licensed under GPL v3
 -------------------------------------------------------------------------------
 library ieee;
 use ieee.std_logic_1164.all;
@@ -54,25 +30,21 @@ use ieee.numeric_std.all;
 entity physical_1581_wfifo is
   generic (
     G_DW : natural := 8;   -- data width
-    G_AW : natural := 2    -- depth = 2**G_AW = 4 entries
+    G_AW : natural := 2    -- depth = 2**G_AW = 4 entries, G_AW >= 2
   );
   port (
     wr_clk_i   : in  std_logic;
     wr_rst_i   : in  std_logic;
     wr_en_i    : in  std_logic;
     wr_data_i  : in  std_logic_vector(G_DW - 1 downto 0);
-    wr_full_o  : out std_logic;
-    -- Write-side occupancy: binary write pointer minus the Gray-synced
-    -- (decoded) read pointer, in the wr_clk_i domain. Conservative-high.
-    wr_level_o : out unsigned(G_AW downto 0);
+    wr_full_o  : out std_logic;                 -- the DRQ of the WD1772 model is "not full"
+    wr_level_o : out unsigned(G_AW downto 0);   -- fill level as the write side sees it: never too low
     rd_clk_i   : in  std_logic;
     rd_rst_i   : in  std_logic;
     rd_en_i    : in  std_logic;
     rd_data_o  : out std_logic_vector(G_DW - 1 downto 0);
     rd_empty_o : out std_logic;
-    -- Read-side occupancy: Gray-synced (decoded) write pointer minus the
-    -- binary read pointer, in the rd_clk_i domain. Conservative-low.
-    rd_level_o : out unsigned(G_AW downto 0)
+    rd_level_o : out unsigned(G_AW downto 0)    -- fill level as the read side sees it: never too high
   );
 end entity physical_1581_wfifo;
 

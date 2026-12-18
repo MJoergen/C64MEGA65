@@ -10,6 +10,8 @@ outputs below CORE/CORE-R*.runs/impl_1/.
 
 By default the script prints only the final release summary; pass --verbatim
 to print the full step-by-step log.
+
+done by sy2002 in 2026 and licensed under GPL v3
 """
 
 from __future__ import annotations
@@ -497,7 +499,7 @@ def check_inofficial_md(repo: Path, version: str, policy: str) -> Optional[str]:
         die(msg)
 
     # Lines look like:
-    # | WIP-V6-A6     | 04/21/26 | 4975181 | Improve initial RAM contents ...
+    # | WIP-V6-A6     | 04/21/26 | 4975181 | <what is new> ...
     row_re = re.compile(
         r"^\|\s*" + re.escape(version) + r"\s*\|"
         r"\s*([0-9/]+)\s*\|"
@@ -740,7 +742,7 @@ def copy_preserving_timestamps(src: Path, dst: Path) -> None:
 
 
 def generate_shell_config(repo: Path, dst: Path) -> None:
-    """Run M2M/tools/make_config.sh to produce the QNICE Shell persistence file."""
+    """Run M2M/tools/make_config.sh to produce the config file of the core."""
     bash = shutil.which("bash")
     if not bash:
         die("'bash' not found in PATH. Cannot run make_config.sh to generate "
@@ -858,12 +860,9 @@ def _print_tool_output(stream: str, force: bool = False) -> None:
 
 def _run_separate_capture(tool: CoreFileTool, cmd: tuple[str, ...],
                           machine: str) -> None:
-    # bit2core emits Xilinx-header validation lines on stdout and the
-    # WARNING/INFO/"Core file written" lines on stderr. Capture them
-    # separately and print stdout first, then stderr, matching the order
-    # bit2core produces in an interactive terminal. A merged-stream pipe would
-    # reorder them due to stdout becoming block-buffered when not connected to
-    # a TTY.
+    # bit2core writes some lines to stdout and others to stderr. In a merged
+    # pipe they get mixed up (stdout is block-buffered then), so we capture both
+    # and print stdout first, as bit2core does in a terminal.
     result = subprocess.run(cmd, capture_output=True, text=True)
     force_output = result.returncode != 0
     for stream in (result.stdout, result.stderr):

@@ -5,8 +5,10 @@
 ;
 ; The Shell provides a uniform user interface and core automation
 ; for all MiSTer2MEGA65 projects.
+; Details: doc/developers/firmware.md,
+; section "From power-on to the main loop"
 ;
-; done by sy2002 in 2023 and licensed under GPL v3
+; done by sy2002 in 2023 - 2026 and licensed under GPL v3
 ; ****************************************************************************
 
 ; ----------------------------------------------------------------------------
@@ -118,14 +120,11 @@ START_SHELL     MOVE    LOG_M2M, R8             ; M2M start message
                 ; Reset management
                 ; ------------------------------------------------------------
 
-                ; The reset management should be executed after HELP_MENU_INIT
-                ; so that option menu default settings that affect clock
-                ; speeds are already set in the M2M$CFM_DATA register and
-                ; therefore influencing the core directly after reset.
-                ; Of course this happens only when config.vhd is configured
-                ; such, that the core is reset at all at this point in time.
-                ; The Control & Status Register (M2M$CSR) is reset/initialized
-                ; too, so any setting done before this line is ignored
+                ; The reset management needs to run after HELP_MENU_INIT, so
+                ; that the menu settings that affect the core (for example
+                ; clock speeds) are already in M2M$CFM_DATA when the core
+                ; leaves its reset. RP_SYSTEM_START keeps the core in reset
+                ; for RESET_COUNTER loops (config.vhd) and then releases it.
                 RSUB    RP_SYSTEM_START, 1
 
                 ; ------------------------------------------------------------
@@ -137,23 +136,20 @@ START_SHELL     MOVE    LOG_M2M, R8             ; M2M start message
                 RBRA    PREP_CONNECT, !C
                 RSUB    SHOW_WELCOME, 1
 
-                ; At this point, the core is ready to run, settings are loaded
-                ; (if the core uses settings) and the core is still held in
-                ; reset (if RESET_KEEP is on). So at this point in time, the
-                ; user of the framework can execute tasks that change the
-                ; run-state of the core.
+                ; At this point the settings are loaded (if the core uses
+                ; settings) and the core is already out of reset. PREP_START
+                ; is the place for the tasks of the core that need to be
+                ; done before the keyboard and the joysticks are connected.
 PREP_CONNECT    RSUB    PREP_START, 1
                 CMP     0, R8
                 RBRA    START_CONNECT, Z        ; R8=0: ready to start core
                 RBRA    FATAL, 1                ; else fatal and R8/R9 are set
                                                 ; by PREP_START
 
-                ; Unreset (in case the core is still in reset at this point
-                ; due to RESET_KEEP in config.vhd) and connect keyboard and
-                ; joysticks to the core (in case they were disconnected)
-                ; Avoid that the keypress to exit the splash screen (if any)
-                ; gets noticed by the core: Wait 0.3 second and only after
-                ; that connect the keyboard and the joysticks to the core
+                ; Connect keyboard and joysticks to the core (and make sure
+                ; that the reset is released). Wait 0.3 seconds first, so that
+                ; the key that closed the welcome screen (if any) does not
+                ; reach the core.
 START_CONNECT   RSUB    WAIT333MS, 1
                 MOVE    M2M$CSR, R0
                 AND     M2M$CSR_UN_RESET, @R0
@@ -189,17 +185,17 @@ MAIN_LOOP       RSUB    HANDLE_IO, 1            ; IO handling (e.g. vdrives)
 
                 RBRA    MAIN_LOOP, 1
 
-                ; The main loop is an infinite loop therefore we do not need
-                ; to restore the stack by adding back BROWSE_DEPTH to the
-                ; stack pointer.
+                ; The main loop is an infinite loop, therefore we never need
+                ; to give back the B_STACK_SIZE words of the file browser
+                ; stack to the stack pointer.
 
 ; ----------------------------------------------------------------------------
 ; SD card, virtual drive mount handling & CRT/ROM loading
 ; ----------------------------------------------------------------------------
 
-; arrays of pointers to all the file handles for the virtual drives
-; (needs to be in line with VDRIVES_MAX) and for the CRT/ROM loading mechanism
-; (needs to be in line with CRTROM_MAN_MAX, both in shell_vars.asm)
+; arrays of pointers to the file handles of the virtual drives (HNDL_VD_FILES)
+; and of the manually loadable CRTs/ROMs (HNDL_RM_FILES): make_rom.sh
+; generates them from globals.vhd, together with the handles (shell_vars.asm)
 #include "../../CORE/m2m-rom/shell_fh_ptrs.asm"
 
 ; Handle mounting of virtual drives and manual loading of CRTs/ROMs
@@ -221,19 +217,15 @@ MAIN_LOOP       RSUB    HANDLE_IO, 1            ; IO handling (e.g. vdrives)
 ;      0: Virtual drives
 ;      1: Manually loadable CRTs/ROMs
 ;
-; Direct mode: If OPTM_DIRECT (shell_vars.asm) is non-zero, then the options
-; menu is neither redrawn nor shown: _OPTM_GK_MNT does not redraw it after a
-; CRT/ROM load, and every exit path hides the OSM, including the full-screen
-; window of the file browser. The menu state (OPTM_SET, M2M$CFM_DATA, %s
-; replacement strings) is updated nevertheless.
-; Before HANDLE_MOUNTING waits for a key of the user (file browser, error
-; window after a failed SD card mount or after a failed LOAD_IMAGE), it sets
-; HM_KEYREAD (shell_vars.asm), in both modes: at the end of an invisible
-; session HELP_MENU then waits before it reconnects the keyboard to the core.
+; Direct mode (OPTM_DIRECT, see shell_vars.asm): the menu is neither redrawn
+; nor shown and every exit hides the OSM, also the window of the file browser.
+; The state of the menu (OPTM_SET, M2M$CFM_DATA, %s strings) is still updated.
+; In both modes HM_KEYREAD is set before we wait for a key of the user (file
+; browser, error windows).
+; Preselected file (HM_PRESELECT, used by VD_NEXT_DISK): the file browser is
+; skipped once and the file name that HM_PRESELECT points to is used instead.
 ;
-; Preselected file: If HM_PRESELECT (shell_vars.asm) is non-zero, then the
-; file browser is skipped once and the zero terminated file name it points to
-; is used as if the user had selected it in the file browser (VD_NEXT_DISK).
+; Details: doc/developers/drives.md, section "Mounting a disk image"
 HANDLE_MOUNTING SYSCALL(enter, 1)
 
                 MOVE    R8, R7                  ; R7: drive or CRT/ROM number
@@ -256,11 +248,9 @@ HANDLE_MOUNTING SYSCALL(enter, 1)
 
                 ; Space was handled by UNLOAD_CRTROM: menu.asm has already
                 ; flipped the item, so show the real load status and redraw.
-                ; Leave without _HM_RET: the reset that may come with an
-                ; unload can unmount virtual drives ("Unmount on reset"), and
-                ; VD_MNT_ST_GET in OPT_MENU_GETKEY must still see this change
-                ; to update the drive items, so do not remember the mount
-                ; status here (VD_MNT_ST_SET).
+                ; Leave without _HM_RET (VD_MNT_ST_SET): the reset of an
+                ; unload can unmount drives ("Unmount on reset"), and
+                ; OPT_MENU_GETKEY needs to see this change in VD_MNT_ST_GET.
                 MOVE    R7, R8                  ; R8: CRT/ROM number
                 RSUB    CRTROM_M_GI, 1          ; R9: menu index
                 RBRA    _HM_UNLOADED, C
@@ -513,10 +503,9 @@ _HM_SDMOUNTED3  MOVE    R8, R0                  ; R8: selected file name
                 CMP     1, R5                   ; CRT/ROM: switch device..
                 RBRA    _HM_SDMOUNTED5S, !Z     ; ..to make string visible
 
-                ; Only an error string of the CRT/ROM device is located in
-                ; the 4k window. A message from PREP_LOAD_IMAGE is located
-                ; below the window, also if it is the handle of a string ROM
-                ; string, and it is printed directly.
+                ; Only an error string of the CRT/ROM device is in the 4k
+                ; window. A message of PREP_LOAD_IMAGE (a pointer or a handle
+                ; of a string ROM string) is below it and is printed directly.
                 CMP     M2M$RAMROM_DATA, R1
                 RBRA    _HM_SDMOUNTED5S, N      ; R1 < M2M$RAMROM_DATA
 
@@ -561,12 +550,9 @@ _HM_SDMOUNTED6A MOVE    R9, R6                  ; R6: disk image type
 
                 ; remember the file name (R2) for displaying it in the OSM
                 ;
-                ; This happens only now that LOAD_IMAGE has accepted and
-                ; loaded the file: a rejected file leaves the drive or the
-                ; CRT/ROM as it was, and the menu line must keep showing what
-                ; is really mounted or loaded. R2 still points to the name:
-                ; LOAD_IMAGE does not browse, so the heap of the file browser
-                ; is unchanged.
+                ; Only now that LOAD_IMAGE has accepted the file: a rejected
+                ; file leaves the drive or CRT/ROM as it was, and so does its
+                ; menu line. R2 is still valid, LOAD_IMAGE does not browse.
                 ;
                 ; the convention for the position in the @OPTM_HEAP is:
                 ; a) for vdrives: vdrive number times @SCR$OSM_O_DX
@@ -682,10 +668,7 @@ _HM_SDMOUNTED6C MOVE    R9, R8                  ; R8: menu index
                 RSUB    _OPTM_GK_MNT, 1
 
                 ; 6. Redraw and show the OSM; all exits pass this point.
-                ; In direct mode (see OPTM_DIRECT in shell_vars.asm) the
-                ; OSM stays hidden instead, which also hides the full-screen
-                ; window of the file browser. All state updates above
-                ; (OPTM_SET, %s strings, VD_STROBE_IM, ...) happen anyway.
+                ; In direct mode (OPTM_DIRECT) the OSM stays hidden instead.
 _HM_SDMOUNTED7  MOVE    OPTM_DIRECT, R8
                 MOVE    @R8, R8
                 RBRA    _HM_DIRECT, !Z
@@ -790,13 +773,10 @@ LOAD_IMAGE      SYSCALL(enter, 1)
                 MOVE    @R0, R0                 ; R0: device number            
 
                 ; Check the file with PREP_LOAD_IMAGE before it is opened with
-                ; the file handle of the drive: FLUSH_CACHE writes the drive
-                ; back through this file handle. A rejected file leaves the
-                ; drive with its old image, so the handle must keep pointing
-                ; to that image; otherwise the next save of the core would
-                ; overwrite the rejected file instead of the mounted image.
-                ; The check uses the scratch file handle of the directory
-                ; browser, which is free while LOAD_IMAGE runs.
+                ; the file handle of the drive. FLUSH_CACHE writes back
+                ; through this handle, so after a rejected file it must still
+                ; point to the mounted image, or the next save overwrites the
+                ; rejected file. The scratch handle of dirbrowse.asm is free.
                 MOVE    HANDLE_DEV, R8          ; R8: sd card device handle
                 MOVE    _DIRBR_FH, R9           ; R9: scratch file handle
                 MOVE    R2, R10
@@ -859,12 +839,10 @@ _LI_FOPEN_OK    MOVE    R5, R8
                 MOVE    LOAD_IMAGE_TYPE, R8
                 MOVE    R9, @R8                 ; keep type across progress regs
 
-                ; CRT/ROM: set the CSR to "loading" only now that the file is
-                ; accepted and right before it overwrites the device memory.
-                ; A rejected file (e.g. a .crt that is too large) must not
-                ; touch the device: the loaded cartridge keeps running and
-                ; keeps the status "loaded", so the menu still shows it and
-                ; Space can still unload it.
+                ; CRT/ROM: set the CSR to "loading" only now, right before the
+                ; file overwrites the device memory. A rejected file (e.g. a
+                ; .crt that is too large) must not touch the device: the
+                ; loaded cartridge keeps running and can still be unloaded.
                 CMP     1, R4                   ; CRT/ROM mode?
                 RBRA    _LI_PROGRESS, !Z        ; no
                 MOVE    R0, R8
@@ -1078,18 +1056,11 @@ HANDLE_IO       SYSCALL(enter, 1)
                 MOVE    R1, @R0                 ; remember new status
                 MOVE    1, @R2                  ; set "changed" flag
 
-                ; M2M-UPSTREAM core-io-hook: HANDLE_CORE_IO is a mandatory
-                ; callback function (like SUBMENU_SUMMARY, PREP_START, etc.)
-                ; that gives the core-specific firmware a time slice in every
-                ; HANDLE_IO iteration - i.e. in the Shell main loop AND in
-                ; all blocking wait loops that poll HANDLE_IO (OSM, file
-                ; browser, help screens). Meant for background tasks such as
-                ; write-back caches of core-specific storage devices that
-                ; live outside the vdrives system. Contract: preserve all
-                ; registers (SYSCALL enter/leave); return quickly, this is
-                ; cooperative multitasking; may change the active RAMROM
-                ; device/window (like HANDLE_IO itself does); called after
-                ; the SD-card-change detection above, so SD_CHANGED is fresh.
+                ; HANDLE_CORE_IO: callback of the core that gets a time slice
+                ; in every call of HANDLE_IO, i.e. in the main loop and in all
+                ; wait loops (OSM, file browser, help screens). Contract: keep
+                ; all registers and return quickly; it may change the device
+                ; selection. SD_CHANGED is up to date at this point.
 _HANDLE_IO_0    RSUB    HANDLE_CORE_IO, 1
 
                 ; Loop through all VDRIVES (if any) and check for requests
@@ -1131,31 +1102,14 @@ _HANDLE_IO_NXT2 ADD     1, R0                   ; next drive
                 CMP     R0, R1                  ; done?
                 RBRA    _HANDLE_IO_2, !Z        ; no, continue
 
-                ; Any cache dirty => handle background writing, but serve at
-                ; most ONE drive per iteration.
-                ;
-                ; All virtual drives share the single 512-byte sector buffer of
-                ; the FAT32 layer. Flushing two drives in an alternating manner
-                ; hands that buffer over on every single chunk, and each
-                ; handover costs a full sector write plus a full sector read.
-                ; Measured against one drive at a time that is roughly five
-                ; times the SD card traffic, and it doubles the worst case
-                ; delay until the core gets its next sd_rd_i or sd_wr_i served,
-                ; which is exactly what the small iteration size is there to
-                ; keep short. Serving one drive at a time restores the timing
-                ; behavior of a single drive and is a lot faster in total,
-                ; which matters even more for the large D81 images.
-                ;
-                ; A drive that is already flushing wins over a drive that is
-                ; merely allowed to start, so exactly one drive owns the sector
-                ; buffer at any point in time. No drive is ever skipped: as soon
-                ; as the running drive is done, or the core writes to it again
-                ; (which clears its flushing flag in vdrives.vhd), the next
-                ; drive gets its turn. A drive that the core keeps writing to
-                ; does of course keep restarting its own flush from byte 0, but
-                ; that is the pre-existing anti-thrashing behavior described in
-                ; item 1 at FLUSH_CACHE and it applies to a single drive in
-                ; exactly the same way.
+                ; Any cache dirty => handle background writing, but only for
+                ; ONE drive at a time: All drives share the one 512-byte
+                ; sector buffer of the FAT32 library, and every hand over
+                ; costs a sector write plus a sector read. So a drive that is
+                ; already flushing goes first, otherwise the first drive that
+                ; is allowed to start.
+                ; Details: doc/developers/drives.md,
+                ; section "Following a SAVE: the write-back cache"
                 XOR     R0, R0                  ; R0: number of virtual drive
 _HANDLE_IO_3    MOVE    R0, R8
                 MOVE    VD_CACHE_DIRTY, R9
@@ -1254,12 +1208,9 @@ _HDR_SEND_LOOP  CMP     R6, R0                  ; transmission done?
                 MOVE    VD_B_WREN, R8           ; strobe write enable
                 MOVE    1, R9
                 RSUB    VD_CAD_WRITE, 1
-                XOR     R9, R9                  ; was "XOR 0, R9": a no-op that
-                                                ; left WREN asserted, so the
-                                                ; later ACK strobe of the
-                                                ; write-back path corrupted the
-                                                ; last byte of the track buffer
-                                                ; -- upstream M2M issue #52
+                XOR     R9, R9                  ; release WREN, else the ACK..
+                                                ; ..corrupts the last byte
+                                                ; (M2M issue #52)
                 RSUB    VD_CAD_WRITE, 1
 
                 ADD     1, R6                   ; next byte
@@ -1393,11 +1344,7 @@ _HDW_RET        SYSCALL(leave, 1)
 ;
 ; 4. The state between iterations is saved in VDRIVES_* variables.
 ;
-; 5. HANDLE_IO serves at most one drive per iteration, so only a single drive
-;    is ever in the middle of flushing. All virtual drives share the one
-;    512-byte sector buffer of the FAT32 layer and alternating between them
-;    would hand that buffer over on every chunk, each handover costing a full
-;    sector write plus a full sector read.
+; 5. Only one drive at a time is in the middle of flushing (see HANDLE_IO).
 ; ----------------------------------------------------------------------------
 
 ; FLUSH_CACHE
@@ -1630,11 +1577,9 @@ _START_MON_GO   DECRB
 ; QNICE Monitor. This is invisible to end users but might be helpful for
 ; debugging purposes, if you are able to connect a JTAG interface.
 ;
-; FATAL_IDX behaves exactly like FATAL but prints the shared sentence
-; "Item index = error code." directly after the message. Many config.vhd
-; sanity checks report the offending item index as the error code and used to
-; repeat that sentence inside every single message, which cost 27 ROM words
-; per message. Enter here instead and leave the sentence out of the message.
+; FATAL_IDX does the same, but prints "Item index = error code." after the
+; message: many checks of config.vhd report the index of the item as the
+; error code, and so their messages do not need this sentence.
 ;
 ; R8: Pointer to error message
 ; R9: if not zero: contains an error code for additional debugging info
@@ -1646,8 +1591,8 @@ FATAL_IDX       MOVE    ERR_ITEMIDX, R1         ; hint printed after the msg
 FATAL           XOR     R1, R1                  ; no hint
 
                 ; R0/R1 are safe here: every routine called below banks its
-                ; registers via the enter syscall or INCRB, and FATAL never
-                ; returns, so clobbering the register bank of the caller is OK
+                ; registers, and FATAL never returns, so we may overwrite the
+                ; registers of the caller
 _FATAL_START    MOVE    R8, R0
 
                 ; make sure we have a large window where we can print

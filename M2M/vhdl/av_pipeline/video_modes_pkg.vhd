@@ -1,3 +1,12 @@
+----------------------------------------------------------------------------------
+-- MiSTer2MEGA65 Framework
+--
+-- Video modes of the HDMI output: one record per mode, and the 4-bit codes that select them
+-- Details: doc/developers/video.md, section "How a display mode is selected"
+--
+-- MiSTer2MEGA65 done by sy2002 and MJoergen in 2021 - 2026 and licensed under GPL v3
+----------------------------------------------------------------------------------
+
 library ieee;
 use ieee.std_logic_1164.all;
 
@@ -74,7 +83,7 @@ package video_modes_pkg is
       CTS_FRAC_N  => 0,          -- audio CTS = CLK_KHZ in every packet
       CTS_FRAC_D  => 1,
       CEA_CTA_VIC => 17,         -- CEA/CTA VIC: 720x576p, 50 Hz, 4:3
-      ASPECT      => "01",       -- apsect ratio: 01=4:3, 10=16:9
+      ASPECT      => "01",       -- aspect ratio: 01=4:3, 10=16:9
       PIXEL_REP   => '0',        -- no pixel repetition
       H_PIXELS    => 720,        -- horizontal display width in pixels
       V_PIXELS    => 576,        -- vertical display width in rows
@@ -96,7 +105,7 @@ package video_modes_pkg is
       CTS_FRAC_N  => 0,          -- audio CTS = CLK_KHZ in every packet
       CTS_FRAC_D  => 1,
       CEA_CTA_VIC => 19,         -- CEA/CTA VIC: 1280x720p, 50 Hz, 16:9
-      ASPECT      => "10",       -- apsect ratio: 01=4:3, 10=16:9
+      ASPECT      => "10",       -- aspect ratio: 01=4:3, 10=16:9
       PIXEL_REP   => '0',        -- no pixel repetition
       H_PIXELS    => 1280,       -- horizontal display width in pixels
       V_PIXELS    => 720,        -- vertical display width in rows
@@ -122,7 +131,7 @@ package video_modes_pkg is
       CTS_FRAC_N  => 0,          -- audio CTS = CLK_KHZ in every packet
       CTS_FRAC_D  => 1,
       CEA_CTA_VIC => 2,
-      ASPECT      => "01",       -- apsect ratio: 01=4:3, 10=16:9
+      ASPECT      => "01",       -- aspect ratio: 01=4:3, 10=16:9
       PIXEL_REP   => '0',        -- no pixel repetition
       H_PIXELS    => 720,        -- horizontal display width in pixels
       V_PIXELS    => 480,        -- vertical display width in rows
@@ -137,20 +146,17 @@ package video_modes_pkg is
    );
 
    -- HDMI 720p @ 59.94 Hz (1280x720)
-   -- Same timing as C_HDMI_720p_60 (section 4.3 in the document CEA-861-D) with the
-   -- 59.94 Hz pixel clock. CLK_KHZ is the clock that CLK_SEL "0110" really produces
-   -- (74.1667 MHz instead of the nominal 74.25 MHz / 1.001 = 74.176 MHz), because
-   -- digital_pipeline uses it as the CTS value of the HDMI audio clock regeneration.
-   -- Frame rate: 74.1667 MHz / (1650 x 750) = 59.9327 Hz.
-   -- The sync polarity is the one of C_HDMI_720p_50, which is the 720p mode that is
-   -- field-proven with this core.
+   -- Same timing as C_HDMI_720p_60 (section 4.3 in the document CEA-861-D) with the 59.94 Hz pixel
+   -- clock. CLK_KHZ is the clock that CLK_SEL "0110" really makes (74.1667 MHz instead of 74.176 MHz),
+   -- because it is also the CTS value of the HDMI audio. Frame rate: 74.1667 MHz / (1650 x 750) = 59.933 Hz.
+   -- The sync polarity is the one of C_HDMI_720p_50, the 720p mode that is known to work with this core.
    constant C_HDMI_720p_5994 : video_modes_t := (
       CLK_KHZ     => 74167,      -- 74.1667 MHz (CLKFBOUT_MULT_F 22.25, DIVCLK_DIVIDE 3, CLKOUT1_DIVIDE 10)
       CLK_SEL     => "0110",
       CTS_FRAC_N  => 0,          -- audio CTS = CLK_KHZ in every packet
       CTS_FRAC_D  => 1,
       CEA_CTA_VIC => 4,          -- CEA/CTA VIC: 1280x720p, 59.94/60 Hz, 16:9
-      ASPECT      => "10",       -- apsect ratio: 01=4:3, 10=16:9
+      ASPECT      => "10",       -- aspect ratio: 01=4:3, 10=16:9
       PIXEL_REP   => '0',        -- no pixel repetition
       H_PIXELS    => 1280,       -- horizontal display width in pixels
       V_PIXELS    => 720,        -- vertical display width in rows
@@ -176,7 +182,7 @@ package video_modes_pkg is
       CTS_FRAC_N  => 0,          -- audio CTS = CLK_KHZ in every packet
       CTS_FRAC_D  => 1,
       CEA_CTA_VIC => 1,
-      ASPECT      => "01",       -- apsect ratio: 01=4:3, 10=16:9
+      ASPECT      => "01",       -- aspect ratio: 01=4:3, 10=16:9
       PIXEL_REP   => '0',        -- no pixel repetition
       H_PIXELS    => 640,        -- horizontal display width in pixels
       V_PIXELS    => 480,        -- vertical display width in rows
@@ -198,7 +204,7 @@ package video_modes_pkg is
       CTS_FRAC_N  => 0,          -- audio CTS = CLK_KHZ in every packet
       CTS_FRAC_D  => 1,
       CEA_CTA_VIC => 4,          -- CEA/CTA VIC: 1280x720p, 60 Hz, 16:9
-      ASPECT      => "10",       -- apsect ratio: 01=4:3, 10=16:9
+      ASPECT      => "10",       -- aspect ratio: 01=4:3, 10=16:9
       PIXEL_REP   => '0',        -- no pixel repetition
       H_PIXELS    => 1280,       -- horizontal display width in pixels
       V_PIXELS    => 720,        -- vertical display width in rows
@@ -246,6 +252,7 @@ package video_modes_pkg is
    -- (hdmi_genlock.vhd) adds the missing pixel clocks in the vertical back porch. In 576p
    -- and 480p one line less or more and the pixel clock give exactly the C64 frame rate.
    -- CLK_KHZ + CTS_FRAC_N / CTS_FRAC_D is the exact pixel clock in kHz.
+   -- Details: doc/developers/hdmi-frame-sync.md, section "Raw: the HDMI picture follows the C64"
 
    -- PAL 720p: C_HDMI_720p_50 at 100 MHz x 67 / 90 = 74.444444 MHz (1980 x 750 at 50.131 Hz)
    constant C_HDMI_720p_50_RAW : video_modes_t := (
@@ -254,7 +261,7 @@ package video_modes_pkg is
       CTS_FRAC_N  => 4,
       CTS_FRAC_D  => 9,
       CEA_CTA_VIC => 19,         -- CEA/CTA VIC: 1280x720p, 50 Hz, 16:9
-      ASPECT      => "10",       -- apsect ratio: 01=4:3, 10=16:9
+      ASPECT      => "10",       -- aspect ratio: 01=4:3, 10=16:9
       PIXEL_REP   => '0',        -- no pixel repetition
       H_PIXELS    => 1280,       -- horizontal display width in pixels
       V_PIXELS    => 720,        -- vertical display width in rows
@@ -277,7 +284,7 @@ package video_modes_pkg is
       CTS_FRAC_N  => 17,
       CTS_FRAC_D  => 21,
       CEA_CTA_VIC => 17,         -- CEA/CTA VIC: 720x576p, 50 Hz, 4:3
-      ASPECT      => "01",       -- apsect ratio: 01=4:3, 10=16:9
+      ASPECT      => "01",       -- aspect ratio: 01=4:3, 10=16:9
       PIXEL_REP   => '0',        -- no pixel repetition
       H_PIXELS    => 720,        -- horizontal display width in pixels
       V_PIXELS    => 576,        -- vertical display width in rows
@@ -298,7 +305,7 @@ package video_modes_pkg is
       CTS_FRAC_N  => 1,
       CTS_FRAC_D  => 2,
       CEA_CTA_VIC => 4,          -- CEA/CTA VIC: 1280x720p, 59.94/60 Hz, 16:9
-      ASPECT      => "10",       -- apsect ratio: 01=4:3, 10=16:9
+      ASPECT      => "10",       -- aspect ratio: 01=4:3, 10=16:9
       PIXEL_REP   => '0',        -- no pixel repetition
       H_PIXELS    => 1280,       -- horizontal display width in pixels
       V_PIXELS    => 720,        -- vertical display width in rows
@@ -321,7 +328,7 @@ package video_modes_pkg is
       CTS_FRAC_N  => 0,          -- audio CTS = CLK_KHZ in every packet
       CTS_FRAC_D  => 1,
       CEA_CTA_VIC => 2,
-      ASPECT      => "01",       -- apsect ratio: 01=4:3, 10=16:9
+      ASPECT      => "01",       -- aspect ratio: 01=4:3, 10=16:9
       PIXEL_REP   => '0',        -- no pixel repetition
       H_PIXELS    => 720,        -- horizontal display width in pixels
       V_PIXELS    => 480,        -- vertical display width in rows

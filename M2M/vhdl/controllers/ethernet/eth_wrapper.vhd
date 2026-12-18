@@ -4,6 +4,8 @@
 -- to allow back-to-back byte transfers.
 -- Frames with errors (e.g. bad CRC) are discarded, and
 -- counted in core_rx_cnt_drop_o.
+--
+-- done by MJoergen in 2026 and licensed under GPL v3
 -- ------------------------------------------------
 
 library ieee;

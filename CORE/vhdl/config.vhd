@@ -4,7 +4,7 @@
 -- C64 for MEGA65
 -- Configuration data for the Shell
 --
--- MiSTer2MEGA65 done by sy2002 and MJoergen in 2024 and licensed under GPL v3
+-- MiSTer2MEGA65 done by sy2002 and MJoergen in 2024 - 2026 and licensed under GPL v3
 ----------------------------------------------------------------------------------
 
 library ieee;
@@ -39,8 +39,7 @@ constant CHR_LINE_50 : string := CHR_LINE_10 & CHR_LINE_10 & CHR_LINE_10 & CHR_L
 --------------------------------------------------------------------------------------------------------------------
 -- Welcome and Help Screens (Selectors 0x1000 .. 0x1FFF)
 --
--- Learn how to use the Welcome and Help system:
--- https://github.com/sy2002/MiSTer2MEGA65/wiki/Welcome-and-Help-Screens
+-- Details: doc/developers/menu.md, section "Help pages"
 --------------------------------------------------------------------------------------------------------------------
 
 -- define the amount of WHS array elements: between 1 and 16
@@ -62,12 +61,8 @@ type WHS_RECORD_ARRAY_TYPE is array (0 to WHS_RECORDS - 1) of WHS_RECORD_TYPE;
 
 -- START YOUR CONFIGURATION BELOW THIS LINE
 
--- The core's version string. Single source of truth: this constant is used
--- by SCR_WELCOME, HELP_1, HELP_2 and HELP_3 (the welcome and help screens
--- just below), by CORENAME (the serial-terminal banner further down) and
--- by CFG_FILE (the on-SD-card config filename further down). Update this
--- one line when releasing a new version; make_release.py parses it and
--- uses it as the official version string for that release.
+-- Version of the core: used by the welcome and help screens, by CORENAME (debug console) and by CFG_FILE
+-- (name of the config file). make_release.py reads it as the version of the release.
 constant CORE_VERSION : string := "WIP-V6-A32";
 
 -- Define all your screens as string constants. They will be synthesized as ROMs.
@@ -283,8 +278,8 @@ constant JOY_2_AT_OSD      : boolean := false;
 -- 2=keep ascal mode in sync with the QNICE input register ascal_mode_i:
 --   use this if you want to control the ascal mode for example via the Options menu
 --   where you would wire the output of certain options menu bits with ascal_mode_i
-constant ASCAL_USAGE       : natural := 1;   -- V6: AUSE_CUSTOM. ASCAL_INIT clears M2M$CSR bit 11; m2m-rom (HDMI Filter dispatcher) writes M2M$ASCAL_MODE directly.
-constant ASCAL_MODE        : natural := 0;   -- ignored when ASCAL_USAGE=1; m2m-rom sets the mode per HDMI Filter selection (No Filter/Sharp Bilinear/Bicubic -> native NEAREST/SBILINEAR/BICUBIC, the other 5 -> POLYPHASE)
+constant ASCAL_USAGE       : natural := 1;   -- the HDMI filter code in m2m-rom.asm writes M2M$ASCAL_MODE
+constant ASCAL_MODE        : natural := 0;   -- ignored, because ASCAL_USAGE = 1
 
 -- Save on-screen-display settings if the file specified by CFG_FILE exists and if it has
 -- the length of OPTM_SIZE + OPTM_FLAGS bytes. If the first byte of the file has the value 0xFF then it
@@ -358,17 +353,13 @@ constant OPTM_G_HEADLINE   : integer := 16#01000#;         -- like OPTM_G_TEXT b
 constant OPTM_G_SINGLESEL  : integer := 16#08000#;         -- single select item
 constant OPTM_G_MOUNT_DRV  : integer := 16#08800#;         -- line item means: mount drive; first occurance = drive 0, second = drive 1, ...
 constant OPTM_G_HELP       : integer := 16#0A000#;         -- line item means: help screen; first occurance = WHS(1), second = WHS(2), ...
-constant OPTM_G_SUBMENU    : integer := 16#0C000#;         -- starts/ends a section that is treated as submenu:
-                                                           -- the line that starts a submenu doubles as its label in the
-                                                           -- parent menu; submenus nest to arbitrary depth (M2M V2.1.0+):
-                                                           -- put a complete OPTM_G_SUBMENU .. OPTM_G_SUBMENU+OPTM_G_CLOSE
-                                                           -- block inside another one
+constant OPTM_G_SUBMENU    : integer := 16#0C000#;         -- starts/ends a section that is treated as submenu;
+                                                           -- the first line is its label, submenus can be nested
 constant OPTM_G_LOAD_ROM   : integer := 16#18000#;         -- line item means: load ROM; first occurance = rom 0, second = rom 1, ...
-constant OPTM_G_DEPENDENT  : integer := 16#20000000#;      -- dependent line (smart dependencies, see OPTM_DEP below): visible only
-                                                           -- while one of the mother-group items in a 4-bit item mask is selected (bit 29)
+constant OPTM_G_DEPENDENT  : integer := 16#20000000#;      -- dependent line (bit 29), see OPTM_DEP below
 
 constant OPTM_GTC          : natural := 30;                -- Amount of significant bits in OPTM_G_* constants (max 30: 2**31 overflows
-                                                           -- the integer range expression below); was 17 before the smart-dependencies feature
+                                                           -- the integer range expression below)
 
 -- @TODO/REMINDER: If we added in future more configuration constants that are not meant to be saved in the
 -- configuration file, such as OPTM_G_MOUNT_DRV and OPTM_G_LOAD_ROM, then we need to make sure that we
@@ -380,8 +371,7 @@ constant OPTM_GTC          : natural := 30;                -- Amount of signific
 --------------------------------------------------------------------------------------------------------------------
 -- "Help" menu / Options menu: START YOUR CONFIGURATION BELOW THIS LINE
 --
--- Learn how to build your own OSM:
--- https://github.com/sy2002/MiSTer2MEGA65/wiki/On%E2%80%90Screen%E2%80%90Menu-%28OSM%29
+-- Details: doc/developers/menu.md
 --------------------------------------------------------------------------------------------------------------------
 
 -- Strings with which %s will be replaced in case the menu item is of type OPTM_G_MOUNT_DRV
@@ -401,11 +391,9 @@ constant OPTM_SIZE         : natural := 333; -- amount of items including empty 
                                              -- Valid range: 1 to 512 - OPTM_FLAGS (the menu state is the 512-bit osm_control vector)
 
 -- Net size of the Options menu on the screen in characters (excluding the frame, which is hardcoded to two characters)
--- Without submenus: Use OPTM_SIZE as height, otherwise use the height of the largest menu view (usually the main menu):
--- count one line per item that is visible at that level, including one line per submenu label, excluding the contents
--- of submenus. Dependent lines (OPTM_DEP) count dependency-AWARE: lines that can never be visible at the same time --
--- e.g. the per-drive mount/status twins, of which each drive shows at most one -- count as the maximum number that
--- can be visible simultaneously, not as their line count. Cross-check with "python3 M2M/rom/tests/menu_test.py verify".
+-- Without submenus: Use OPTM_SIZE as height, otherwise use the height of the largest menu view (usually the main menu).
+-- Dependent lines (OPTM_DEP) that are never visible at the same time count once, for example the two lines of a drive.
+-- "python3 M2M/rom/tests/menu_test.py verify" checks OPTM_DY.
 constant OPTM_DX           : natural := 25;
 constant OPTM_DY           : natural := 29;
 
@@ -430,7 +418,7 @@ constant OPTM_ITEMS        : string :=
    " Disk Image: Always\n"      &  -- drive answers on the IEC bus even without a mounted image ("no disk in drive")
    " Internal 1581\n"           &  -- MEGA65's built-in physical drive backs this IEC device (only on one drive at a time)
    " Off\n"                     &  -- IEC device fully off, e.g. to use this device number on the hardware IEC port
-   " Unmount on reset\n"        &  -- on = unmount the disk image on a soft core reset (pre-V6 behavior)
+   " Unmount on reset\n"        &  -- on = unmount the disk image on a soft core reset
    "\n"                         &
    " Drive 9\n"                 &
    "\n"                         &
@@ -447,7 +435,7 @@ constant OPTM_ITEMS        : string :=
    "\n"                         &
    " Use hardware slot\n"       &
    " Simulate cartridge:\n"     &
-   " CRT:%s\n"                  &  -- %s will be replaced by OPTM_S_CRTROM when no cartridge is loaded, otherwise by the filename of the cartridge; Space unloads it (UNLOAD_CRTROM in m2m-rom.asm)
+   " CRT:%s\n"                  &  -- %s will be replaced by OPTM_S_CRTROM or by the filename; Space unloads it
    " Simulate 1750 REU 512KB\n" &
    "\n"                         &
    " C64 Configuration\n"       &
@@ -802,12 +790,12 @@ constant OPTM_G_HDMI_FF_NTSC  : integer := 26;  -- HDMI Frame Sync of NTSC (#184
 constant OPTM_G_VOLUME        : integer := 28;  -- master volume, 5% steps (#85); decoded in mega65.vhd, applied in main.vhd
 constant OPTM_G_RTC_GEOS      : integer := 29;  -- GEOS Real-Time-Clock; off by default, see #133, #164 and #187
 -- 30 is unused: it belonged to the VIC-II model submenu, which was removed again because we stick
--- to the hardcoded old-HMOS variant. See issue #120 and doc/vic_ii_variants.md
+-- to the hardcoded old-HMOS variant (GitHub issue #120)
 constant OPTM_G_DRV8_MODE     : integer := 31;  -- drive 8 mode: Disk Image (If mounted/Always), Internal 1581, Off (issue #93)
-constant OPTM_G_DRV8_UNMOUNT  : integer := 32;  -- drive 8: unmount the disk image on a soft core reset (on = pre-V6 behavior)
+constant OPTM_G_DRV8_UNMOUNT  : integer := 32;  -- drive 8: unmount the disk image on a soft core reset
 constant OPTM_G_DRV9_MODE     : integer := 33;  -- drive 9 mode; "Off" is the factory default here (issue #93)
 constant OPTM_G_DRV9_UNMOUNT  : integer := 34;  -- drive 9: unmount the disk image on a soft core reset
-constant OPTM_G_SIM_RRNET     : integer := 35;  -- simulated RR-Net: only Off vs. On is wired, the MK2/MK3 variants are not, yet
+constant OPTM_G_SIM_RRNET     : integer := 35;  -- simulated RR-Net: Off, MK2, MK3 with standard ROM, MK3 with custom ROM
 constant OPTM_G_STEREO_MIX    : integer := 36;  -- stereo crossfeed (#247): MiSTer's "Stereo Mix" blends; decoded in mega65.vhd, applied in main.vhd
 constant OPTM_G_SC_F9         : integer := 37;  -- Keyboard Shortcuts (#142): action of F9, a radio group of 11 actions
 constant OPTM_G_SC_F10        : integer := 38;  -- action of F10 (Shift+F9)
@@ -862,13 +850,9 @@ constant OPTM_GROUPS       : OPTM_GTYPE := ( OPTM_G_HEADLINE,                   
                                              OPTM_G_DRV9_MODE,                        -- Disk Image: If mounted
                                              OPTM_G_DRV9_MODE,                        -- Disk Image: Always
                                              OPTM_G_DRV9_MODE,                        -- Internal 1581
-                                             OPTM_G_DRV9_MODE     + OPTM_G_STDSEL,    -- Off (default for drive 9: one single
-                                                                                      -- drive 8 out of the box, so that the
-                                                                                      -- IEC bus looks exactly like it did
-                                                                                      -- before drive 9 existed; multi-drive
-                                                                                      -- needs to be a conscious choice
-                                                                                      -- because some fastloaders and demos
-                                                                                      -- do not cope with a second device)
+                                             OPTM_G_DRV9_MODE     + OPTM_G_STDSEL,    -- Off (default for drive 9, because some
+                                                                                      -- fastloaders and demos do not cope
+                                                                                      -- with a second drive)
                                              OPTM_G_DRV9_UNMOUNT  + OPTM_G_SINGLESEL + OPTM_G_STDSEL, -- Unmount on reset (default: on)
                                              OPTM_G_LINE,
                                              OPTM_G_CLOSE         + OPTM_G_SUBMENU,   -- close "Drive Settings"
@@ -1210,15 +1194,12 @@ constant OPTM_GROUPS       : OPTM_GTYPE := ( OPTM_G_HEADLINE,                   
 --------------------------------------------------------------------------------------------------------------------
 -- Invisible settings ("flags")
 --
--- A flag is a setting that is saved in the config file but that is not part of the menu: 0 = off (factory default),
--- 1 = on. The flags follow the menu items: flag n is bit OPTM_SIZE + n of the menu state (osm_control, M2M$CFM_DATA)
--- and byte OPTM_SIZE + n of the config file, so the config file has OPTM_SIZE + OPTM_FLAGS bytes. The firmware reads
--- and writes a flag like a menu item, with M2M$GET_SETTING and M2M$SET_SETTING; a flag costs neither menu heap nor
--- stack. make_rom.sh exports the constants to the firmware (OPTM_FLAGS and C64_FLAG_*).
---
--- All flags of this core are the "Do not show this warning again" of a warning window (issue #213): 1 = the user
--- ticked the box. They are not in the menu on purpose: the warnings come back with a new config file. The firmware
--- (CORE/m2m-rom/warnings_c64.asm) expects the warnings to be numbered from 0 on without a gap.
+-- A flag is saved in the config file but has no menu line: 0 = off (factory default), 1 = on. Flag n is bit
+-- OPTM_SIZE + n of the menu state and byte OPTM_SIZE + n of the config file. Today all flags are the "Do not show
+-- this warning again" of the warning windows (GitHub issue #213). They are not in the menu on purpose: a new
+-- config file brings the warnings back. Number them from 0 on without a gap: CORE/m2m-rom/warnings_c64.asm
+-- relies on it.
+-- Details: doc/developers/menu.md, section "Invisible settings"
 --------------------------------------------------------------------------------------------------------------------
 
 constant OPTM_FLAGS              : natural := 7;   -- amount of flags; OPTM_SIZE + OPTM_FLAGS: maximum 512

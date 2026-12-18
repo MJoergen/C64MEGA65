@@ -8,7 +8,7 @@
 ; Most of the strings in this file are stored in the string ROM and not in the
 ; firmware ROM: see the markers STRROM_BEGIN and STRROM_END below.
 ;
-; done by sy2002 in 2023 and licensed under GPL v3
+; done by sy2002 in 2023 - 2026 and licensed under GPL v3
 ; ****************************************************************************
 
 NEWLINE         .ASCII_W "\n"
@@ -40,9 +40,9 @@ ERR_F_ATRMLOAD  .ASCII_P "\n\nFile not found or file read error.\n"
 ; STRROM_END in the string ROM instead of in the firmware ROM (see strrom.asm).
 ; Their labels are handles and not pointers: Pass them only to
 ; SYSCALL(puts, 1), LOG_STR, SCR$PRINTSTR, SCR$PRINTSTRXY, FATAL or FATAL_IDX.
-;
 ; A string that is read by other code, for example by strlen, strcpy, strcmp
 ; or M2M$RPL_S, belongs above this comment.
+; Details: doc/developers/firmware.md, section "The string ROM"
 ; ----------------------------------------------------------------------------
 
 ;STRROM_BEGIN
@@ -163,8 +163,8 @@ LOG_STR_RNOMNT  .ASCII_P "Automatic ROM loading failed: Cannot mount SD card."
 
 STR_INITWAIT    .ASCII_W "Initializing. Please wait..."
 
-; Shared closing prompt. Every warning that waits for SPACE prints this one
-; instead of carrying its own copy, so do not repeat it inside a message.
+; Every warning that waits for SPACE prints this line after its message,
+; so do not repeat it inside a message
 STR_SPACE       .ASCII_W "Press SPACE to continue."
 
 ; ----------------------------------------------------------------------------
@@ -194,16 +194,15 @@ ERR_FATAL       .ASCII_W "\nFATAL ERROR:\n\n"
 ERR_CODE        .ASCII_W "Error code: "     ; also used for warnings
 ERR_FATAL_STOP  .ASCII_W "\nCore stopped. Please reset the machine.\n"
 
-; Shared closing line of every message that is raised via FATAL_IDX. Keeping it
-; here once instead of repeating it inside each message saves 27 words apiece.
+; FATAL_IDX prints this line after its message
 ERR_ITEMIDX     .ASCII_W "Item index = error code.\n"
 
 ERR_F_MENUSIZE  .ASCII_P "config.vhd: Illegal menu size (OPTM_SIZE):\n"
                 .ASCII_W "Must be between 1 and 512 - OPTM_FLAGS\n"
 ERR_F_MENUSTART .ASCII_P "config.vhd: No start menu item tag\n"
                 .ASCII_W "(OPTM_G_START) found in OPTM_GROUPS\n"
-; The messages below are raised via FATAL_IDX, which appends ERR_ITEMIDX, so
-; they must not repeat that sentence themselves.
+; ERR_F_MENUSTRT2, ERR_F_MENUSUB and ERR_F_DEP* are raised via FATAL_IDX,
+; so they must not contain the sentence of ERR_ITEMIDX
 ERR_F_MENUSTRT2 .ASCII_P "config.vhd: OPTM_G_START must be on a menu\n"
                 .ASCII_P "item that is visible in the main menu and\n"
                 .ASCII_W "not on an item inside a submenu.\n"
@@ -221,6 +220,8 @@ ERR_F_DEPMIX    .ASCII_P "config.vhd: The members of one menu group\n"
                 .ASCII_W "must all carry the same OPTM_DEP() tag.\n"
 ERR_F_DEPCHAIN  .ASCII_P "config.vhd: A mother group of an OPTM_DEP()\n"
                 .ASCII_W "must not be dependent itself (no chains).\n"
+; @TODO: The text is outdated: mount lines and the start line may be
+; dependent (see class 4 at OPTM_DEPS_VAL in optm_deps.asm)
 ERR_F_DEPSPECIAL .ASCII_P "config.vhd: OPTM_DEP() is not allowed on a\n"
                 .ASCII_W "submenu, mount, load, help or start line.\n"
 ERR_F_NEWLINE   .ASCII_P "config.vhd: Each line in OPTM_ITEMS needs\n"
@@ -270,7 +271,7 @@ ERR_FATAL_INST  .ASCII_W "Instable system state.\n"
 ;STRROM_END
 
 ; Error codes for ERR_FATAL_INST: They will help to debug the situation,
-; because we will at least know, where the instable system state occured
+; because we will at least know, where the instable system state occurred
 ERR_FATAL_INST1 .EQU 1  ; options.asm:       OPTM_CB_SHOW
 ERR_FATAL_INST2 .EQU 2  ; shell.asm:         _HM_MOUNTED
 ERR_FATAL_INST3 .EQU 3  ; shell.asm:         _HM_SDMOUNTED2A

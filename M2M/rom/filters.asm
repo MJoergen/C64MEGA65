@@ -3,12 +3,12 @@
 ;
 ; MiSTer filter management
 ;
-; The file filter.asm needs the environment of shell.asm.
+; The file filters.asm needs the environment of shell.asm.
 ;
-; done by sy2002 in 2022 and licensed under GPL v3
+; done by sy2002 in 2022 - 2026 and licensed under GPL v3
 ; ****************************************************************************
 
-; more details: see ../vhdl/av_pipeline/video_filters/README.md
+; more details: see M2M/video_filters/README.md
 #include "../video_filters/lanczos2_12.asm"
 #include "../video_filters/Scan_Br_110_80.asm"
 
@@ -17,15 +17,11 @@
 ASCAL_FILTER_LEN    .EQU 0x0100
 
 
-; LOAD_ASCAL_FLT  Framework default polyphase load.
-;                 Loads the V1 "CRT emulation" filter pair (Lanczos2_12
-;                 horizontal + Scan_Br_110_80 vertical) into the ascal
-;                 polyphase RAM. Called once from ASCAL_INIT at boot.
-;
-;                 A core that wants a different default, multiple selectable
-;                 pairs, or runtime swapping should call M2M$LOAD_POLYPHASE
-;                 directly from its own PREP_START / OSM_SEL_POST callbacks.
-;                 See M2M/video_filters/README.md for the full pattern.
+; Load the default filter pair into the polyphase RAM of ascal: Lanczos2_12
+; horizontal and Scan_Br_110_80 vertical (the "Scanlines" of the menu).
+; ASCAL_INIT calls it once at start-up. Later the C64 core loads the filter
+; that the user selected (PREP_START, OSM_SEL_POST).
+; Details: doc/developers/video.md, section "How the filters are loaded"
 
 LOAD_ASCAL_FLT  SYSCALL(enter, 1)
                 MOVE    LANCZOS2_12,    R8

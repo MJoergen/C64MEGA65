@@ -1,85 +1,30 @@
 ----------------------------------------------------------------------------------
 -- MiSTer2MEGA65 Framework
 --
--- Conditioning of the two joystick ports, in the clock domain of the core:
+-- The two joystick ports in both directions, in the clock domain of the core:
 --
--- 1) Outputs (GitHub issue #98): c64_pull_1_n_i and c64_pull_2_n_i are the lines that the C64 pulls low
---    on its ports 1 and 2 ('0': pull low). Each line of each socket has a register (pull_n, initial
---    value '1'), whose value is the output enable of the open-drain driver of the board
---    (sock_pull_1_n_o, sock_pull_2_n_o; '0': the board pulls the line low). At every clock edge it
---    takes the bit of the C64 port that the socket is connected to (5) if reset_n is '1', the socket
---    is not in Amiga mode and that C64 port is on (6); otherwise it takes '1'. So a pin follows the
---    core one clock cycle later, the port switcher exchanges the outputs together with the inputs,
---    and a socket in Amiga mode, a port that is switched off and a framework in reset release all
---    five lines. R3 has no drivers: its board file leaves the outputs open.
+--    pins --> C64 mode: synchronizer, mask   --+
+--             Amiga mode: amiga_mouse.vhd    --+--> port switcher --> on/off --> C64 port 1, port 2
+--    pins <-- open-drain drivers <-- pull_n <------- port switcher <------------ lines the C64 pulls low
 --
--- 2) Inputs of a socket in C64 mode: each pin passes a synchronizer of two flip-flops (live_n). The
---    board reads a line that it pulls low itself as low, and after the release the pull-up of the
---    board needs up to 2 us to raise it again. The C64 must not see this echo of its own output as a
---    pressed joystick; the CIA input of a line already contains the CIA's own output (keyboard.vhd),
---    so the pin is only asked for what the device does. A line is masked in every clock cycle in
---    which its pull_n is '0' and in the G_GUARD clock cycles that follow such a cycle (a counter per
---    line, guard_cnt). held_n takes live_n at every clock edge at which the line is not masked, and
---    the line of the socket is live_n while it is not masked and held_n while it is: the pin, two
---    clock cycles old, and while the pin shows the board's own pull-down, the last value from
---    before. There is no further register and no filter between the synchronizer and the port
---    switcher, as on a real C64.
---    G_GUARD is 96 clock cycles by default, three C64 cycles: 3.05 us at the PAL clock, 2.93 us at
---    the NTSC clock. A program at 1 MHz reads a line at the earliest 125 clock cycles after its own
---    write changed the CIA output: by then the mask has ended 28 clock cycles ago, and the pin has
---    had 122 clock cycles to rise before the sample that the CIA takes, so the mask is invisible at
---    1 MHz. In turbo mode a read can follow a write after 61 clock cycles; if the write released the
---    line, the read gets the value from before the pull-down.
+-- 1) Outputs (GitHub issue #98): The C64 pulls a line low while its CIA bit is an output with a 0. pull_n
+--    is the output enable of the open-drain driver of the board. It is released in Amiga mode, for a C64
+--    port that is switched off (joy_1_on, joy_2_on) and while reset_n is low. R3 has no drivers.
+-- 2) Inputs in C64 mode: two flip-flops and no filter, as on a real C64. The board reads back its own
+--    pull-down, so while we pull a line and for G_GUARD clock cycles after the release (the pull-up
+--    needs up to 2 us) the C64 sees held_n, the value from before. A program at 1 MHz cannot notice it.
+-- 3) Amiga mice (GitHub issue #190): amiga_mouse.vhd delivers the position as a 1351 on the paddle
+--    values. Up is the right button, down the middle button, fire the left one (1 ms debouncer), left
+--    and right are released. With amiga_rclick_i on, a press of the left button that begins while the
+--    MEGA key is held is a right click.
 --
--- 3) Amiga mice (GitHub issue #190): a socket whose bit of amiga_i is '1' has an Amiga mouse, which
---    amiga_mouse.vhd turns into a Commodore 1351 in proportional mode. Its decoder takes the raw
---    direction lines. The four direction lines of that socket are replaced before the port switcher:
---    up is the right button, down is the middle button, left and right are released, so that the
---    quadrature signals never reach the C64. The fire line is the fire line of the socket behind
---    two flip-flops and a 1 ms debouncer (debounce.vhd), the left button, except during a right
---    click (4). The paddle values of the C64 port that the socket is connected to are the position
---    of the mouse. The socket is never pulled low (1).
+-- Vectors of two elements are indexed by socket (0 is the MEGA65's port 1). Bits 0 to 4 are up, down, left,
+-- right, fire (socket 2: bits 5 to 9). The paddle values arrive switched to C64 ports and inverted.
 --
--- 4) Right click with the MEGA key (issue #190): for a socket in Amiga mode
---    whose bit of amiga_rclick_i is '1', a press of the left button that begins
---    while the MEGA key is held (mega_key_n_i = '0') is a right click: for the
---    whole press the fire line stays released and the up line is pressed, as
---    the right button of a 1351. A flip-flop per socket (rclick_q, initial
---    value '0', no reset) takes over "Amiga mode and switch on and MEGA key
---    held" at every clock edge at which the debounced fire line is released,
---    and keeps its value while the line is pressed; so the key at the moment
---    the button goes down decides, and in the clock cycle in which the fire
---    line goes low the flip-flop already holds the decision for this press.
---    A press is a right click while that flip-flop is '1' and the socket is
---    still in Amiga mode with the switch on (rclick). Then the fire line is the
---    debounced fire line or rclick, and the up line is the right button of the
---    mouse and (the debounced fire line or not rclick); the right button that
---    the mouse delivers keeps working. Both lines are combinational functions
---    of the debounced fire line, the flip-flop and the settings: they pass no
---    additional register.
+-- Details: doc/developers/keyboard-and-joysticks.md, sections "Joystick lines in both directions" and
+-- "Our own echo and the guard time"
 --
--- 5) Port switcher: flip_joys_i exchanges the two ports for the C64, for the inputs and for the
---    outputs.
---
--- 6) On/off: joy_1_on and joy_2_on switch the five lines of a C64 port off ('1'); a port that is off
---    is not pulled low either.
---
--- The paddle values arrive already switched to C64 ports and inverted, as the
--- core expects them. A mouse needs the true values of its own socket for its
--- buttons, so each instance of amiga_mouse takes the values of the C64 port that
--- its socket is connected to and inverts them; its position goes out inverted
--- on the same C64 port.
---
--- All vectors with two elements are indexed by socket: 0 is the MEGA65's port 1,
--- 1 is port 2. The vectors of five lines have up, down, left, right and fire at
--- the bits 0 to 4, those of ten lines (both sockets) socket 1 at the bits 0 to 4
--- and socket 2 at the bits 5 to 9. With amiga_i at "00" the four paddle outputs
--- are the four paddle inputs. A socket whose bit of amiga_i or of amiga_rclick_i
--- is '0' has rclick at '0' in every clock cycle: then none of its lines depends
--- on mega_key_n_i or on rclick_q, and with amiga_rclick_i at "00" no output
--- depends on them at all.
---
--- MiSTer2MEGA65 done by sy2002 and MJoergen in 2022 and licensed under GPL v3
+-- MiSTer2MEGA65 done by sy2002 and MJoergen in 2022 - 2026 and licensed under GPL v3
 ----------------------------------------------------------------------------------
 
 
@@ -314,12 +259,10 @@ begin
       end if;
    end process;
 
-   -- The true measured values of each socket: the values of the C64 port that the socket is
-   -- connected to, inverted. After a change of "Flip joystick ports", flip_joys_i and the switched
-   -- paddle values reach this clock domain through different crossings (framework.vhd), so for a
-   -- few clock cycles a mouse sees the measured values of the other socket; that cannot arm
-   -- anything, because the flag "pull-up seen" and every change of a button need the confirmation
-   -- time of amiga_mouse.vhd
+   -- The true measured values of each socket: the values of its C64 port, inverted. After a change of
+   -- "Flip joystick ports" a mouse sees the values of the other socket for a few clock cycles, because
+   -- flip_joys_i and the paddle values take different crossings. This is harmless: amiga_mouse.vhd
+   -- needs 4 ms before it changes a button.
    meas_x(0) <= not pot1_x_i when flip_joys_i = '0' else not pot2_x_i;
    meas_y(0) <= not pot1_y_i when flip_joys_i = '0' else not pot2_y_i;
    meas_x(1) <= not pot2_x_i when flip_joys_i = '0' else not pot1_x_i;

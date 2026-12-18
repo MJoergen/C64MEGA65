@@ -1,56 +1,27 @@
 -------------------------------------------------------------------------------
--- physical_1581_rdahead.vhd
+-- Commodore 64 for MEGA65
 --
--- Read-ahead buffer of the physical internal 1581 read path (issue #257), on
--- the 50 MHz controller clock.
+-- Internal 1581: the read-ahead buffer. The WD1772 model presents a sector
+-- only after it has passed under the head and its CRC was checked, so the
+-- DOS asks for the next sector of a track when its ID has already gone by.
+-- After a clean Read Sector the controller arms this engine (arm_i). It
+-- listens to the decoder and captures the sectors that pass into a buffer of
+-- 512 bytes, and the controller serves a matching request from there instead
+-- of waiting for the next revolution.
 --
--- The 1581 DOS reads a track side with ten single Read Sector commands in
--- rotational order, and the WD front end presents a sector to the drive CPU
--- at disk pace, only after the controller has checked its data CRC. The
--- request for the next sector therefore arrives one sector time late: the ID
--- of that sector has passed and its data field is on its way. This engine
--- listens to the decoder's record stream between two requests and captures
--- the sector that passes into a 512-byte buffer of its own, so that the
--- controller can serve a matching request from the buffer instead of waiting
--- a whole revolution for the ID to come round again.
+--   S_OFF   not armed, nothing held
+--   S_HUNT  waiting for an ID with a good CRC and N = 2 (the candidate)
+--   S_DAM   waiting for its data mark, at most 43 byte times. A data mark
+--           while busy_i is high is skipped (the buffer is being read out)
+--   S_DATA  taking the data: held only with exactly 512 bytes and a good CRC
 --
--- A sector is held only if everything about it is in order: a CRC-valid ID
--- with N = 2, its data mark within the DAM timeout, exactly 512 data bytes
--- and a good data CRC. Whatever else happens leaves nothing held. There is
--- one buffer: the next data mark that starts a capture releases the held
--- sector (hold_v_o falls with that data mark, not earlier). A held sector
--- that no capture replaces is released G_DATA_WD_CYC after its own data mark
--- (24 ms): the buffer never offers a byte that left the disk longer ago than
--- that, however long the engine runs and whatever passes under the head.
+-- One buffer: the next data mark that starts a capture releases the held
+-- sector, and 24 ms after its own data mark it is released anyway. kill_i
+-- (step, side change, motor stop, disk change, write, ...) switches the
+-- engine off and wins over everything in the same clock.
+-- Details: doc/developers/the-1581-book.md, section "The read-ahead buffer"
 --
--- The engine knows nothing about the mechanism. The controller arms it after
--- a clean Read Sector (arm_i) and switches it off with every event after
--- which the flux under the head is no longer the flux the buffer was filled
--- from (kill_i: a step, a side change, a motor stop, a disk change, a write,
--- a decoder reset, ...). kill_i wins over everything else in the same clock.
---
--- States:
---   S_OFF   not armed; nothing is captured, nothing is held.
---   S_HUNT  waiting for a CRC-valid ID with N = 2 (the candidate).
---   S_DAM   candidate latched, waiting for its data mark. Another candidate
---           ID replaces it; any other ID or the DAM timeout returns to S_HUNT.
---           A data mark while busy_i is high is skipped (the controller is
---           reading the buffer out).
---   S_DATA  taking the data field. The capture is abandoned on an ID (the
---           decoder re-anchored in the middle of the field), on a 513th
---           byte, on a second data mark and when G_DATA_WD_CYC have passed
---           since its data mark (a loss of lock ends a field without
---           data_end_i); it becomes the held sector on data_end_i with a
---           good CRC after exactly 512 bytes.
--- cap_v_o is high in S_DAM and S_DATA: the sector cap_c_o / cap_r_o is on its
--- way into the buffer, and a requester may wait for it.
---
--- The buffer is a plain 512 x 8 array with one synchronous write port and one
--- synchronous read port (rd_data_o shows the byte at rd_addr_i one clock
--- later), so that it maps to a block RAM or to distributed RAM. Its contents
--- only mean something while hold_v_o is high.
---
--- C64MEGA65 project, GPLv3.
+-- done by sy2002 in 2026 and licensed under GPL v3
 -------------------------------------------------------------------------------
 library ieee;
 use ieee.std_logic_1164.all;
@@ -69,9 +40,9 @@ entity physical_1581_rdahead is
     clk_i             : in  std_logic;          -- 50 MHz controller clock
     rst_i             : in  std_logic;
 
-    arm_i             : in  std_logic;          -- 1-cycle pulse: start capturing (ignored unless the engine is off)
-    kill_i            : in  std_logic;          -- engine off, buffer invalid; wins over everything in the same clock
-    busy_i            : in  std_logic;          -- level: the buffer is being read out, no capture may start to write
+    arm_i             : in  std_logic;          -- 1-cycle pulse: start capturing (only from S_OFF)
+    kill_i            : in  std_logic;          -- engine off, buffer invalid; wins over everything
+    busy_i            : in  std_logic;          -- level: the buffer is being read out, start no capture
     consume_i         : in  std_logic;          -- 1-cycle pulse: the held sector was delivered, forget it
 
     -- decoder record stream (physical_1581_mfm_decoder)
@@ -101,7 +72,7 @@ entity physical_1581_rdahead is
     cap_c_o           : out unsigned(7 downto 0);
     cap_r_o           : out unsigned(7 downto 0);
 
-    -- buffer read port, synchronous
+    -- buffer read port: rd_data_o shows the byte at rd_addr_i one clock later, valid while hold_v_o
     rd_addr_i         : in  unsigned(8 downto 0);
     rd_data_o         : out unsigned(7 downto 0) := (others => '0');
 
@@ -126,7 +97,7 @@ architecture rtl of physical_1581_rdahead is
   signal hold_deleted : std_logic := '0';
 
   signal dam_cnt : natural range 0 to G_DAM_TIMEOUT_CYC := 0;   -- ID to data mark
-  signal wd_cnt  : natural range 0 to G_DATA_WD_CYC := 0;       -- clocks left of the 24 ms after the last data mark that started a capture
+  signal wd_cnt  : natural range 0 to G_DATA_WD_CYC := 0;       -- 24 ms since the last capture began
   signal cnt     : unsigned(9 downto 0) := (others => '0');     -- bytes stored, 0 .. 512
 
   -- the buffer: no reset, written through one port, read through one port
@@ -149,12 +120,11 @@ begin
   active_o <= '0' when st = S_OFF else '1';
 
   ---------------------------------------------------------------------------
-  -- capture FSM. Priority within one clock: reset / kill, then consume (it
-  -- wins over a capture that completes in the same clock), then the state
-  -- rules in the order they are written. wd_cnt runs from every data mark
-  -- that starts a capture, in every state of the running engine: it ends a
-  -- capture that takes too long, and it releases the sector that capture
-  -- left in the buffer.
+  -- capture FSM. Priority in one clock: reset / kill, then consume (it wins
+  -- over a capture that completes in the same clock), then the state rules
+  -- in the order they are written. wd_cnt starts at every data mark that
+  -- starts a capture and runs in every state: it ends a capture that takes
+  -- too long, and it releases the sector that the capture left behind.
   ---------------------------------------------------------------------------
   fsm_p : process (clk_i)
     variable v_id_cand : boolean;
@@ -260,9 +230,9 @@ begin
   end process fsm_p;
 
   ---------------------------------------------------------------------------
-  -- buffer. A byte is written while a capture takes data; every clock in
-  -- which the FSM does not count a written byte also ends the capture without
-  -- a held sector, so the write enable needs none of the FSM's priorities.
+  -- buffer. mem_we does not repeat the priorities of the FSM: in a clock in
+  -- which the FSM does not count the written byte, the capture ends without a
+  -- held sector anyway.
   ---------------------------------------------------------------------------
   mem_we <= '1' when st = S_DATA and data_byte_valid_i = '1' and cnt /= C_SECTOR_BYTES else '0';
 

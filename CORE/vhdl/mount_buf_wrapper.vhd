@@ -1,25 +1,18 @@
 ----------------------------------------------------------------------------------
--- Commodore 64 for MEGA65 (C64MEGA65)
+-- Commodore 64 for MEGA65
 --
--- HyperRAM-backed disk-image mount buffer (D81 enable)
+-- Mount buffer of one virtual drive: a window of QNICE into the disk image in HyperRAM
 --
--- This replaces the 256 KB on-chip "mount_buf_ram" BRAM, which cannot hold an
--- 819,200-byte D81 image (that would need 256 RAMB36 tiles -- the device only has
--- 365 and the rest of the core already uses ~213). The mounted disk image is
--- QNICE-only staging RAM: the C64 core never reads it directly -- the Shell
--- software-pumps sectors out of it through the vdrives registers. Relocating the
--- staging area to HyperRAM is therefore invisible to the core-side hardware and
--- keeps the existing window-0-based Shell arithmetic unchanged (the bridge just
--- adds the C_HMAP_VD0 base offset).
+-- The Shell copies the whole disk image into this buffer when the user mounts it and serves the
+-- requests of the drive from here (through vdrives.vhd). Only QNICE sees the buffer. A D81 has
+-- 819,200 bytes, that is 200 RAMB36 per drive, and the FPGA has only 365. So the images live in
+-- HyperRAM: C_HMAP_VD0 for drive 8, C_HMAP_VD1 for drive 9 (G_BASE_ADDRESS in mega65.vhd).
 --
--- The bridge is a faithful clone of CORE/vhdl/sw_cartridge_csr.vhd (the .crt
--- loader's byte-window QNICE<->HyperRAM bridge) with the CSR/parser parts removed,
--- plus the avm_fifo clock-domain-crossing from sw_cartridge_wrapper.vhd. So the
--- QNICE side speaks the RAMROM 4k-window byte protocol (with wait states), and the
--- HyperRAM side is an Avalon master that joins the core HyperRAM arbiter as a third
--- slave. qnice2hyperram performs the byte<->word access; the avm_fifo bridges the
--- QNICE clock to the HyperRAM clock exactly as the .crt loader does while ascal
--- renders.
+-- QNICE sees one byte per address in 4k windows and waits while the HyperRAM works.
+-- qnice2hyperram turns each byte access into a word access and avm_fifo crosses into the HyperRAM
+-- clock domain, both as in sw_cartridge_csr.vhd and sw_cartridge_wrapper.vhd. On the HyperRAM side
+-- we are one of the four masters of the HyperRAM arbiter of the core in mega65.vhd.
+-- Details: doc/developers/drives.md, section "Why the disk image is in HyperRAM"
 --
 -- done by MJoergen and sy2002 in 2026 and licensed under GPL v3
 ----------------------------------------------------------------------------------
@@ -30,11 +23,11 @@ use ieee.numeric_std.all;
 
 entity mount_buf_wrapper is
    generic (
-      -- HyperRAM word base address = C_HMAP_VD0(9 downto 0) & X"000" (see globals.vhd)
+      -- HyperRAM word address of the image (C_HMAP_VD0 or C_HMAP_VD1, see globals.vhd)
       G_BASE_ADDRESS : std_logic_vector(21 downto 0)
    );
    port (
-      -- QNICE clock domain: the C_DEV_C64_MOUNT device (4k-window byte protocol)
+      -- QNICE clock domain: device C_DEV_C64_MOUNT or C_DEV_C64_MOUNT2 (4k-window byte protocol)
       qnice_clk_i        : in  std_logic;
       qnice_rst_i        : in  std_logic;
       qnice_addr_i       : in  std_logic_vector(27 downto 0);
@@ -44,7 +37,7 @@ entity mount_buf_wrapper is
       qnice_data_o       : out std_logic_vector(15 downto 0);
       qnice_wait_o       : out std_logic;
 
-      -- HyperRAM clock domain: Avalon master -> core HyperRAM arbiter slave
+      -- HyperRAM clock domain: Avalon master, connect to the HyperRAM arbiter of the core
       hr_clk_i           : in  std_logic;
       hr_rst_i           : in  std_logic;
       hr_write_o         : out std_logic;
@@ -61,14 +54,13 @@ end entity mount_buf_wrapper;
 
 architecture synthesis of mount_buf_wrapper is
 
-   -- QNICE-domain byte<->word bridge internals
    signal qnice_hr_ce         : std_logic;
    signal qnice_hr_addr       : std_logic_vector(31 downto 0);
    signal qnice_hr_wait       : std_logic;
    signal qnice_hr_data       : std_logic_vector(15 downto 0);
    signal qnice_hr_byteenable : std_logic_vector( 1 downto 0);
 
-   -- QNICE-side Avalon master (-> avm_fifo source side)
+   -- Avalon master in the QNICE clock domain, into avm_fifo
    signal qnice_avm_write         : std_logic;
    signal qnice_avm_read          : std_logic;
    signal qnice_avm_address       : std_logic_vector(31 downto 0);
@@ -81,25 +73,19 @@ architecture synthesis of mount_buf_wrapper is
 
 begin
 
-   ------------------------------------------------------------------------------
-   -- QNICE byte-window -> HyperRAM word bridge (in the QNICE clock domain).
-   -- Cloned from sw_cartridge_csr.vhd; the CSR/parser select is removed, so the
-   -- whole device window is just the HyperRAM data window.
-   ------------------------------------------------------------------------------
+   -- QNICE byte window -> HyperRAM word (in the QNICE clock domain). Unlike sw_cartridge_csr.vhd,
+   -- there are no CSR registers: the whole device is the image.
 
    qnice_hr_ce <= qnice_ce_i;
 
-   -- Byte address qnice_addr_i(27..1) (bit 0 dropped) added to the 22-bit WORD base.
-   -- bit 0 is the byte-lane select only -- it never enters the word address.
+   -- Bit 0 of the byte address selects the byte lane, the rest is the word address
    qnice_hr_addr <= std_logic_vector(("00000" & unsigned(qnice_addr_i(27 downto 1))) +
                                      ("0000000000" & unsigned(G_BASE_ADDRESS)));
 
    qnice_hr_byteenable <= "10" when qnice_addr_i(0) = '1' else
                           "01";
 
-   -- Read mux + wait pass-through. Combinational, exactly like the proven .crt
-   -- bridge: qnice2hyperram holds qnice_wait_o high until the HyperRAM read data
-   -- is valid, so the addressed byte on qnice_hr_data is stable when wait drops.
+   -- qnice2hyperram holds the wait signal until the read data is valid
    p_read : process (all)
    begin
       qnice_data_o <= x"0000";
@@ -122,7 +108,7 @@ begin
          s_qnice_address_i     => qnice_hr_addr,
          s_qnice_cs_i          => qnice_hr_ce,
          s_qnice_write_i       => qnice_we_i,
-         -- write-data lane duplication: low byte on both lanes; byteenable commits one
+         -- The byte goes on both lanes, the byteenable selects one
          s_qnice_writedata_i   => qnice_data_i(7 downto 0) & qnice_data_i(7 downto 0),
          s_qnice_byteenable_i  => qnice_hr_byteenable,
          s_qnice_readdata_o    => qnice_hr_data,
@@ -137,9 +123,7 @@ begin
          m_avm_waitrequest_i   => qnice_avm_waitrequest
       ); -- i_qnice2hyperram
 
-   ------------------------------------------------------------------------------
-   -- Clock-domain crossing QNICE <-> HyperRAM (identical to sw_cartridge_wrapper).
-   ------------------------------------------------------------------------------
+   -- Clock domain crossing QNICE <-> HyperRAM
 
    i_avm_fifo : entity work.avm_fifo
       generic map (

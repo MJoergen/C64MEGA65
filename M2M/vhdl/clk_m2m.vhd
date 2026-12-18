@@ -4,10 +4,11 @@
 -- Clock Generator using the Xilinx specific MMCME2_ADV:
 --
 --   QNICE expects 50 MHz
---   HyperRAM expects 100 MHz
---   Audio processing expects 30 MHz
+--   HyperRAM expects 100 MHz (and the SDRAM controller runs on the same clock)
+--   Ethernet expects 50 MHz
+--   Audio processing expects 12.288 MHz (second MMCM)
 --
--- MiSTer2MEGA65 done by sy2002 and MJoergen in 2022 and licensed under GPL v3
+-- MiSTer2MEGA65 done by sy2002 and MJoergen in 2022 - 2026 and licensed under GPL v3
 -------------------------------------------------------------------------------------------------------------
 
 library ieee;

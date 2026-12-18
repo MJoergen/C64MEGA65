@@ -21,18 +21,13 @@
 -- writer will back-pressure forever. This is by design; guard against it at the
 -- system level or with a formal 'assume' on frame length during verification.
 --
--- Drop counter (cnt_drop_o):
---   * Width is set by G_CNT_BITS. The default is 16 bits.
---   * Set G_CNT_BITS = 0 to remove the counter entirely; cnt_drop_o then
---     becomes a null vector and the drop mechanism still works, but no count is
---     produced.
---   * The counter free-runs and wraps on overflow (no saturation). Treat it as
---     rolling telemetry rather than an exact lifetime total.
+-- Drop counter (cnt_drop_o): G_CNT_BITS wide, it wraps around on overflow.
+-- G_CNT_BITS = 0 removes the counter, the drop mechanism still works.
 --
--- Note: This design reads its own 'out' ports internally (s_ready_o in wr_proc
--- and cnt_drop_o in its increment). This is legal only in VHDL-2008; do not
--- "refactor" these into 'buffer' ports or you will break the VHDL-2008 contract
--- expected by the rest of the codebase.
+-- Note: This design reads its own 'out' ports (s_ready_o and cnt_drop_o), which
+-- is legal in VHDL-2008. Do not turn them into 'buffer' ports.
+--
+-- done by MJoergen in 2026
 --
 -- SPDX-License-Identifier: GPL-3.0-or-later
 ---------------------------------------------------------------------------------
@@ -163,10 +158,10 @@ begin
       end if;
 
       -- Load the next committed word whenever the output register is empty or
-      -- is being drained this cycle. Crucially, m_valid_o is asserted here
-      -- independently of m_ready_i, as required by AXI-Stream: a source must
-      -- never wait for TREADY before asserting TVALID. The reader stays
-      -- strictly behind start_ptr, so it never collides with the writer.
+      -- is being drained this cycle. m_valid_o does not depend on m_ready_i, as
+      -- AXI-Stream requires: a source must never wait for TREADY before it
+      -- asserts TVALID. The reader stays behind start_ptr, so it never collides
+      -- with the writer.
       if (m_valid_o = '0' or m_ready_i = '1') and rd_ptr /= start_ptr then
         m_data_o  <= fifo(to_integer(rd_ptr))(R_DATA);
         m_last_o  <= fifo(to_integer(rd_ptr))(C_LAST);

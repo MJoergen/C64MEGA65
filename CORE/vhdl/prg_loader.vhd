@@ -3,7 +3,11 @@
 --
 -- QNICE streaming device for loading PRG files into the C64's RAM
 --
--- done by sy2002 in 2023 and licensed under GPL v3
+-- It resets the C64, lets QNICE copy the file into the RAM, sets the BASIC pointers like LOAD
+-- does and lets keyboard.vhd type RUN.
+-- Details: doc/developers/simulated-cartridges.md, section "Loading a .prg file"
+--
+-- done by sy2002 and MJoergen in 2023 - 2026 and licensed under GPL v3
 ----------------------------------------------------------------------------------
 
 library ieee;
@@ -52,7 +56,7 @@ architecture beh of prg_loader is
 
    -- Communication and reset state machine (see comment directly at the state machine below)
    constant C_COMM_DELAY  : natural                  := 50;
-   constant C_RESET_DELAY : natural                  := 4 * CORE_CLK_SPEED;  -- 3 seconds
+   constant C_RESET_DELAY : natural                  := 4 * CORE_CLK_SPEED;  -- QNICE cycles: 2.5 s at 50 MHz
 
    type     state_type is (
       IDLE_ST,
@@ -154,7 +158,7 @@ begin
                   state       <= WRITE_END_ST;
                end if;
 
-            -- In this state, core is ready
+            -- In this state, core_ram_proc writes the BASIC pointers
             when WRITE_END_ST =>
                write_count <= write_count + 1;
                if write_count = 25 then

@@ -3,7 +3,10 @@ use ieee.std_logic_1164.all;
 use ieee.numeric_std.all;
 use ieee.numeric_std_unsigned.all;
 
--- This arbitrates fairly between three or four Masters connected to a single Slave
+-- This arbitrates fairly between two, three or four Masters connected to a single Slave.
+-- It builds a tree of avm_arbit: Masters 0 and 1 form one pair, Masters 2 and 3 the other one.
+--
+-- done by MJoergen in 2023 - 2026
 
 entity avm_arbit_general is
    generic (

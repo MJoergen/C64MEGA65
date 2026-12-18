@@ -172,16 +172,24 @@ framework changes required. The C64MEGA65 V6 reference implementation
 does:
 
 1. **Boot-time override.** The `PREP_START` callback (called from
-   `M2M/rom/shell.asm` after the saved-config file has been read but
-   before the core is un-reset) inspects the saved filter selection in
-   `M2M$CFM_DATA` and re-invokes `M2M$LOAD_POLYPHASE` with the chosen
-   `(H, V)` label pair. This overwrites the framework's earlier default
-   load before any pixel reaches HDMI.
+   `M2M/rom/shell.asm` after the saved-config file has been read and the
+   core has left its reset) inspects the saved filter selection in
+   `M2M$CFM_DATA` and loads the chosen `(H, V)` pair with
+   `LOAD_HDMI_FILTER`. This overwrites the framework's earlier default
+   load.
 2. **Runtime swap on menu change.** The `OSM_SEL_POST` callback (called
    from `OPTM_CB_SEL` after the framework writes the new OSM bit) checks
    whether the changed menu group is the filter-selection group; if yes,
-   it calls `M2M$LOAD_POLYPHASE` again with the newly-selected pair. The
+   it calls `LOAD_HDMI_FILTER` again with the newly-selected pair. The
    user sees the new filter from the next frame.
+
+`LOAD_HDMI_FILTER` copies the tables that are in the Shell ROM
+(`LANCZOS2_12`, `SCAN_BR_110_80`) directly into the polyphase RAM. The three
+tables that only C64MEGA65 uses (`GS_Sharpness_050`, `CRT_Sim_Composite_H`,
+`CRT_Sim_SVideo_H`) are not in the Shell ROM: `make_rom.sh` puts them into
+the read-only block RAM `C_DEV_C64_VFILTERS` (`CORE/vhdl/video_filters.vhd`),
+and `_LHF_STREAM` copies them word by word into the polyphase RAM, because
+QNICE can only select one device at a time.
 
 The core sets `ASCAL_USAGE = 1` (`AUSE_CUSTOM`) in `config.vhd` so
 `ASCAL_INIT` clears `M2M$CSR` bit 11, leaving `M2M$ASCAL_MODE` (`0xFFE3`)

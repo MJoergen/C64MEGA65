@@ -1,35 +1,32 @@
 # CORE.xdc sign-off gates, shared by build_bitstream.tcl and
 # reroll_bitstream.tcl so that a first-pass bitstream and a re-rolled one are
-# checked against exactly the same list.
+# checked against the same list.
 #
-# signoff_gates returns a list of human-readable problems with the constraints
-# as actually applied to the currently-open design; an empty list means every
-# gate passed. Each check mirrors a CORE.xdc line that turns into a silent
-# no-op if the object it names has been renamed. When you add or rename
-# hierarchy that CORE.xdc references, update this list in the same commit.
+# A constraint that names an object which was renamed constrains nothing, and
+# Vivado only warns about it. signoff_gates checks the important lines of
+# CORE.xdc on the open design and returns a list of problems (empty: all
+# passed). When you add or rename hierarchy that CORE.xdc references, update
+# this list in the same commit.
 #
-# signoff_bus_skew does the same for the bus skew constraints, which need a
-# routed design: build_bitstream.tcl and reroll_bitstream.tcl call it after
-# signoff_gates on the design that the bitstream is written from.
+# signoff_bus_skew checks the bus skew constraints, which need a routed design.
+#
+# done by sy2002 in 2026 and licensed under GPL v3
 
 proc signoff_gates {} {
     set gate {}
 
-    # set_case_analysis 1 on both bits of the core clock selector (CORE.xdc:17-18):
-    # bit 0 = flicker-free leg, bit 1 = NTSC. If synthesis merged or renamed one
-    # of the two flops, the main_clk tree would silently be timed against more
-    # than one MMCM leg or not at all.
+    # set_case_analysis 1 on both bits of the core clock selector (CORE.xdc):
+    # bit 0 = flicker-free leg, bit 1 = NTSC. Without them the main_clk tree is
+    # timed against more than one MMCM leg or not at all.
     foreach pin {{CORE/hr_core_speed_reg[0]/Q} {CORE/hr_core_speed_reg[1]/Q}} {
         if {[llength [get_pins -quiet $pin]] == 0} {
             lappend gate "set_case_analysis pin $pin missing"
         }
     }
 
-    # main_clk generated clock and its source pin (CORE.xdc:20). The period is
-    # fixed by the MMCM in clk.vhd (i_clk_c64_ntsc_ff CLKOUT0 = 32.7896996 MHz =>
-    # 30.497 ns, the fastest of the four core clocks). The next slower leg, NTSC
-    # original, is 32.727 MHz => 30.556 ns, so a 0.03 ns tolerance catches a
-    # clock accidentally derived from the wrong leg.
+    # main_clk generated clock and its source pin (CORE.xdc). It has to come from
+    # the fastest of the four core clocks, i_clk_c64_ntsc_ff in clk.vhd
+    # (32.7896996 MHz = 30.497 ns). The next slower one has 30.556 ns.
     if {[llength [get_pins -quiet {CORE/clk_gen/i_clk_c64_ntsc_ff/CLKOUT0}]] == 0} {
         lappend gate "main_clk source pin CORE/clk_gen/i_clk_c64_ntsc_ff/CLKOUT0 missing"
     }
@@ -43,10 +40,9 @@ proc signoff_gates {} {
         lappend gate "clock qnice_clk missing (common.xdc)"
     }
 
-    # Deep IEC-drive CDC false-paths (CORE.xdc:29-52) -- the paths most likely
-    # to drift when iec_drive internals are refactored. A pattern that resolves
-    # to zero pins means its set_false_path constrained nothing, re-exposing a
-    # metastability hazard that only bites on real hardware.
+    # Clock domain crossings deep inside iec_drive (set_false_path in CORE.xdc).
+    # They break first when iec_drive is changed, and the result is a
+    # metastability problem that shows only on the hardware.
     foreach {desc pat} {
         "c1541_track busy_reg CDC" {CORE/i_main/iec_drive_inst/c1541/drives[*].c1541_drv/c1541_track/busy_reg/C}
         "iec_drive dtype_reg CDC"  {CORE/i_main/iec_drive_inst/dtype_reg[*][*]/C}
@@ -72,17 +68,12 @@ proc signoff_gates {} {
     return $gate
 }
 
-# Bus skew sign-off, for a ROUTED design only (the numbers of an unrouted
-# design are estimates). A bus skew violation appears neither in WNS nor in
-# WHS and does not fail a build by itself, so this proc reads report_bus_skew:
-#
-#   * no constraint of the design may be violated (this includes the ones
-#     that the XPM FIFOs bring along), and
-#   * the constraint of the paddle crossing (CORE.xdc) needs to be there with
-#     its 32 endpoints, its requirement of 10 ns and a slack that is met.
-#
-# It returns a list of problems like signoff_gates and prints one line with
-# the measured numbers of the paddle crossing, prefixed with $tag.
+# Bus skew sign-off, for a ROUTED design only. A bus skew violation appears
+# neither in WNS nor in WHS and does not fail a build by itself, so we read
+# report_bus_skew: no constraint may be violated (also not the ones of the XPM
+# FIFOs), and the one of the paddle crossing (CORE.xdc) needs to be there with
+# 32 endpoints and 10 ns. Returns a list of problems like signoff_gates and
+# prints the numbers of the paddle crossing, prefixed with $tag.
 proc signoff_bus_skew {tag} {
     if {[catch {report_bus_skew -return_string} rpt]} {
         return [list "report_bus_skew failed: $rpt"]

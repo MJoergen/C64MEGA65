@@ -1,5 +1,6 @@
 -------------------------------------------------------------
 -- Description: An AXI-Stream asynchronous (dual-clock) FIFO.
+-- Done by MJoergen in 2026.
 --
 -- Overview
 --   * Source side (s_*) and sink side (m_*) run on independent clocks
@@ -107,30 +108,23 @@ architecture rtl of axis_fifo_async is
   signal   s_rst_meta : std_logic                                  := '1';
   signal   m_rst_meta : std_logic                                  := '1';
 
-  -- Number of words in the FIFO. Pointers are G_ADDR_BITS+1 bits wide;
-  -- the extra MSB is the wrap bit used to distinguish full from empty
-  -- (see get_gray_full and C_GRAY_FULL).
+  -- Number of words in the FIFO (the pointers have one more bit, see header)
   constant C_FIFO_SIZE : positive                                  := 2 ** G_ADDR_BITS;
 
   -- Dual-port RAM holding the FIFO data. The `ram_style` attribute is
-  -- forwarded from the generic so the user can pick block/distributed/
-  -- ultra/registers at instantiation (see header).
+  -- forwarded from the generic (see header).
   type     ram_type is array (natural range <>) of std_logic_vector(G_DATA_BITS - 1 downto 0);
   signal   dpram : ram_type(0 to C_FIFO_SIZE - 1) := (others => (others => '0'));
   attribute ram_style : string;
   attribute ram_style of dpram : signal is G_RAM_STYLE;
 
-  -- Combinational read-enable shared by dpram_rd_proc and m_proc.
-  -- Asserted when the m-domain is out of reset, the FIFO is non-empty,
-  -- and the output register is free to accept the next word. Defining it
-  -- once prevents the two consumer processes from drifting apart.
+  -- Read enable, shared by dpram_rd_proc and m_proc: the m-domain is out of
+  -- reset, the FIFO is not empty and the output register is free.
   signal   m_rd_en : std_logic;
 
   -----------------------------------------------------------
-  -- Gray-coded pointers.
-  -- Gray code is used so that the CDC synchroniser between domains sees
-  -- at most one bit change per pointer advance, eliminating multi-bit
-  -- sampling skew.
+  -- Gray-coded pointers: the synchroniser of the other domain sees
+  -- at most one bit change per pointer advance.
   -----------------------------------------------------------
 
   -- Write pointer (gray code) in source clock domain
@@ -145,16 +139,8 @@ architecture rtl of axis_fifo_async is
   -- Read pointer (gray code) in source clock domain
   signal   s_gray_rd : std_logic_vector(G_ADDR_BITS downto 0)      := (others => '0');
 
-  -- 2-FF synchronizers used at two distinct CDC crossings:
-  --   (a) Gray-coded write/read pointers between s_clk_i and m_clk_i
-  --       (m_gray_wr_meta / m_gray_wr and s_gray_rd_meta / s_gray_rd).
-  --   (b) The asynchronous reset async_rst_i into each domain
-  --       (s_rst_meta / s_rst and m_rst_meta / m_rst).
-  -- All eight stages carry the async_reg attribute so the synthesis tool
-  -- packs them adjacent and keeps the metastability margin intact.
-  -- The pointer crossings additionally require a set_max_delay
-  -- -datapath_only constraint (see header); the reset crossing requires
-  -- a set_false_path (also documented in the header).
+  -- 2-FF synchronizers of the two pointers and of the reset (both domains).
+  -- All eight stages carry async_reg; the constraints are in the header.
   signal   m_gray_wr_meta : std_logic_vector(G_ADDR_BITS downto 0) := (others => '0');
   signal   s_gray_rd_meta : std_logic_vector(G_ADDR_BITS downto 0) := (others => '0');
   attribute async_reg : string;
@@ -242,14 +228,10 @@ begin
   -- Back-pressure and occupancy outputs (combinational).
   --
   -- Back-pressure: deassert s_ready_o when the FIFO is full, i.e. when the
-  -- write and read Gray pointers differ only in the top two bits.
-  -- Note: s_gray_rd is the synchronized (delayed) view of the m-domain read
-  -- pointer, so s_ready_o may stay low for an extra cycle or two after the
-  -- consumer actually frees a slot. This is intentional and safe.
+  -- write and read Gray pointers differ only in the top two bits. s_gray_rd
+  -- lags behind, so s_ready_o may stay low a cycle or two longer. That is safe.
   --
-  -- Occupancy: both fill outputs are computed in their *local* domain from
-  -- the local pointer and the synchronized remote pointer. See port comments
-  -- for the conservative over-/under-estimate guarantee.
+  -- Occupancy: computed in the local domain, see the port comments.
   -----------------------------------------------------------
 
   s_ready_o <= '0' when s_rst = '1' or (s_gray_wr xor s_gray_rd) = C_GRAY_FULL else
@@ -259,10 +241,7 @@ begin
   m_fill_o  <= to_integer(gray2unsigned(m_gray_wr) - gray2unsigned(m_gray_rd));
 
   -----------------------------------------------------------
-  -- s_clk_i domain: advance write pointer on accepted handshake.
-  -- A handshake is accepted when both s_valid_i and s_ready_o are high.
-  -- The pointer is stored in Gray code so the m-domain synchronizer sees
-  -- at most one bit transition per advance, eliminating multi-bit skew.
+  -- s_clk_i domain: advance write pointer on accepted handshake
   -----------------------------------------------------------
 
   s_proc : process (s_clk_i)
@@ -272,8 +251,7 @@ begin
         s_gray_wr <= unsigned2gray(gray2unsigned(s_gray_wr) + 1);
       end if;
 
-      -- NOTE: Synchronous reset is written last so it has priority over the
-      -- enable branch (last assignment wins in VHDL signal scheduling).
+      -- Synchronous reset last, so that it wins
       if s_rst = '1' then
         s_gray_wr <= (others => '0');
       end if;
@@ -325,20 +303,15 @@ begin
 
 
   -----------------------------------------------------------
-  -- All CDC-resolving flip-flops live inside this block:
-  --   * Gray-pointer crossings (set_max_delay -datapath_only)
-  --   * Reset crossings        (set_false_path)
-  -- Both constraint forms are documented in the file header; keeping the
-  -- destination FFs under one named scope makes the XDC selectors short
-  -- and stable across hierarchy refactors.
+  -- All CDC flip-flops live inside this block, so that the XDC selectors
+  -- in the header stay short and stable (cdc_block.*)
   -----------------------------------------------------------
 
   cdc_block : block is
   begin
 
-    -- Both CDC crossings into the m-domain share a single process so that
-    -- synthesis groups all four destination flip-flops together; this
-    -- helps placement keep the metastability-resolving FFs adjacent.
+    -- Both crossings into the m-domain in one process, so that placement
+    -- keeps the four flip-flops together
     async_m_proc : process (m_clk_i)
     begin
       if rising_edge(m_clk_i) then
@@ -351,9 +324,8 @@ begin
       end if;
     end process async_m_proc;
 
-    -- Both CDC crossings into the s-domain share a single process so that
-    -- synthesis groups all four destination flip-flops together; this
-    -- helps placement keep the metastability-resolving FFs adjacent.
+    -- Both crossings into the s-domain in one process, so that placement
+    -- keeps the four flip-flops together
     async_s_proc : process (s_clk_i)
     begin
       if rising_edge(s_clk_i) then
@@ -370,16 +342,10 @@ begin
 
 
   -----------------------------------------------------------
-  -- m_clk_i domain: pop one word per accepted handshake.
-  -- A pop is issued whenever the FIFO is non-empty (m_gray_wr /= m_gray_rd)
-  -- and the output register is free (m_ready_i = '1' or m_valid_o = '0').
-  --
-  -- m_rd_en is gated by m_rst so that no pop happens while the m-domain
-  -- is in reset. After deassertion the two domains can exit reset on
-  -- different m_clk_i edges; the first pop after reset can therefore occur
-  -- on the very cycle m_rst = '0', against an s-domain that has already
-  -- accepted one or more words. This is intentional: the FIFO is allowed
-  -- to be productive immediately on reset release.
+  -- m_clk_i domain: pop one word whenever the FIFO is not empty and the
+  -- output register is free. No pop while the m-domain is in reset. The two
+  -- domains may leave the reset at different times; the first pop may come
+  -- in the very cycle in which m_rst falls, and that is fine.
   -----------------------------------------------------------
 
   m_rd_en <= '1' when m_rst = '0'
@@ -399,8 +365,7 @@ begin
         m_valid_o <= '1';
       end if;
 
-      -- NOTE: Synchronous reset is written last so it has priority over the
-      -- enable branch (last assignment wins in VHDL signal scheduling).
+      -- Synchronous reset last, so that it wins
       if m_rst = '1' then
         m_gray_rd <= (others => '0');
         m_valid_o <= '0';

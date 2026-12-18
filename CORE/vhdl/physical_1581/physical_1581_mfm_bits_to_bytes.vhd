@@ -1,17 +1,16 @@
 -------------------------------------------------------------------------------
--- physical_1581_mfm_bits_to_bytes.vhd
+-- Commodore 64 for MEGA65
 --
--- DD-MFM read pipeline, stage 4 of 4: bit stream -> byte framing.
---   On sync_i the decoded byte 0xA1 is emitted with sync_o and the bit counter
---   is re-aligned to the sync byte boundary. Otherwise bit_i is shifted in
---   MSB-first; on the 8th bit the assembled byte is emitted with byte_valid_o.
+-- Internal 1581, MFM read chain, stage 4 of 4: data bits -> bytes.
+-- The data bits are shifted in MSB first, every 8th bit completes a byte
+-- (byte_valid_o). An A1 sync mark (sync_i) puts out 0xA1 with sync_o instead
+-- and starts the next byte right after it.
+-- Details: doc/developers/the-1581-book.md, section "From gaps to bytes"
 --
 -- Adapted from mega65-core src/vhdl/mfm_bits_to_bytes.vhdl @ a9158930
---   (Paul Gardner-Stephen / MEGA65, LGPLv3). Changes: removed report/
---   debugtools/TextIO; renamed ports to the project _i/_o convention; added an
---   explicit synchronous reset. Framing logic kept bit-for-bit.
---
--- C64MEGA65 project.
+--   (Paul Gardner-Stephen / MEGA65, LGPLv3). Our changes: no report/TextIO,
+--   ports renamed to _i/_o, synchronous reset.
+-- done by sy2002 in 2026 and licensed under GPL v3
 -------------------------------------------------------------------------------
 library ieee;
 use ieee.std_logic_1164.all;

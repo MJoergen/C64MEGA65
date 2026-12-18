@@ -1,12 +1,14 @@
 ; ****************************************************************************
 ; Commodore 64 for MEGA65 (C64MEGA65) QNICE ROM
 ;
-; Main program that is used to build m2m-rom.rom by make-rom.sh.
+; Main program that is used to build m2m-rom.rom by make_rom.sh.
 ; The ROM is loaded by qnice.vhd
 ;
-; The execution starts at the label START_FIRMWARE.
+; The execution starts at the label START_FIRMWARE. This file includes the
+; Shell of M2M and adds the callbacks that make it a C64.
+; Details: doc/developers/firmware.md, section "The callbacks of the core"
 ;
-; done by sy2002 in 2026 and licensed under GPL v3
+; done by sy2002 in 2023 - 2026 and licensed under GPL v3
 ; ****************************************************************************
 
 ; If the define RELEASE is defined, then the ROM will be a self-contained and
@@ -19,6 +21,7 @@
 ; the standard QNICE Monitor mechanisms such as "M/L" or QTransfer. All strings
 ; are part of the firmware then, and there is no room for the warning windows
 ; (warnings_c64.asm).
+; Details: doc/developers/firmware.md, section "Firmware in RAM"
 
 #define RELEASE
 
@@ -26,7 +29,7 @@
 ; Firmware: M2M system
 ; ----------------------------------------------------------------------------
 
-; main.asm is the mandatory, so always include it
+; main.asm is mandatory, so always include it
 ; It jumps to START_FIRMWARE (see below) after the QNICE "operating system"
 ; called "Monitor" has been included and initialized
 #include "../../M2M/rom/main.asm"
@@ -57,43 +60,28 @@ START_FIRMWARE  RSUB    P1581_OSM_INIT, 1
 ;   R8: pointer to the string that includes the "%s"
 ;   R9: pointer to the menu item within the M2M$CFG_OPTM_GROUPS structure
 ;  R10: end-of-menu-marker: if R9 == R10: we reached end of the menu structure
-;   The M2M$RAMROM window must show M2M$CFG_OPTM_GROUPS of M2M$CONFIG (the
-;   caller OPTM_CB_SHOW in options.asm selects it right before the call): the
-;   Volume branch walks the groups array through it via OPTM_SUMM_SCAN.
+;   The 4k window shows M2M$CFG_OPTM_GROUPS of M2M$CONFIG (OPTM_CB_SHOW in
+;   options.asm selects it): the Volume branch walks the groups through it.
 ; Output:
 ;   R8: 0, if no custom SUBMENU_SUMMARY, else:
 ;       string pointer to completely new headline (do not modify/re-use R8)
 ;   R9, R10: unchanged
 ;
-; Custom semantics for the "Model: %s" submenu (the one that contains the
-; PAL/NTSC machine-mode group): on top of PAL or NTSC, also show the active
-; turbo mode and turbo speed, so the user sees the speed-up at a glance without
-; entering the submenu:
+; The C64 core has its own summary for three lines, all others get R8 = 0:
 ;
-;   no turbo (Off) -> "Model: PAL"          (standard semantics: PAL or NTSC)
-;   turbo active   -> "Model: PAL C128 2x"  (machine, turbo mode, turbo speed,
-;                                            separated by a single space each)
+;   Model: PAL C128 2x     the machine, plus turbo mode and speed while the
+;                          turbo is on
+;   Kernal: JiffyDOS 1541  the JiffyDOS drive ROMs that are loaded, and
+;                          "Jiffy 1541+1581" for both: the long form does
+;                          not fit into the 25 columns of the menu
+;   Volume: 80% Wide       plus the Stereo Mix while a stereo SID is selected
+;                          (GitHub issue #247); with a mono SID the mix
+;                          makes no difference
 ;
-; The Model submenu is recognized by its flat menu index C64_OSM_MODEL, and the
-; live selection is read at the fixed indices C64_OSM_MACHINE_PAL / _NTSC,
-; C64_OSM_TURBO_OFF / _C128 / _SMART and C64_OSM_TURBO_2X / _3X / _4X. These all
-; come from osm_const.asm, which make_rom.sh regenerates from config.vhd plus
-; mega65.vhd and which menu_test.py verifies, so reordering the menu cannot
-; silently break this callback. Every other submenu returns R8 = 0 (standard
-; semantics). The labels (PAL/NTSC/...) are read from the live OPTM_ITEMS so
-; that renaming a menu item in config.vhd needs no change here either.
-;
-; Custom semantics for the "Kernal: %s submenu": Show "JiffyDOS <drive>", if
-; either the 1541 or the 1581 JiffyDOS ROM is available and show
-; "Jiffy 1541+1581" if both are available.
-;
-; Custom semantics for the "Volume: %s" submenu (issue #247): while one of the
-; four stereo SID setups is selected, append a short tag of the Stereo Mix
-; that is nested in the Volume submenu: "Volume: 80% Wide". The tags are
-; Stereo (for Full Stereo), Wide, Narrow and Mono, because the full labels do
-; not fit the 25-column OSM. A mono SID drives both channels with the same
-; signal, so the Stereo Mix is inaudible then and the line keeps the standard
-; semantics: "Volume: 80%".
+; The lines are found by their flat index (C64_OSM_* of osm_const.asm) and the
+; words are taken from OPTM_ITEMS, so moving or renaming an item in config.vhd
+; needs no change here.
+; Details: doc/developers/menu.md, section "Submenus and the summary in %s"
 
 SUBMENU_SUMMARY MOVE    R9, @--SP               ; save the contract registers
                 MOVE    R10, @--SP              ; R9 / R10 across the helper and
@@ -101,7 +89,7 @@ SUBMENU_SUMMARY MOVE    R9, @--SP               ; save the contract registers
 
                 MOVE    R8, R0                  ; R0: original string (Model: %s)
 
-                ; is this the "Model: %s" opener? its flat index == C64_OSM_MODEL
+                ; the line "Model: %s"?
                 SUB     M2M$RAMROM_DATA, R9     ; R9: flat index of this opener
                 CMP     C64_OSM_MODEL, R9
                 RBRA    _SS_TRY_KERNAL, !Z      ; not Model: try the Kernal opener
@@ -157,9 +145,8 @@ _SS_TM_OK       MOVE    C64_OSM_TURBO_2X, R5
                 RBRA    _SS_DEFAULT, Z          ; none (cannot happen): guard
 
                 ; R5: flat index of the selected turbo speed line
-                ; build "<machine> <turbo mode> <turbo speed>" into SS_VALUE,
-                ; bounded by SS_VALUE_LEN so an over-long (e.g. future-renamed)
-                ; label can never overflow the buffer - it only truncates
+                ; build "PAL C128 2x" in SS_VALUE; a label that is too long is
+                ; cut at SS_VALUE_LEN
 _SS_TS_OK       MOVE    SS_VALUE, R8            ; R8: destination cursor
                 MOVE    SS_VALUE, R6            ; R6: write limit; the last word
                 ADD     SS_VALUE_LEN, R6        ; is reserved for the terminator
@@ -183,11 +170,9 @@ _SS_SP2         MOVE    R5, R9                  ; 2x, 3x or 4x
                 RSUB    _SS_APPEND_LABEL, 1
                 MOVE    0, @R8                  ; zero-terminate (R8 <= the limit)
 
-                ; splice the value into the original " ... %s" string; this way
-                ; the "Model: "/"Kernal: " prefix is kept in config.vhd, not
-                ; hardcoded here. Shared by the Model and Kernal branches: the
-                ; caller leaves the built value in SS_VALUE and the original
-                ; opener string (with %s) in R0.
+                ; Replace the %s of the original line (R0) by SS_VALUE, so the
+                ; text in front of it stays in config.vhd. The Kernal and the
+                ; Volume branch end here, too.
 _SS_SPLICE      MOVE    R0, R8                  ; R8: source string with %s
                 MOVE    SS_LINE, R9             ; R9: target line buffer
                 MOVE    SS_VALUE, R10           ; R10: replacement for %s
@@ -202,12 +187,10 @@ _SS_RPL         RSUB    M2M$RPL_S, 1            ; clobbers R0..R7, keeps R8..R12
                 MOVE    SS_LINE, R8             ; R8: return the custom string
                 RBRA    _SS_RET, 1
 
-                ; "Kernal: %s" opener. R0 still holds the opener string and R9
-                ; the flat index. When JiffyDOS is the live selection and jd-c64
-                ; loaded, render which JiffyDOS drive ROMs are installed instead
-                ; of the plain radio label; the tags reflect ROM provisioning
-                ; (CRTROM_AUT_LDF), not the live engine (only the 1541 or the
-                ; 1581 runs at a time) and not real external IEC drives.
+                ; The line "Kernal: %s": while JiffyDOS is selected and jd-c64
+                ; is loaded, show which JiffyDOS drive ROMs are loaded. This
+                ; says nothing about the drive that runs or about real drives
+                ; on the IEC port.
 _SS_TRY_KERNAL  CMP     C64_OSM_KERNAL, R9      ; the " Kernal: %s" opener?
                 RBRA    _SS_TRY_VOLUME, !Z      ; no: try the Volume opener
 
@@ -234,8 +217,7 @@ _SS_TRY_KERNAL  CMP     C64_OSM_KERNAL, R9      ; the " Kernal: %s" opener?
                 ADD     SS_VALUE_LEN, R6
                 SUB     1, R6
 
-                ; both drive ROMs -> compact "Jiffy 1541+1581" (fits the 25-col
-                ; OSM, unlike the full "JiffyDOS 1541+1581")
+                ; both drive ROMs: the short form "Jiffy 1541+1581"
                 CMP     0, R3
                 RBRA    _SS_K_NOT_BOTH, Z
                 CMP     0, R4
@@ -245,13 +227,12 @@ _SS_TRY_KERNAL  CMP     C64_OSM_KERNAL, R9      ; the " Kernal: %s" opener?
                 RSUB    _SS_APPEND_STR, 1
                 RBRA    _SS_K_DONE, 1
 
-_SS_K_NOT_BOTH  MOVE    R3, R5                  ; neither drive ROM? (cannot
-                ADD     R4, R5                  ; normally happen: boot gate would
-                CMP     0, R5                   ; have reverted; guards a runtime
-                RBRA    _SS_DEFAULT, Z          ; JiffyDOS pick with no drive ROM)
+_SS_K_NOT_BOTH  MOVE    R3, R5                  ; no drive ROM at all? Only if
+                ADD     R4, R5                  ; the user selects JiffyDOS
+                CMP     0, R5                   ; after PREP_START switched it
+                RBRA    _SS_DEFAULT, Z          ; off
 
-                ; exactly one drive ROM: reuse "JiffyDOS" from its menu line so
-                ; the word itself costs no extra ROM, then append the drive tag
+                ; one drive ROM: "JiffyDOS" from its menu line plus the drive
                 MOVE    C64_OSM_KERNAL_JIFFY, R9
                 MOVE    R6, R10
                 RSUB    _SS_APPEND_LABEL, 1     ; append "JiffyDOS"
@@ -265,9 +246,7 @@ _SS_K_TAG       MOVE    R6, R10
 _SS_K_DONE      MOVE    0, @R8                  ; zero-terminate (R8 <= the limit)
                 RBRA    _SS_SPLICE, 1           ; share the Model width-clamp tail
 
-                ; "Volume: %s" opener (issue #247). R0 still holds the opener
-                ; string, R9 the flat index and R10 the end-of-menu marker
-                ; (both untouched so far)
+                ; The line "Volume: %s". R0, R9 and R10 are still unchanged.
 _SS_TRY_VOLUME  CMP     C64_OSM_VOLUME_OPENER, R9
                 RBRA    _SS_DEFAULT, !Z         ; no: another submenu -> default
 
@@ -292,10 +271,8 @@ _SS_V_MIX       MOVE    @R2++, R3               ; zero-terminated
                 CMP     0, @R3                  ; this one selected?
                 RBRA    _SS_V_MIX, Z            ; no: next
 
-                ; the selected volume line, found exactly like the standard
-                ; semantics do it (OPTM_CB_SHOW in options.asm), so that both
-                ; forms of the line always show the same percentage; the
-                ; M2M$RAMROM window still shows the groups array
+                ; find the selected volume line in the same way as
+                ; OPTM_CB_SHOW, so that both forms show the same percentage
                 MOVE    M2M$RAMROM_DATA, R8     ; R8: group word of the opener
                 ADD     R9, R8
                 MOVE    R10, R9                 ; R9: end-of-menu sentinel
@@ -307,7 +284,7 @@ _SS_V_MIX       MOVE    @R2++, R3               ; zero-terminated
                 MOVE    R8, R5                  ; R5: flat index of the volume
                 SUB     M2M$RAMROM_DATA, R5     ; line
 
-                ; build "<volume> <tag>" into SS_VALUE, bounded like above
+                ; build "80% Wide" in SS_VALUE, cut like above
                 MOVE    SS_VALUE, R8            ; R8: destination cursor
                 MOVE    SS_VALUE, R6            ; R6: write limit; the last word
                 ADD     SS_VALUE_LEN, R6        ; is reserved for the terminator
@@ -332,12 +309,10 @@ _SS_RET         DECRB
                 MOVE    @SP++, R9
                 RET
 
-; Helper for SUBMENU_SUMMARY: append the leading-space-trimmed label of one
-; menu line to a destination buffer (no zero terminator is added). The copy is
-; bounded by the destination limit, so it can never overflow the buffer.
-; CAUTION: a label appended here must not contain a literal backslash (0x5C),
-; because that is the first byte of the "\n" line separator in OPTM_ITEMS and is
-; therefore treated here as end-of-label.
+; Helper for SUBMENU_SUMMARY: append the label of a menu line without its
+; leading spaces to a buffer, but never beyond the limit. No zero terminator.
+; CAUTION: A backslash ends the label, because it starts the "\n" that
+; separates the lines of OPTM_ITEMS.
 ; Input:  R8: destination cursor, R9: flat menu line index,
 ;        R10: destination limit (one past the last writable word)
 ; Output: R8: destination cursor advanced past the copied label (R8 <= R10)
@@ -379,10 +354,8 @@ _SS_AL_DONE     MOVE    R0, R8                  ; return the advanced dest curso
                 DECRB
                 RET
 
-; Helper for SUBMENU_SUMMARY: append a zero-terminated literal string to a
-; destination buffer (no terminator added). Bounded by the destination limit,
-; so it can never overflow the buffer. Companion to _SS_APPEND_LABEL, which
-; copies from an OPTM_ITEMS menu line; this one copies a plain string literal.
+; Helper for SUBMENU_SUMMARY: append a zero terminated string to a buffer, but
+; never beyond the limit. No zero terminator.
 ; Input:  R8: destination cursor, R9: source string,
 ;        R10: destination limit (one past the last writable word)
 ; Output: R8: destination cursor advanced past the copied string (R8 <= R10)
@@ -432,9 +405,8 @@ FILTER_FILES    INCRB
                 CMP     CTX_MOUNT_DISKIMG, R10
                 RBRA    _FFILES_1, !Z
 
-                ; does this file have a supported disk-image extension?
-                ; (.D64 for the 1541, .D81 for the 1581 -- intentionally NOT .G64,
-                ; see doc/path-to-d81.md section 12)
+                ; .D64 for the 1541 and .D81 for the 1581 (no .G64, because
+                ; the real GCR mode of the 1541 is not supported)
                 MOVE    C64_DISKIMG_EXT, R1     ; R1: 0-terminated table of ext ptrs
 _FFILES_DIMG    MOVE    @R1++, R9               ; R9: next extension (0 = end of table)
                 RBRA    _FFILES_DOFLT, Z        ; end of table reached: filter it
@@ -493,13 +465,11 @@ PREP_LOAD_IMAGE INCRB
                 CMP     CTX_LOAD_ROM, R9
                 RBRA    _PREP_LI_START, !Z      ; not load-rom: disk-image path below
 
-                ; A .crt cartridge is staged into the SIMCRT HyperRAM pool, which borders the
-                ; D81 mount buffer (see C_HMAP_VD0 in globals.vhd). Reject an oversized .crt so
-                ; it cannot stream past the pool into the disk-image staging area. .prg files
-                ; and ROM images do not use that pool, so they pass through unchecked. The
-                ; ceiling C64_CRT_MAX_SIZE_HI/LO is auto-generated by make_rom.sh from
-                ; globals.vhd C_CRT_MAX_SIZE = (C_HMAP_VD0 - C_HMAP_CRT) * 8192, so it always
-                ; tracks the HyperRAM map (no manual sync needed on a retune).
+                ; A .crt is copied into the SIMCRT area of the HyperRAM, next
+                ; to the disk image of drive 8: reject a .crt that does not
+                ; fit, LOAD_IMAGE would overwrite the disk image with it.
+                ; make_rom.sh takes C64_CRT_MAX_SIZE_HI/LO from the HyperRAM
+                ; map in globals.vhd. .prg files are not checked.
                 CMP     C64_OPTM_G_MOUNT_CRT, R10
                 RBRA    _PREP_LI_ROM_OK, !Z     ; not a .crt: accept (no size check)
 
@@ -517,7 +487,7 @@ PREP_LOAD_IMAGE INCRB
                 RBRA    _PREP_LI_ROM_OK, N      ; lo < max-lo  -> OK
                 RBRA    _PREP_LI_ROM_OK, Z      ; lo == max-lo -> OK (exactly the limit)
 
-_PREP_LI_CRT_BIG MOVE   1, R8                   ; lo > 0x6000 -> .crt too big
+_PREP_LI_CRT_BIG MOVE   1, R8                   ; lo > max-lo  -> too big
                 MOVE    WRN_CRT_TOO_BIG, R9
                 RBRA    _PREP_LI_RET, 1
 
@@ -551,10 +521,9 @@ _PREP_LI_CMP    MOVE    @R3++, R5               ; R5: valid lo word
 _PREP_LI_NEXT   SUB     1, R2                   ; next variant
                 RBRA    _PREP_LI_CMP, !Z
 
-                ; not a valid D64: is it a valid D81 (exactly 819200 bytes)?
-                ; 819200 decimal = 0x000C8000 hex (lo word 0x8000, hi word 0x000C).
-                ; Only this exact size is accepted -- error-info variants (e.g. 822400
-                ; bytes) would feed the 1581 a wrong geometry, so they are rejected.
+                ; not a D64: a D81 has exactly 819200 bytes = 0x000C8000.
+                ; A D81 with error info (822400 bytes) would give the 1581
+                ; a wrong geometry, so we do not accept it.
                 CMP     0x8000, R0              ; D81: low word matches?
                 RBRA    _PREP_LI_WRONG, !Z      ; no: wrong size
                 CMP     0x000C, R1              ; D81: high word matches?
@@ -583,14 +552,13 @@ _PREP_LI_RET    DECRB
 ; itself with CRTROM_M_UNLD (crts-and-roms.asm), because only the core knows
 ; the side effects, such as a reset.
 ;
-; C64 (GitHub issue #153): Space on "CRT:" unloads the .crt, the equivalent
-; of pulling a cartridge out of the expansion port, and the menu line shows
-; "<Load>" again. While "Simulate cartridge" is active, the C64 is held in
-; reset during the unload and then restarts without the cartridge. While
-; "Use hardware slot" is active, the C64 does not see the .crt: it is just
-; unloaded and the C64 keeps running. Space on "PRG:" still opens the file
-; browser like Return. OSM_SEL_PRE makes sure that Space on a loaded .crt
-; does not switch the expansion port to "Simulate cartridge".
+; C64: Space on "CRT:" unloads the .crt, as if the user pulled the cartridge
+; out (GitHub issue #153). With "Simulate cartridge" the C64 is held in reset
+; meanwhile and restarts without the cartridge. With "Use hardware slot" the
+; C64 does not see the .crt anyway and keeps running. Space on "PRG:" opens
+; the file browser like Return.
+; Details: doc/developers/simulated-cartridges.md,
+; section "Unloading with Space"
 ;
 ; Input:  R8: CRT/ROM id (the first OPTM_G_LOAD_ROM line in config.vhd is 0)
 ; Output: Carry=1: Space is handled; the Shell then shows the load status on
@@ -620,19 +588,16 @@ UNLOAD_CRTROM   INCRB
                 RSUB    CRTROM_M_UNLD, 1
                 RBRA    _UNLD_RET, 1
 
-                ; "Simulate cartridge": hold the C64 in reset, unload, then
-                ; RESET_CORE keeps the reset active for its minimum length and
-                ; releases it. So the C64 never runs while the cartridge
-                ; disappears, and the soft reset puts cartridge.vhd into its
-                ; neutral state.
+                ; "Simulate cartridge": assert the reset, unload, and let
+                ; RESET_CORE release it. So the C64 never runs while the
+                ; cartridge disappears, and the reset puts cartridge.vhd back
+                ; into its neutral state.
                 ;
-                ; main.vhd drops the reset while a virtual drive still has
-                ; unsaved data (prevent_reset). So if a drive is dirty, release
-                ; the reset again and ignore Space: the drive shows "<Saving>"
-                ; and Space works again as soon as the data is saved. The check
-                ; comes after the reset is asserted: once the reset is active,
-                ; the simulated drives are in reset, too, and cannot start a
-                ; new write, so a clean result here stays clean.
+                ; main.vhd ignores the reset while a virtual drive has unsaved
+                ; data (prevent_reset). Then release the reset again and
+                ; ignore Space until the drive is done with <Saving>. We check
+                ; after asserting the reset: drives in reset cannot start a
+                ; new write, so a clean result stays clean.
 _UNLD_SIM       MOVE    M2M$CSR, R2
                 OR      M2M$CSR_RESET, @R2      ; assert soft reset
                 RSUB    VD_ACTIVE, 1            ; R8: amount of vdrives
@@ -670,10 +635,10 @@ _UNLD_RET_C0    DECRB
 
 ; PREP_START callback function:
 ;
-; Called right before the core is being started. At this point, the core
-; is ready to run, settings are loaded (if the core uses settings) and the
-; core is still held in reset (if RESET_KEEP is on). So at this point in time,
-; you can execute tasks that change the run-state of the core.
+; Called once at the start of the Shell, after the settings and the ROMs have
+; been loaded. RP_SYSTEM_START (gencfg.asm) has already released the reset,
+; so the core is running. Keyboard and joysticks are connected to the core
+; right after this callback (START_CONNECT in shell.asm).
 ;
 ; Input: None
 ; Output:
@@ -681,40 +646,26 @@ _UNLD_RET_C0    DECRB
 ;   R9: 0=OK, else error code
 PREP_START      INCRB
 
-                ; Apply the saved HDMI Filter selection. At this point the
-                ; framework has already loaded its own default into the
-                ; ascal polyphase RAM (LANCZOS2_12 + SCAN_BR_110_80 via
-                ; M2M/rom/filters.asm:LOAD_ASCAL_FLT), and HELP_MENU_INIT has
-                ; populated M2M$CFM_DATA from the saved SD config. We now
-                ; overwrite the framework default with whatever the user
-                ; chose -- before the core un-resets and the first frame
-                ; reaches HDMI, so no glitch is visible. The default
-                ; selection in config.vhd is "Scanlines", which loads the
-                ; same pair as the framework default, so first-time users
-                ; (or anyone with an empty config) see the V1 CRT-emulation
-                ; look bit-identically.
+                ; Apply the HDMI filter of the config file
                 RSUB    LOAD_HDMI_FILTER, 1
 
                 ; ------------------------------------------------------------
-                ; JiffyDOS gate plus debug-console status report
+                ; JiffyDOS check plus status report on the serial console
                 ; ------------------------------------------------------------
-                ; JiffyDOS needs a JiffyDOS C64 Kernal (jd-c64.bin) plus at
-                ; least one JiffyDOS drive DOS: the 1541 (jd-c1541.bin) and/or
-                ; the 1581 (jd-c1581.bin). All three are optional auto-load ROMs
-                ; (globals.vhd); CRTROM_AUT_LDF[i] is 1 when ROM i has loaded:
+                ; JiffyDOS needs the C64 Kernal jd-c64.bin and at least one of
+                ; the drive ROMs jd-c1541.bin and jd-c1581.bin. All three are
+                ; optional ROMs (C_CRTROMS_AUTO in globals.vhd), and
+                ; CRTROM_AUT_LDF[i] is 1 if ROM i was loaded:
                 ;   [0] = jd-c64    [1] = jd-c1541    [2] = jd-c1581
                 ;
-                ; When JiffyDOS is the selected Kernal we print a per-component
-                ; status block to the debug console and then keep JiffyDOS if
-                ; jd-c64 AND (jd-c1541 OR jd-c1581) loaded. Otherwise we revert
-                ; the LIVE Kernal to Standard for this session only. A missing
-                ; drive ROM degrades to its standard DOS (the 1541 and 1581
-                ; custom ROM slots are INITFILEd with the stock DOS), so every
-                ; ROM combination still boots a working C64 and a working drive.
-                ;
-                ; M2M$SET_SETTING writes only the in-memory M2M$CFM_DATA mirror,
-                ; not the SD config file (tools.asm), so the saved JiffyDOS
-                ; preference survives a transient missing-ROM boot.
+                ; If jd-c64 or both drive ROMs are missing, we switch the menu
+                ; to the standard Kernal. The drive ROM select follows at
+                ; once, but the C64 already runs and fpga64_buslogic.vhd takes
+                ; a new Kernal only during a reset, so the C64 keeps the
+                ; custom Kernal until the next reset. A single missing drive
+                ; ROM is fine: that drive runs its standard DOS.
+                ; M2M$SET_SETTING does not write the config file, so the file
+                ; keeps JiffyDOS as long as the user saves no other change.
                 MOVE    C64_OSM_KERNAL_JIFFY, R8
                 RSUB    M2M$GET_SETTING, 1      ; is JiffyDOS the selected Kernal?
                 CMP     1, R9
@@ -760,9 +711,7 @@ _JD_HAVE_C64    MOVE    CRTROM_AUT_LDF, R0
 
 _JD_NODRV       MOVE    JDS_R_NODRV, R8         ; reason "no drive ROM"
 
-                ; revert: print the disabled verdict (PRE + reason + SUF, shared
-                ; by both revert paths) then clear the live JiffyDOS bit and set
-                ; Standard.
+                ; say why, then switch from JiffyDOS to the standard Kernal
 _JD_REVERT      MOVE    R8, R0                  ; R0 = reason string
                 MOVE    JDS_V_DIS_PRE, R8       ; "  -> JiffyDOS disabled ("
                 SYSCALL(puts, 1)
@@ -783,11 +732,8 @@ PREP_START_R    XOR     R8, R8
                 DECRB
                 RET
 
-; _JD_RPT_LINE helper (for the PREP_START JiffyDOS status report):
-;
-; Print one component status line. The three lines share the "JiffyDOS" and
-; "standard (jd-...not found)" fragments through this helper instead of storing
-; one full string per component, which keeps the report cheap in ROM.
+; Helper for PREP_START: print one line of the JiffyDOS status report. The
+; three lines share their pieces of text, which saves ROM.
 ;
 ; Input:  R8  = label string, e.g. "  C64 Kernal: "
 ;         R9  = load flag (0 = ROM not loaded, else loaded)
@@ -812,18 +758,18 @@ _JD_RPT_STD     MOVE    JDS_STD_PRE, R8         ; "standard (jd-"
 _JD_RPT_RET     DECRB
                 RET
 
-; RESET_CORE helper:
+; RESET_CORE helper: soft reset of the C64
 ;
-; Pulses M2M$CSR bit 0 ("Reset the MiSTer core") long enough to satisfy the
-; 32-cycle minimum at reset_soft_i (see RESET SEMANTICS in main.vhd).
-; A bare OR/AND pair would only be a few QNICE cycles wide and, after the
-; 2-stage CDC in framework.vhd, fall short of that floor. The delay loop
-; widens the pulse to >= 64 main_clk cycles, comfortably above the limit.
+; main.vhd needs a soft reset of at least 32 cycles of the core clock. A bare
+; OR/AND pair would only be a few QNICE cycles wide, so the delay loop widens
+; the pulse to more than 64 cycles of the core clock.
 ;
-; Semantics: M2M$CSR_RESET is a strict subset of a short MEGA65 reset-button
-; press: soft-reset the C64 only, no AV-pipeline / HyperRAM touch, no cart
-; eject. To exit a cart, hold the MEGA65 reset button for at least 1.5 s or
-; unload it with Space on the CRT line of the OSM (UNLOAD_CRTROM).
+; For the C64 it is the same soft reset as a short press of the reset button
+; (but HyperRAM and HDMI are not touched): a loaded cartridge stays and starts
+; again. To get rid of a cartridge, hold the reset button for 1.5 s or unload
+; it with Space on the CRT line (UNLOAD_CRTROM).
+; Details: doc/developers/clocks-and-resets.md,
+; section "Resets from the Shell"
 ;
 ; Input:  none
 ; Output: none (callers do their own R8/R9 = 0/0 if needed)
@@ -839,18 +785,21 @@ _RC_DELAY       SUB     1, R1                   ; cycles after the 2-FF CDC
 
 ; HANDLE_CORE_IO callback function:
 ;
-; Called from HANDLE_IO in every iteration of the main loop and of all
-; blocking wait loops - see the M2M-UPSTREAM core-io-hook contract in
-; M2M/rom/shell.asm.
+; Called by HANDLE_IO (shell.asm) in every pass of the main loop and of every
+; loop that waits for something, so it has to return quickly. The contract
+; is at the call in HANDLE_IO.
+;
+; The C64 core uses it for the status line of the internal 1581 in the main
+; menu: "8:Internal 1581" becomes "8:Internal 1581 Reading" and so on while
+; the menu is open.
+; Details: doc/developers/menu.md,
+; section "Lines that change while the menu is open"
 ;
 ; Input/Output: none; all registers are preserved
 HANDLE_CORE_IO  SYSCALL(enter, 1)
 
-                ; HANDLE_IO is also called while the menu is closed and from
-                ; browser/help wait loops. Keep those common paths cheap and
-                ; never poll diagnostics when the live line cannot be seen.
-                ; Invalidating the cached state makes the first visible poll
-                ; repaint the freshly copied static menu text when needed.
+                ; Nothing to do unless the main menu is visible. Invalidate
+                ; the state, so that the line is painted when it shows again.
                 MOVE    OPTM_FOREGROUND, R0
                 CMP     0, @R0                  ; options menu owns surface?
                 RBRA    _HCIO_1581_HIDE, Z
@@ -858,15 +807,10 @@ HANDLE_CORE_IO  SYSCALL(enter, 1)
                 CMP     0, @R0                  ; physical-drive line visible?
                 RBRA    _HCIO_1581_HIDE, !Z
 
-                ; Which drive (if any) is backed by the internal 1581? Since
-                ; issue #93 EITHER drive 8 or drive 9 can be, chosen in the
-                ; "Drive Settings" submenu (at most one at a time, enforced in
-                ; OSM_SEL_POST). The selected-state array is ordinary QNICE RAM
-                ; and cheaper than reading M2M$CFM_DATA. When neither drive is
-                ; in "Internal 1581" mode, both live-status lines are hidden by
-                ; their dependencies and no diagnostic MMIO poll is needed.
-                ; R6/R7 stay live until the update at the end: R6 = per-drive
-                ; status string table, R7 = flat index of the live-status line.
+                ; Which drive is the internal 1581, if any? Drive 8 or 9,
+                ; never both (GitHub issue #93, see _OSM_PRE_STEAL). The
+                ; selection on the heap is cheaper to read than M2M$CFM_DATA.
+                ; R6: labels of the drive, R7: flat index of its status line
                 MOVE    OPTM_DATA, R0
                 MOVE    @R0, R0
                 ADD     OPTM_IR_STDSEL, R0
@@ -884,9 +828,7 @@ HANDLE_CORE_IO  SYSCALL(enter, 1)
                 CMP     0, @R1                  ; drive 9 in 1581 mode?
                 RBRA    _HCIO_1581_OFF, Z       ; neither: nothing to show
 
-                ; When the 1581-backed drive changed (8 -> 9 or 9 -> 8), the
-                ; cached coarse state refers to the OTHER line: invalidate so
-                ; the new line is repainted immediately.
+                ; The 1581 moved to the other drive: paint its line at once
 _HCIO_1581_DRV  MOVE    P1581_OSM_LDRV, R0
                 CMP     @R0, R7                 ; same line as last time?
                 RBRA    _HCIO_1581_TMR, Z
@@ -894,9 +836,8 @@ _HCIO_1581_DRV  MOVE    P1581_OSM_LDRV, R0
                 MOVE    P1581_OSM_LAST, R0
                 MOVE    P1581_OS_INVALID, @R0
 
-                ; IO$CYC_MID advances at about 763 Hz. Poll once per eight
-                ; changes, about 95 Hz. The invalid state bypasses the timer so
-                ; opening or returning to the main menu updates immediately.
+                ; IO$CYC_MID counts with about 763 Hz: poll at every eighth
+                ; count, about 95 Hz. An invalid state is painted at once.
 _HCIO_1581_TMR  MOVE    P1581_OSM_LAST, R0
                 CMP     P1581_OS_INVALID, @R0
                 RBRA    _HCIO_1581_POLL, Z
@@ -914,10 +855,7 @@ _HCIO_1581_POLL MOVE    IO$CYC_MID, R0
                 MOVE    P1581_OSM_TICK, R0
                 MOVE    R1, @R0
 
-                ; One diagnostic-device selection and two word reads. The pure
-                ; classifier gives a write (Writing or Format) precedence over
-                ; a read, a read over head movement, then motor, and finally
-                ; the defensive image-busy state.
+                ; read two words of the diagnostic device and classify them
                 MOVE    M2M$RAMROM_DEV, R0
                 MOVE    P1581_DIAG_DEV, @R0
                 MOVE    M2M$RAMROM_4KWIN, R0
@@ -931,11 +869,9 @@ _HCIO_1581_POLL MOVE    IO$CYC_MID, R0
                 RSUB    P1581_CLASSIFY, 1
                 RBRA    _HCIO_1581_UPDATE, 1
 
-                ; Neither drive is in "Internal 1581" mode: both status lines
-                ; are hidden by their dependencies, so there is nothing to
-                ; paint. Invalidate the cached state so a future activation
-                ; repaints (the heap copy of a status line can hold a stale
-                ; busy label from before its drive left the 1581 mode).
+                ; Neither drive is the internal 1581, so both status lines
+                ; are hidden. Invalidate the state: the heap copy of a line
+                ; can still hold an old label for the next time.
 _HCIO_1581_OFF  MOVE    P1581_OSM_LAST, R0
                 MOVE    P1581_OS_INVALID, @R0
                 MOVE    P1581_OSM_LDRV, R0
@@ -950,10 +886,8 @@ _HCIO_1581_UPDATE
                 ADD     R8, R6                  ; R6: per-drive string table
                 MOVE    @R6, R10                ; R10: fixed-width label
 
-                ; Patch and paint only the fixed-width label behind the
-                ; selection marker. OPTM_LIVE_TEXT preserves the heap copy,
-                ; selector and highlight attributes without a full redraw
-                ; (and skips the painting when the line is hidden).
+                ; paint only the label behind the selection mark, without a
+                ; redraw of the menu (nothing is painted while it is hidden)
                 MOVE    R7, R8                  ; flat index of the status line
                 MOVE    1, R9                   ; skip selection marker
                 MOVE    P1581_OSM_LABEL_LEN, R11
@@ -991,7 +925,7 @@ P1581_OSM_INIT  INCRB
 ; exception that pressing a selection key while hovering over a submenu entry
 ; or exit point does not call this function. All the functionality and
 ; semantics associated with a certain menu item is already handled by the
-; framework when OSM_SELECTED is called, so you are not able to change the
+; framework when OSM_SEL_POST is called, so you are not able to change the
 ; basic semantics but you are able to add core specific additional
 ; "intelligent" semantics and behaviors.
 ;
@@ -1006,31 +940,14 @@ P1581_OSM_INIT  INCRB
 ;   R9: 0=OK, else error code
 OSM_SEL_POST    INCRB
 
-                ; HDMI Filter selection changed: re-push the matching (H, V)
-                ; coefficient pair into the ascal polyphase RAM. NO core
-                ; reset -- only the coefficient RAM content changes; the C64
-                ; keeps running. The user sees the new filter from the next
-                ; frame.
+                ; New HDMI filter: load its tables into ascal. No reset, the
+                ; C64 keeps running.
                 CMP     C64_OPTM_G_HDMI_FILTER, R8
                 RBRA    _OSM_SP_FILTER, Z
 
-                ; NOTE: the "steal" (selecting Internal 1581 for one drive
-                ; switches the other drive to Disk Image: If mounted) lives in
-                ; OSM_SEL_PRE, not here: it must clear the other drive BEFORE
-                ; the framework applies the new selection (see _OSM_PRE_STEAL).
-
-                ; Auto-soft-reset the core when the user changes a setting
-                ; that requires a clean restart:
-                ;   * Kernal mode
-                ;   * Expansion port mode (HW slot vs. simulated cartridge)
-                ;   * Simulated 1750 REU
-                ;   * Simulated RR-Net
-                ;
-                ; This is a soft reset (M2M$CSR_RESET is a strict subset of
-                ; a short MEGA65 reset-button press), so a loaded cartridge
-                ; persists and re-autostarts after the reset. To exit a
-                ; cart, hold the MEGA65 reset button for at least 1.5 s or
-                ; unload it with Space on the CRT line (UNLOAD_CRTROM).
+                ; These settings need a soft reset of the C64 (RESET_CORE):
+                ; Kernal, Expansion Port mode, simulated REU, RR-Net.
+                ; WARN_PRE (warnings_c64.asm) has the same list.
                 CMP     C64_OPTM_G_KERNAL_MODES, R8
                 RBRA    _OSM_SP_RESET, Z
                 CMP     C64_OPTM_G_EXP_PORT, R8
@@ -1052,36 +969,20 @@ _OSM_SEL_POST_R XOR     R8, R8
                 DECRB
                 RET
 
-; Physical internal 1581 diagnostic device (issues #90 and #244). Its device id
-; is C_DEV_C64_PHYS1581 = 0x0108 (globals.vhd) and physical_1581_diag.vhd exposes
-; the live controller state at word offset RM_CTRL_STATE = 0x04. That word is
-; nonzero in the read-FSM phase (bits 15..12), the step-FSM phase (bits 11..10)
-; or the motor-on bit (bit 3) while, and only while, the physical drive is
-; actually accessing the medium: all three are held at 0 whenever no drive is
-; backed by the physical mechanism (the controller resets its FSMs and clears
-; motor-on when it is not in physical mode). So P1581_BUSY_MASK is a clean
-; physical-drive busy flag that is meaningful without any extra RTL and
-; naturally reads idle in disk-image mode. Read via the standard
-; M2M$RAMROM_DEV / _4KWIN / _DATA window.
+; The diagnostic device of the internal 1581 (C_DEV_C64_PHYS1581 in
+; globals.vhd, physical_1581_diag.vhd). The Shell reads two of its words for
+; the status line (HANDLE_CORE_IO) and for the gate of the drive modes
+; (_OSM_PRE_MODE):
 ;
-; Since diag map v8 (issue #244) bits 15..12 carry a write code instead of the
-; read phase while a write operation is active or the writer is still busy:
-; bit 15 is set, bit 14 = 1 for a Write Track (format), 0 for a Write Sector,
-; bits 13..12 = the coarse write phase. So 0x8xxx..0xBxxx = Writing, 0xCxxx..
-; 0xFxxx = Format, and the busy mask (bits 15..10 and 3) already covers every
-; write without a change of its value.
+;   RM_CTRL_STATE  The mechanism works while a bit of P1581_BUSY_MASK is set:
+;                  bits 15..12 read phase, or a write code with bit 15 set
+;                  (bit 14: Write Track, i.e. format), bits 11..10 step
+;                  phase, bit 3 motor. All of them are 0 while no drive is the
+;                  internal 1581.
+;   RM_IMG_DRIVE   Bit 0: drive 8, bit 1: drive 9 is busy as an image drive
+;                  (its LED) or holds unsaved data.
 ;
-; Word offset RM_IMG_DRIVE = 0x28 is the mirror image for the OTHER direction:
-; bit 0 is set while ANY simulated (disk image) drive is active (drive LEDs,
-; covering both the 1541 and the 1581 image engines of both drives 8 and 9,
-; see img_drive_busy in main.vhd) or still holds unsaved data in a dirty
-; write-back cache. A drive whose mode is "Internal 1581" has its LED masked
-; out of this bit in main.vhd (the LED then shows PHYSICAL activity, which
-; RM_CTRL_STATE already gates), so apart from a not-yet-flushed cache it reads
-; idle in physical mode. It is the gate for mode changes in the Drive Settings
-; submenu, because the image drives can WRITE and a switch mid-write
-; or with a dirty cache would lose data (maintainer decision 2026-07-12: the
-; idle-gate must be symmetric).
+; Details: doc/developers/1581-diagnostics.md, section "Register map"
 
 P1581_DIAG_DEV       .EQU 0x0108                ; C_DEV_C64_PHYS1581
 P1581_RM_CTRL        .EQU 0x0004                ; RM_CTRL_STATE word offset
@@ -1103,9 +1004,8 @@ P1581_OS_INVALID     .EQU 0xFFFF
 P1581_OSM_POLL_MASK  .EQU 0x0007                ; 763 Hz / 8 = about 95 Hz
 P1581_OSM_LABEL_LEN  .EQU 23                    ; characters after marker
 
-; Classify the two words used by the symmetric idle gate. Physical activity
-; has priority so that the label explains what the internal mechanism does;
-; a write code (bit 15) comes ahead of the read phase.
+; Classify the two words for the status line. The mechanism comes first, so
+; that the label says what it does: write, read, step, motor, in this order.
 ;
 ; Input:  R8 = RM_CTRL_STATE, R9 = RM_IMG_DRIVE
 ; Output: R8 = P1581_OS_* state, R9 unchanged
@@ -1143,11 +1043,8 @@ _P1581_C_BUSY  MOVE    P1581_OS_BUSY, R8
 _P1581_C_RET   DECRB
                 RET
 
-; Per-drive tables mapping a valid P1581_OS_* state to its zero-terminated,
-; 23-character label (the idle labels equal the static "n:Internal 1581" menu
-; lines in config.vhd, so painting them is a visual no-op). Indexed directly
-; by HANDLE_CORE_IO; either drive 8 or drive 9 can be the internal 1581
-; (issue #93).
+; The labels of the status line, one table per drive, indexed by P1581_OS_*.
+; Each label has 23 characters; the idle labels are the lines of config.vhd.
 P1581_OSM_STR8
                 .DW P1581_OSM8_IDLE, P1581_OSM8_MOTOR, P1581_OSM8_HEAD
                 .DW P1581_OSM8_READING, P1581_OSM8_BUSY
@@ -1178,16 +1075,19 @@ P1581_OSM9_FORMAT  .ASCII_W "9:Internal 1581 Format "
 ; called before the functionality and semantics associated with a certain
 ; menu item has been handled by the framework.
 ;
+; At this time the selection is already changed on the heap (OPTM_IR_STDSEL),
+; but not yet in M2M$CFM_DATA: M2M$GET_SETTING returns the old state, and the
+; core still sees it, too.
+;
 ; Additional output: R8=OSM_SEL_CANCEL: cancel the selection. The framework
 ; restores the state from before the selection, redraws the menu (except in
 ; the invisible session of a keyboard shortcut) and does nothing else; in
 ; particular it does not call OSM_SEL_POST.
+; Details: doc/developers/menu.md, section "The way of a key press"
 OSM_SEL_PRE     INCRB
 
-                ; Warning windows (issue #213): Some settings have side
-                ; effects that the user needs to confirm. This comes before
-                ; everything else, because nothing is allowed to change if the
-                ; user leaves the window.
+                ; Warning windows (GitHub issue #213) come first: nothing may
+                ; change if the user leaves the window.
                 RSUB    WARN_PRE, 1
                 RBRA    _OSM_PRE_START, !C
                 MOVE    OSM_SEL_CANCEL, R8
@@ -1196,26 +1096,19 @@ OSM_SEL_PRE     INCRB
                 RET
 
 _OSM_PRE_START
-                ; Symmetric idle-gate for the per-drive mode radio groups of
-                ; the "Drive Settings" submenu (issues #90 and #93): ignore an
-                ; attempt to change the mode of drive 8 or 9 while EITHER the
-                ; physical internal 1581 or an image drive is mid-access (or
-                ; an image drive still holds unsaved data). This covers
-                ; entering and leaving "Internal 1581" as well as switching a
-                ; busy image drive to "Off". The handler is _OSM_PRE_MODE, at
-                ; the end of this callback.
+                ; Drive Settings: refuse to change the mode of a drive while
+                ; it is busy (GitHub issues #90 and #93), see _OSM_PRE_MODE
                 CMP     C64_OPTM_G_DRV8_MODE, R8
                 RBRA    _OSM_PRE_MODE, Z
                 CMP     C64_OPTM_G_DRV9_MODE, R8
                 RBRA    _OSM_PRE_MODE, Z
 
                 ; Automatically switch to "Simulate cartridge" if the user
-                ; chooses to load a software cartridge. When the previous
-                ; mode was "Use hardware slot" we additionally soft-reset
-                ; the core: otherwise the running C64 would see the HW
-                ; expansion port silently disappear under it and stay hung
-                ; while the file selector is open. The sw_cartridge_wrapper
-                ; will issue its own reset once the .crt has been loaded.
+                ; chooses to load a software cartridge. Coming from the
+                ; hardware slot, also reset the C64: otherwise it would hang
+                ; while the hardware slot disappears under it and the file
+                ; browser is open. sw_cartridge_wrapper resets it once more
+                ; when the .crt is loaded.
                 CMP     C64_OPTM_G_MOUNT_CRT, R8
                 RBRA    _OSM_SEL_PRE_R, !Z
 
@@ -1236,34 +1129,17 @@ _OSM_PRE_SIMCRT MOVE    C64_OSM_SIM_CRT, R8
                 RBRA    _OSM_SEL_PRE_R, Z       ; yes, then nothing to do
                 MOVE    1, R9                   ; no, then set sim crt mode
                 RSUB    M2M$FORCE_MENU, 1
-                RSUB    RESET_CORE, 1           ; HW slot just decoupled;
-                                                ; park the C64 in clean reset
+                RSUB    RESET_CORE, 1           ; reset the C64
                 RBRA    _OSM_SEL_PRE_R, 1       ; do not fall into _OSM_PRE_MODE
 
-                ; Idle-gate handler for the OPTM_G_DRV8_MODE / OPTM_G_DRV9_MODE
-                ; radio groups. On entry R8 holds the group id and R9 the
-                ; requested new item. menu.asm has already flipped the
-                ; on-screen marker and the OPTM_IR_STDSEL heap, but the OSM
-                ; bits that main.vhd turns into the drive mode are only written
-                ; by the framework AFTER this callback returns (the
-                ; OPTM_IR_STDSEL -> M2M$CFM_DATA copy in OPTM_CB_SEL). So a
-                ; revert done here is still in time to keep the hardware bits
-                ; unchanged.
-                ;
-                ; Symmetric idle-gate: a mode change is only allowed while BOTH
-                ; sides of a potential source switch are quiet. Read the
-                ; physical-1581 control-state word (busy while the internal
-                ; drive reads, steps or spins) and the image-drive word (busy
-                ; while a simulated drive is active or a dirty write-back cache
-                ; is not yet flushed -- the image drives can WRITE, so
-                ; switching away mid-access would lose data). Each side
-                ; naturally reads idle while the other one is the active
-                ; source, so checking both words gates both directions with one
-                ; code path. If either is busy, force the radio group back to
-                ; its previous item: M2M$FORCE_MENU both repaints the markers
-                ; and rewrites M2M$CFM_DATA, and the framework then re-copies
-                ; the (reverted) OPTM_IR_STDSEL over the same bits, so neither
-                ; the menu nor the core ever sees the flip.
+                ; Gate for the drive modes (R8: group, R9: new item). A drive
+                ; that changes its mode while it reads or writes, or while it
+                ; holds unsaved data, loses data. The core sees the new mode
+                ; only after this callback, so if the drive is busy, we put
+                ; the old item back with M2M$FORCE_MENU (screen, heap and
+                ; M2M$CFM_DATA) and the core never sees the change.
+                ; Details: doc/developers/drives.md,
+                ; section "Switching a drive to the internal 1581"
 _OSM_PRE_MODE   MOVE    R8, R7                  ; R7: the mode group id
                 MOVE    R9, R4                  ; R4: the requested new item
                 MOVE    C64_OSM_DRV8_IMG_MNT, R0 ; R0: first item of drive 8
@@ -1273,11 +1149,9 @@ _OSM_PRE_MODE   MOVE    R8, R7                  ; R7: the mode group id
                 MOVE    C64_OSM_DRV9_IMG_MNT, R0 ; first item of drive 9
                 MOVE    P1581_IMGBSY_D9, R6
 
-                ; Find the OLD selected item of the group: R1 = its flat
-                ; index, R5 = its ordinal (0..3). The four radio items sit at
-                ; consecutive flat indices; M2M$CFM_DATA is only updated after
-                ; this callback, so M2M$GET_SETTING still sees the previous
-                ; selection.
+                ; Find the old item of the group: R1 = its flat index,
+                ; R5 = its number (0..3). M2M$GET_SETTING still returns the
+                ; old state.
 _OSM_PRE_MODE0  MOVE    R0, R1
                 XOR     R5, R5
 _OSM_PRE_MODE1  MOVE    R1, R8
@@ -1288,22 +1162,18 @@ _OSM_PRE_MODE1  MOVE    R1, R8
                 ADD     1, R5
                 CMP     4, R5                    ; all four items scanned?
                 RBRA    _OSM_PRE_MODE1, !Z
-                RBRA    _OSM_SEL_PRE_R, 1        ; defensive: nothing selected:
-                                                 ; cannot judge nor revert
+                RBRA    _OSM_SEL_PRE_R, 1        ; nothing selected: give up
 
-                ; The gate, scoped to this drive (hardware-testing finding:
-                ; a global gate lets lingering physical activity of drive 9
-                ; e.g. the 1581 DOS re-spinning the motor after every reset of
-                ; a reset storm -- permanently veto harmless drive-8 mode
-                ; changes):
-                ;  (a) the PHYSICAL mechanism only gates changes that enter
-                ;      or leave "Internal 1581" (radio item 2);
-                ;  (b) the image side only gates with THIS own bit of the drv
-                ;      (engine activity or dirty write cache).
+                ; The gate looks at this drive only. Else the internal 1581
+                ; of drive 9, whose DOS spins the motor after every reset,
+                ; could block a harmless change of drive 8:
+                ;  (a) the mechanism only counts for a change that enters or
+                ;      leaves "Internal 1581" (item 2)
+                ;  (b) the image side only counts with the bit of this drive
 _OSM_PRE_MODE2  MOVE    M2M$RAMROM_DEV, R2
                 MOVE    P1581_DIAG_DEV, @R2      ; select the diag device
                 MOVE    M2M$RAMROM_4KWIN, R2
-                MOVE    0, @R2                   ; register-bank window 0
+                MOVE    0, @R2                   ; 4k window 0
 
                 CMP     2, R4                    ; entering Internal 1581?
                 RBRA    _OSM_PRE_MODE3, Z        ; yes: physical gate applies
@@ -1326,20 +1196,11 @@ _OSM_PRE_MODEB  MOVE    R1, R8                   ; busy: force the old item back
                 RSUB    M2M$FORCE_MENU, 1
                 RBRA    _OSM_SEL_PRE_R, 1
 
-                ; Both sides idle: the change is allowed. If the user just
-                ; selected "Internal 1581" (radio item 2) for one drive while
-                ; the OTHER drive is still in that mode, switch the other
-                ; drive to "Disk Image: If mounted" NOW, i.e. BEFORE the
-                ; framework applies the new selection to M2M$CFM_DATA (there
-                ; is only ONE physical mechanism, issue #93). This
-                ; clear-before-set ordering guarantees that the hardware never
-                ; sees both phys-mode bits at once and that the physical-1581
-                ; controller passes through a disabled window on every drive
-                ; steal, re-arming its conservative disk-change latch (the
-                ; switch sequencer in main.vhd guarantees the same gap in
-                ; hardware, independent of this ordering). M2M$GET_SETTING
-                ; still reads the PRE-change state here, which is exactly
-                ; what the check needs.
+                ; The change is allowed. There is only one mechanism (GitHub
+                ; issue #93): if the user selects "Internal 1581" for one
+                ; drive while the other drive has it, switch the other drive
+                ; to "Disk Image: If mounted" now, before the Shell writes the
+                ; new selection. So the core never sees both drives as 1581.
 _OSM_PRE_STEAL  CMP     2, R4                   ; "Internal 1581" selected?
                 RBRA    _OSM_SEL_PRE_R, !Z      ; no: nothing to do
                 MOVE    C64_OSM_DRV9_1581, R0   ; assume drive 8 changed:
@@ -1409,7 +1270,7 @@ _CUSTOM_MSG_RET DECRB
 ; Core specific constants and strings
 ; ----------------------------------------------------------------------------
 
-; auto-generated file that constains the menu indexes from mega65.vhd
+; auto-generated file that contains the menu indexes from mega65.vhd
 #include "osm_const.asm"
 
 ; make_rom.sh stores the strings between the markers STRROM_BEGIN and
@@ -1442,11 +1303,8 @@ WRN_NO_D64      .ASCII_P "This core uses D64 and D81 disk images.\n\n"
                 .ASCII_P "order your collection of disk images.\n\n"
                 .ASCII_W "Nothing to browse.\n\n"
 
-; JiffyDOS status report, printed to the debug console by PREP_START when
-; JiffyDOS is the selected Kernal. The component value ("JiffyDOS") and the
-; "standard (jd-<name>.bin not found)" fragments are shared by _JD_RPT_LINE
-; across all three lines; the two revert verdicts share PRE and SUF. This keeps
-; the report cheaper in ROM than one full string per case.
+; The pieces of the JiffyDOS status report that PREP_START prints on the
+; serial console
 JDS_HEADER      .ASCII_W "JiffyDOS status:\n"
 JDS_L_C64       .ASCII_W "  C64 Kernal: "
 JDS_L_1541      .ASCII_W "  1541 DOS  : "
@@ -1465,20 +1323,17 @@ JDS_V_DIS_SUF   .ASCII_W "), using standard Kernal\n"
 
 ;STRROM_END
 
-; On-screen "Kernal: %s" summary tags built by SUBMENU_SUMMARY (_SS_TRY_KERNAL).
-; The single-drive cases reuse the " JiffyDOS" menu label for the word itself,
-; so only the drive tags and the compact both-drives form cost ROM here. The
-; both-drives form is shortened to "Jiffy 1541+1581" (15 chars) so the rendered
-; line " Kernal: Jiffy 1541+1581" (24) fits the 25-column OSM width clamp; the
-; full "JiffyDOS 1541+1581" would be 27 and get truncated.
+; On-screen "Kernal: %s" summary tags of SUBMENU_SUMMARY. The word JiffyDOS
+; itself comes from the menu line. " Kernal: Jiffy 1541+1581" has 24
+; characters and fits into the 25 columns of the menu, the long form would
+; not.
 SS_K_BOTH       .ASCII_W "Jiffy 1541+1581"
 SS_KT_1541      .ASCII_W " 1541"
 SS_KT_1581      .ASCII_W " 1581"
 
-; On-screen "Volume: %s" summary of SUBMENU_SUMMARY (_SS_TRY_VOLUME, issue
-; #247): the four stereo SID setups (zero-terminated; flat index 0 is the
-; menu headline, so it cannot be one of them) and the Stereo Mix tags. The
-; longest line, " Volume: 100% Narrow" (20), fits the 25-column OSM width.
+; On-screen "Volume: %s" summary of SUBMENU_SUMMARY: the menu lines of the
+; four stereo SID setups (zero terminated: index 0 is the headline of the
+; menu) and the tags of the Stereo Mix, as short as possible for 25 columns.
 SS_V_SID        .DW     C64_OSM_STEREO_L6R6, C64_OSM_STEREO_L6R8
                 .DW     C64_OSM_STEREO_L8R6, C64_OSM_STEREO_L8R8, 0
 SS_V_MIX        .DW     C64_OSM_STEREO_MIX_FULL, SS_V_T_FULL
@@ -1497,9 +1352,8 @@ C64_IMGFILE_D81 .ASCII_W ".D81"
 C64_CRTFILE     .ASCII_W ".CRT"
 C64_PRGFILE     .ASCII_W ".PRG"
 
-; Table of the disk-image extensions the file browser shows in the mount-drive
-; context (0-terminated). Intentionally excludes .G64 (1541 real-GCR, out of
-; scope -- see doc/path-to-d81.md section 12).
+; The disk images that the file browser shows for a drive (zero terminated).
+; No .G64: the real GCR mode of the 1541 is not supported.
 C64_DISKIMG_EXT .DW     C64_IMGFILE_D64, C64_IMGFILE_D81, 0
 
 ; C64 disk image types
@@ -1519,30 +1373,20 @@ D64_STDSIZE_H   .DW     0x0002, 0x0003
 ; HDMI Filter dispatch
 ; ----------------------------------------------------------------------------
 
-; LOAD_HDMI_FILTER: Read the saved HDMI Filter selection from M2M$CFM_DATA
-; and configure ascal accordingly. Called from PREP_START (boot) and
-; OSM_SEL_POST (runtime). Eight options, single-select: exactly one of the
-; C64_OSM_HDMI_FLT_* bits is set at any time -- OPTM_G_STDSEL in config.vhd
-; guarantees a default ("Scanlines") if the saved SD config file is missing
-; or empty.
+; LOAD_HDMI_FILTER: Apply the HDMI filter that is selected in the menu
 ;
-; Two execution shapes, both encoded in HDMI_FLT_TABLE rows
-; (OSM_bit, ASCAL_MODE_word, H_label, V_label):
+; Called from PREP_START (start-up) and OSM_SEL_POST (the user selected a
+; filter). HDMI_FLT_TABLE has one row per item of the menu group:
 ;
-;   * Native modes (No Filter / Sharp Bilinear / Bicubic) -> write the
-;                  matching mode word (NEAREST / SBILINEAR / BICUBIC) to
-;                  M2M$ASCAL_MODE. The H/V labels are 0 sentinels: we skip
-;                  the polyphase RAM write entirely and let ascal run its
-;                  built-in scaler datapath.
-;   * Polyphase modes (Smooth / Lanczos / Scanlines / CRT (S-Video) /
-;                  CRT (Composite)) -> write POLYPHASE then push the
-;                  (H_label, V_label) pair into the ascal polyphase RAM
-;                  via M2M$LOAD_POLYPHASE.
+;   No Filter, Sharp Bilinear, Bicubic   built into ascal: only the mode
+;   all others                           M2M$ASCAL_POLYPHASE plus a table of
+;                                        coefficients for each direction in
+;                                        the polyphase RAM of ascal
 ;
-; This routine assumes ASCAL_USAGE=1 (AUSE_CUSTOM) in config.vhd, which
-; tells ASCAL_INIT to clear M2M$CSR bit 11 and leave M2M$ASCAL_MODE
-; writable. If a future core sets ASCAL_USAGE back to 2 (AUSE_AUTO), the
-; mode writes below silently no-op.
+; A table is in the Shell ROM (M2M$LOAD_POLYPHASE or memcpy copy it) or in
+; the video filter BRAM (_LHF_STREAM copies it). This needs ASCAL_USAGE =
+; AUSE_CUSTOM in config.vhd: then the framework leaves M2M$ASCAL_MODE to us.
+; Details: doc/developers/video.md, section "How the filters are loaded"
 ;
 ; Input:  None
 ; Output: R8 = 0, R9 = 0 on success
@@ -1558,8 +1402,7 @@ _LHF_LOOP       MOVE    @R0++, R8               ; R8 = OSM bit for this option
                 SUB     1, R1
                 RBRA    _LHF_LOOP, !Z
 
-                ; Defensive fallback: no bit set. Force Scanlines preset
-                ; (polyphase mode + Lanczos2_12 / Scan_Br_110_80).
+                ; no filter selected (should not happen): use Scanlines
                 MOVE    M2M$ASCAL_MODE, R2
                 MOVE    M2M$ASCAL_POLYPHASE, @R2
                 MOVE    LANCZOS2_12,    R8
@@ -1574,20 +1417,17 @@ _LHF_FOUND      MOVE    @R0++, R3               ; R3 = ASCAL_MODE word
                 MOVE    @R0++, R9               ; R9 = V label (0 = sentinel)
                 MOVE    R9, R5                  ; R9 is reused below, keep V
                 MOVE    @R0,   R4               ; R4 = HSRC (0 = H is in ROM)
-                ; HSRC is checked first: on a BRAM row the H column is unused
-                ; and holds 0, which would otherwise look like the native-mode
-                ; sentinel and skip the polyphase write altogether.
+                ; Check HSRC first: the H column of a BRAM row is 0, which
+                ; looks like a native mode
                 CMP     0, R4                   ; H in the video-filter BRAM?
                 RBRA    _LHF_BRAM, !Z           ; yes -> stream it into ascal
                 CMP     0, R8                   ; native-mode sentinel?
                 RBRA    _LHF_RET, Z             ; yes -> done, no RAM write
                 RBRA    _LHF_GO, 1              ; no -> H and V are ROM pointers
 
-                ; H lives in the video-filter BRAM: stream it into the ascal
-                ; polyphase RAM. This runs once per filter selection and is not
-                ; performance critical, so it copies word by word rather than
-                ; buffering a blob in QNICE RAM, which would cost 256 words of
-                ; a RAM budget that has far less slack than it looks.
+                ; H is in the video filter BRAM: copy it word by word. This
+                ; only happens when the filter changes, and a buffer would
+                ; cost 256 words of the scarce RAM of QNICE.
 _LHF_BRAM       SUB     1, R4                   ; R4 = BRAM slot
                 MOVE    R4, R8
                 MOVE    M2M$ASCAL_PP_HORIZ, R9
@@ -1599,8 +1439,7 @@ _LHF_BRAM       SUB     1, R4                   ; R4 = BRAM slot
                 RSUB    _LHF_STREAM, 1
                 RBRA    _LHF_RET, 1
 
-                ; V still lives in the Shell ROM: copy it the framework way.
-                ; R0 holds the table pointer, so use R6 for the device register.
+                ; V is in the Shell ROM (R0 is taken, R6 selects the device)
 _LHF_BRAM_V     MOVE    M2M$RAMROM_DEV, R6
                 MOVE    M2M$ASCAL_PPHASE, @R6
                 MOVE    M2M$RAMROM_4KWIN, R6
@@ -1619,18 +1458,13 @@ _LHF_RET        XOR     R8, R8
                 DECRB
                 RET
 
-; _LHF_STREAM Copy one 256-word coefficient blob from the video-filter BRAM
-;             (C_DEV_C64_VFILTERS) straight into the ascal polyphase RAM, one
-;             word at a time, flipping the QNICE device select between the two.
+; _LHF_STREAM: Copy one table of 256 words from the video filter BRAM
+; (C_DEV_C64_VFILTERS) into the polyphase RAM of ascal.
 ;
-;             M2M$LOAD_POLYPHASE cannot do this for us: it takes ordinary
-;             memory pointers and claims the 4K window for the ascal device
-;             itself, and only one device can be selected at a time. The blob
-;             sits at slot * 0x100 inside window 0, matching the layout in
-;             ../vhdl/video_filters.vhd and the generator in make_rom.sh.
-;
-;             M2M$RAMROM_4KWIN is a single global register, not per device, so
-;             it is set once; only the device select alternates in the loop.
+; Only one device can be selected at a time, so the loop switches the device
+; for every word. M2M$LOAD_POLYPHASE cannot do this: it needs a pointer into
+; ordinary memory. Both devices use the 4k window 0, and slot n starts at
+; n * 0x100 (CORE/vhdl/video_filters.vhd, make_rom.sh).
 ;
 ; Input:  R8 = BRAM slot (0 .. 2)
 ;         R9 = ascal offset (M2M$ASCAL_PP_HORIZ or M2M$ASCAL_PP_VERT)
@@ -1658,15 +1492,10 @@ _LHF_STRM_L     MOVE    VFILTERS_DEV, @R0       ; select the filter BRAM
                 SYSCALL(leave, 1)
                 RET
 
-; Filter table: (OSM_bit, ASCAL_MODE_word, H_label, V_label) per option, in
-; OPTM_ITEMS display order. The first three rows use ascal native modes
-; (NEAREST / SBILINEAR / BICUBIC); their H and V are 0 sentinels so the
-; dispatcher skips the polyphase RAM write for them. The remaining five
-; rows all select polyphase (mode 100) and provide real coefficient table
-; labels.
-;
-; See M2M/video_filters/README.md for per-blob perceptual notes and
-; CORE/vhdl/config.vhd for the OPTM_ITEMS / OPTM_GROUPS structure.
+; One row per menu item, in the order of OPTM_ITEMS: menu bit, ascal mode,
+; horizontal table (H), vertical table (V), where H is (HSRC, C64_FLT_*).
+; The native modes have no tables: H and V are 0. M2M/video_filters/README.md
+; describes the tables.
 HDMI_FLT_TABLE  .DW C64_OSM_HDMI_FLT_NO_FILTER,     M2M$ASCAL_NEAREST,   0,                   0,                C64_FLT_ROM
                 .DW C64_OSM_HDMI_FLT_SHARP,         M2M$ASCAL_SBILINEAR, 0,                   0,                C64_FLT_ROM
                 .DW C64_OSM_HDMI_FLT_BICUBIC,       M2M$ASCAL_BICUBIC,   0,                   0,                C64_FLT_ROM
@@ -1675,36 +1504,24 @@ HDMI_FLT_TABLE  .DW C64_OSM_HDMI_FLT_NO_FILTER,     M2M$ASCAL_NEAREST,   0,     
                 .DW C64_OSM_HDMI_FLT_SCANLINES,     M2M$ASCAL_POLYPHASE, LANCZOS2_12,         SCAN_BR_110_80,   C64_FLT_ROM
 
                 ; As long as we are not supporting the full filter and
-                ; post-processing chain of MiSTer:
-                ;
-                ; Both CRT rows reuse SCAN_BR_110_80 as the V file (same as
-                ; Scanlines mode). CRT_Sim_*_V is a deep ~40% mid-phase plateau
-                ; designed to be combined with the MiSTer gamma LUT + shadow mask;
-                ; M2M V2.1 supports neither, so standalone the plateau crushes
-                ; bright C64 content into a dark band. The Composite vs S-Video
-                ; character lives entirely in the H file (Composite has heavy
-                ; horizontal blur, S-Video has mild softening), so swapping only
-                ; the V file preserves the perceptual distinction while restoring
-                ; near-unity mean brightness.
+                ; post-processing chain of MiSTer: Both CRT rows use
+                ; SCAN_BR_110_80 as V. The V tables of the MiSTer CRT filters
+                ; need its gamma table and shadow mask, without them the
+                ; picture gets much too dark. Composite and S-Video differ in
+                ; their H table anyway.
                 .DW C64_OSM_HDMI_FLT_CRT_SVIDEO,    M2M$ASCAL_POLYPHASE, 0,                   SCAN_BR_110_80,   C64_FLT_CRT_SVID
                 .DW C64_OSM_HDMI_FLT_CRT_COMPOSITE, M2M$ASCAL_POLYPHASE, 0,                   SCAN_BR_110_80,   C64_FLT_CRT_COMP
 
-; Coefficient blob sources for the 5 polyphase options.
-;
-; LANCZOS2_12 and SCAN_BR_110_80 stay in the Shell ROM: they are linked via the
-; M2M framework file M2M/rom/filters.asm (included from M2M/rom/shell.asm) and
-; M2M/rom/gencfg.asm calls LOAD_ASCAL_FLT for them at boot, so they cannot be
-; removed without touching the framework.
-;
-; The three core-only blobs moved into the video-filter BRAM
-; (../vhdl/video_filters.vhd, generated as ../vhdl/video_filters.rom by
-; make_rom.sh), which freed 768 words of Shell ROM. Their HSRC values below are
-; slot + 1, because 0 means "H is an ordinary memory pointer".
+; Where the H table is (HSRC). LANCZOS2_12 and SCAN_BR_110_80 are in the
+; Shell ROM, because LOAD_ASCAL_FLT (M2M/rom/filters.asm) loads them at
+; start-up. The three tables that only this core uses are in the video filter
+; BRAM (CORE/vhdl/video_filters.vhd, filled by make_rom.sh), which saves 768
+; words of Shell ROM. HSRC is the slot + 1, because 0 means "in memory".
 C64_FLT_ROM         .EQU 0x0000     ; H column is a memory pointer (or 0 = native)
 C64_FLT_GS_SHARP    .EQU 0x0001     ; BRAM slot 0: GS_Sharpness_050
 C64_FLT_CRT_COMP    .EQU 0x0002     ; BRAM slot 1: CRT_Sim_Composite_H
 C64_FLT_CRT_SVID    .EQU 0x0003     ; BRAM slot 2: CRT_Sim_SVideo_H
-C64_FLT_SAME        .EQU 0xFFFF     ; V column: use the same staged blob as H
+C64_FLT_SAME        .EQU 0xFFFF     ; V column: the same BRAM slot as H
 VFILTERS_DEV        .EQU 0x010A     ; C_DEV_C64_VFILTERS in ../vhdl/globals.vhd
 
 ; This needs to be the last thing before the "Variables" sections starts
@@ -1722,23 +1539,18 @@ END_OF_ROM      .DW 0
 #include "../../M2M/rom/shell_vars.asm"
 #include "../../M2M/rom/shortcuts_vars.asm"
 
-; Scratch buffers for the custom SUBMENU_SUMMARY callback above (Model, Kernal
-; and Volume).
-; They are written and consumed within a single OPTM_SHOW pass (the line is
-; drawn immediately after the callback returns), so a single static set is safe.
+; Buffers of SUBMENU_SUMMARY. The menu draws the line right after the callback
+; returns, so one set is enough.
 SS_VALUE_LEN    .EQU 24                         ; capacity of SS_VALUE (words)
 SS_LINE_LEN     .EQU 32                         ; capacity of SS_LINE (words)
 SS_VALUE        .BLOCK SS_VALUE_LEN             ; built %s value, e.g. "PAL C128 2x"
 SS_LINE         .BLOCK SS_LINE_LEN              ; full custom line "Model: PAL C128 2x"
 
-; Live internal-1581 OSM status state used by HANDLE_CORE_IO.
+; Status line of the internal 1581 (HANDLE_CORE_IO)
 P1581_OSM_LAST  .BLOCK 1                        ; last displayed coarse state
 P1581_OSM_TICK  .BLOCK 1                        ; last IO$CYC_MID value observed
-P1581_OSM_LDRV  .BLOCK 1                        ; status line of the drive that
-                                                ; was last updated (flat menu
-                                                ; index; 0 = none) -- either
-                                                ; drive 8 or 9 can be the
-                                                ; internal 1581 (issue #93)
+P1581_OSM_LDRV  .BLOCK 1                        ; flat index of the line that
+                                                ; was painted last (0 = none)
 
 ; Warning windows (warnings_c64.asm): 1=the user confirmed the warning REU_CRT
 ; since the core has been started, so loading a .crt does not show it again
@@ -1756,21 +1568,14 @@ WARN_REU_CRT_OK .BLOCK 1
 ;
 ; 5760 words comfortably fit the current menu: 333 items, 20 submenus and a
 ; 3487-character OPTM_ITEMS string give budget 1 = 22 + 3487 + 4*333 = 4841
-; words (record header + item string + the groups/stdsel/lines/dependency
-; arrays, one word per item each). Budget 2 = (2 * VDRIVES_NUM + submenus +
-; CRTROM_MAN_NUM) * OSM width = 26 x 27 = 702 words for the "%s" replacement
-; strings and one parking slot per virtual drive (see HELP_MENU). It does
-; NOT depend on the item count: it grows by one OSM width (27 words) per
-; submenu and per manually loadable CRT/ROM and by two OSM widths per virtual
-; drive. Peak use is 4841 + 702 = 5543, leaving 217 words of
-; headroom (see LOG_HEAP1/LOG_HEAP2 on the serial console for the live
-; numbers). The Keyboard Shortcuts submenu (#142) added 102 items and 7
-; submenus, the Input Devices section with the submenus Mouse and Paddles
-; (#190, #193) 22 items and 2 submenus, the two switches "MEGA+left = right"
-; of the Mouse submenu (#190) 2 items, the sections HDMI Frame Sync and HDMI
-; Options of the HDMI submenu (#184) 8 items. Keep this as small as it safely
-; can be: every word reserved here is one word less for the (sorted) file
-; browser heap.
+; words (record, item string and four arrays of one word per item). Budget 2
+; is (2 * VDRIVES_NUM + submenus + CRTROM_MAN_NUM) times the
+; OSM width = 26 x 27 = 702 words, for the %s texts and the parking slots of
+; the drives (see HELP_MENU). It grows with every submenu, not with the items.
+; Peak use is 4841 + 702 = 5543, leaving 217 words of headroom; LOG_HEAP1 and
+; LOG_HEAP2 show the numbers on the serial console. menu_test.py verify checks
+; every number of this comment. Keep MENU_HEAP_SIZE as small as it safely can
+; be: every word here is missing in the heap of the file browser.
 ;
 ; The OPTM_ITEMS string is read through a 4K window of config.vhd, so it must
 ; stay below 4096 characters (3487 now).
@@ -1798,11 +1603,12 @@ HEAP            .BLOCK 1
 ; The stack starts at 0xFEE0 (search var VAR$STACK_START in m2m-rom.lis to
 ; calculate the address). To see, if there is enough room for the stack
 ; given the HEAP_SIZE do this calculation: Add 30208 words to HEAP which
-; is currently 0x82A2 (the core-specific buffers and status words above sit
-; just before it) and subtract the result from 0xFEE0. This yields currently a
-; stack size of 1598, which is more than 1.5k words and therefore sufficient.
+; is currently 0x82A2 and subtract the result from 0xFEE0. This yields
+; currently a stack size of 1598, which is more than 1.5k words and therefore
+; sufficient.
 ; Mind the menu: OPTM_RUN and OPTM_SHOW each reserve one stack word per menu
 ; line (333 lines today), so a much larger menu needs a larger stack.
+; Details: doc/developers/firmware.md, section "The general stack"
 
                 .ORG    0xFEE0                  ; @TODO: automate calculation
 #endif

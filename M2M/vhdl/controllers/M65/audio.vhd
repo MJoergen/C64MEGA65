@@ -8,7 +8,7 @@
 -- Default mode is "32-bit MSB justified", aka mode 6, see pages 21 and 39 in
 -- ak4432vt-en-datasheet.pdf
 --
--- MiSTer2MEGA65 done by sy2002 and MJoergen in 2023 and licensed under GPL v3
+-- MiSTer2MEGA65 done by sy2002 and MJoergen in 2023 - 2026 and licensed under GPL v3
 ----------------------------------------------------------------------------------
 
 library ieee;
@@ -28,7 +28,7 @@ port (
    -- Audio DAC. U37 = AK4432VT
    audio_mclk_o   : out   std_logic;   -- Master Clock Input Pin,       12.288 MHz = 256*48 kHz
    audio_bick_o   : out   std_logic;   -- Audio Serial Data Clock Pin,   3.072 MHz
-   audio_sdti_o   : out   std_logic;   -- Audio Serial Data Input Pin,  16-bit LSB justified
+   audio_sdti_o   : out   std_logic;   -- Audio Serial Data Input Pin,  32-bit MSB justified
    audio_lrclk_o  : out   std_logic;   -- Input Channel Clock Pin,      48.0 kHz
    audio_pdn_n_o  : out   std_logic    -- Power-Down & Reset Pin
 );

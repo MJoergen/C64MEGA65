@@ -1,89 +1,27 @@
 -------------------------------------------------------------------------------
--- physical_1581_diag.vhd
+-- Commodore 64 for MEGA65
 --
--- QNICE diagnostic register bank for the physical internal 1581 drive (issue
--- #90; write instruments issue #244). Exposed to QNICE as device
--- C_DEV_C64_PHYS1581 = 0x0108.
+-- Internal 1581: the diagnostic device (QNICE device 0x0108)
 --
--- The MEGA65 has no logic analyzer / oscilloscope on the internal floppy bus, so
--- this bank is the ONLY on-hardware window into the read path. It presents:
---   * a signature + version/capability word,
---   * live raw + conditioned input pin levels and the driven mechanism output
---     levels,
---   * the controller's live state (media-ready / head-settled / locked / motor /
---     disk-change / head estimate / read + step FSM phase),
---   * the last completed read result (result code, CRC-error, RNF, deleted flag,
---     found C/H/R/N) latched at rd_done,
---   * the last decoded CRCs (ID stored + ID calc residue + data calc residue),
---   * the last measured index period / width and the last / min / max RDATA flux
---     gap,
---   * 32-bit SATURATING event counters (raw index edges, index edges while the
---     motor is on, steps, read operations, RNFs, CRC errors, cancellations, disk
---     changes, decoded ID fields, out-of-spec gaps), and
---   * (map v4, issue #90 round 10) delivery-v2 observability: the live read-FIFO
---     write-side occupancy, the presented-byte count of the last finalized WD
---     operation, and counters for LOST DATA events, between-ops drain episodes,
---     stale (seq-mismatched) done edges, command writes ignored while busy, and
---     merged RDATA runt gaps, and
---   * (map v5, issue #90 round 12) the adaptive quantiser's live half-cell
---     estimate (word 0x36, Q8.4) and the last-RNF context word 0x37 (requested
---     track / requested sector, latched whenever a read op completes with rnf).
---   * (map v6) 16-bit saturating counters for coarse A1 candidates, candidates
---     rejected by the complete-word span check, and qualified 3xA1 trains.
---   * (map v7) record-level counters for FE/DAM marks, unsolicited DAMs,
---     requested-ID matches and matched IDs whose DAM was not found.
---   * (map v8, issue #244) the write instruments of WRITE-SPEC section 8
---     (words 0x80-0x9D): live write/writer state, the last write op (flags,
---     abort reason, C/H/R, WGATE window, bytes, precomp pulses), cumulative
---     write counters, first-byte and DRQ margins, the Write Track revolution,
---     and WR_CTRL (0x9A), the one writable word (precomp override).
---     Since v8 the read-op counters and the last-read latches (0x06-0x08,
---     0x1A-0x21, 0x37) count and latch read ops only; write ops share the
---     done channel and are counted in the v8 words instead. The trace ring
---     records both.
---   * (map v9, issue #257) the read-ahead counters (0x9E Read Sectors served
---     from the controller's read-ahead buffer, 0x9F adoptions given up) and
---     the spin-up time: milliseconds from the rising edge of the motor-on
---     level to the first index edge after it (0xA0 the last measurement,
---     0xA1 the largest since reset). The stock 1581 ROM samples READY once,
---     0.80 to 0.83 s after it switched the motor on, and READY needs that
---     first index edge: the two words show the margin on real hardware.
---   * (map v10, issue #257 part E) the longest time between two index edges
---     in a row with the motor on throughout (0xA2, ms), how often READY fell
---     while the motor request stayed on (0xA3: the controller's rule of 500
---     ms without an index edge), how often the decoder used its tolerance for
---     a weak sync byte (0xA4), and RD_CTRL (0xA5), the second writable word:
---     bit 0 switches that tolerance off. 0xA2 shows whether the mechanism
---     withholds index pulses while the head steps: about one revolution
---     (200) when every pulse arrives, a whole multiple of it when pulses
---     are missing (2 to 5 revolutions after a recalibration at the 6 ms per
---     step of the DOS; doc/1581_dd_debug_device.md, section 2.4).
+-- There is no logic analyzer on the floppy bus of the MEGA65, so this bank of
+-- registers is our only view into the hardware. It shows the pins, the state
+-- of the controller, the last read and the last write operation, counters of
+-- everything the drive does, and a trace ring with the last 32 steps, requests
+-- and results. The RM_* constants are the register map, the read multiplexer
+-- at the end shows the bits.
 --
--- It runs on clk_i == c64_clk_sd_i, which is the SAME 50 MHz clock as both the
--- physical_1581_controller and the QNICE CPU -> no clock-domain crossing is
--- needed anywhere in this file. The exceptions all arrive PRE-CONDITIONED from
--- main.vhd: img_drive_busy_i (the "image drive 8 busy or dirty" level for the
--- symmetric source-toggle idle-gate) and the eight dbg_*_i toggles (fdc1772
--- drive-clock events) are 2-FF-synchronized there; dbg_pres_cnt_i crosses
--- unsynchronized as a quasi-static bus (latched at the fdc finalize, i.e. at
--- least two 50 MHz cycles before the synced dbg_fin_i edge that samples it).
+-- It only watches, with two exceptions: WR_CTRL (0x9A) sets the write
+-- precompensation and RD_CTRL (0xA5) switches off the tolerance of the decoder
+-- for a weak sync byte. Reads are combinational, without a wait state.
 --
--- It is observational with TWO exceptions: WR_CTRL (word 0x9A, map v8) is
--- writable from QNICE and drives wr_precomp_mode_o, the controller's precomp
--- override (0/3 follow the WD P bit, 1 off, 2 on; reset 0), and RD_CTRL (word
--- 0xA5, map v10) is writable and drives dec_tol_off_o with its bit 0 ('1'
--- switches the decoder's tolerance for a weak sync byte off; reset 0). QNICE
--- writes to every other word are ignored. Register reads are a purely
--- combinational mux over the register file, with no wait-state.
+-- It runs on the 50 MHz QNICE clock like the controller, so there is no clock
+-- domain crossing in here: main.vhd synchronizes the toggles of fdc1772.v and
+-- img_drive_busy_i. rst_i is the QNICE reset (power-on, reset button held for
+-- 1.5 s); a short press of the reset button clears nothing here.
 --
--- rst_i is c64_rst_sd_i, the QNICE reset (power-on, or the reset button held
--- for more than 1.5 s). A short press of the reset button resets the C64 core
--- only: no word of this bank is cleared, and WR_CTRL and RD_CTRL keep their
--- values.
+-- Details: doc/developers/1581-diagnostics.md, section "Register map"
 --
--- Register map: see the RM_* constants below and doc/1581_dd_debug_device.md.
---
--- C64MEGA65 project, GPLv3.
+-- done by sy2002 in 2026 and licensed under GPL v3
 -------------------------------------------------------------------------------
 library ieee;
 use ieee.std_logic_1164.all;
@@ -92,14 +30,14 @@ use work.physical_1581_pkg.all;
 
 entity physical_1581_diag is
   generic (
-    G_MS_CYC            : natural := 50_000  -- clk_i cycles per millisecond (spin-up time, map v9)
+    G_MS_CYC            : natural := 50_000  -- clk_i cycles per millisecond (spin-up time, index gap)
   );
   port (
     clk_i               : in  std_logic;    -- 50 MHz (c64_clk_sd_i == QNICE clock)
     rst_i               : in  std_logic;
 
     -----------------------------------------------------------------------------
-    -- live controller state (existing physical_1581_controller st_* outputs)
+    -- live state of the controller (its st_* outputs)
     -----------------------------------------------------------------------------
     st_media_ready_i    : in  std_logic;
     st_index_i          : in  std_logic;
@@ -112,7 +50,8 @@ entity physical_1581_diag is
     st_head_cyl_i       : in  unsigned(7 downto 0);
 
     -----------------------------------------------------------------------------
-    -- read result (levels; latched here on the rd_done toggle) + step handshake
+    -- result of an operation (levels, latched here on the rd_done toggle) and
+    -- the step acknowledge
     -----------------------------------------------------------------------------
     rd_done_tgl_i       : in  std_logic;
     rd_result_i         : in  std_logic_vector(4 downto 0);
@@ -126,7 +65,7 @@ entity physical_1581_diag is
     step_ack_tgl_i      : in  std_logic;
 
     -----------------------------------------------------------------------------
-    -- diagnostic observation taps (physical_1581_controller diag_* outputs)
+    -- diagnostic taps (diag_* outputs of the controller)
     -----------------------------------------------------------------------------
     diag_in_bits_i      : in  std_logic_vector(15 downto 0);  -- raw + conditioned inputs
     diag_out_bits_i     : in  std_logic_vector(15 downto 0);  -- driven outputs + enable
@@ -142,9 +81,7 @@ entity physical_1581_diag is
     diag_data_end_i     : in  std_logic;    -- 1-cycle: a data field CRC was checked
     diag_data_crc_ok_i  : in  std_logic;
     diag_gap_error_i    : in  std_logic;    -- 1-cycle: out-of-spec flux gap
-    -- adaptive quantiser half-cell estimate (map v5, issue #90 round 12):
-    -- Q8.4, bits 11:4 = integer cycles, 3:0 = sixteenths. Same clock domain
-    -- (controller tap). Defaulted so older testbenches keep building.
+    -- half-cell estimate of the quantiser, Q8.4: bits 11:4 whole cycles, 3:0 sixteenths
     diag_est_i          : in  unsigned(11 downto 0) := (others => '0');
     diag_rd_phase_i     : in  std_logic_vector(3 downto 0);
     diag_step_phase_i   : in  std_logic_vector(1 downto 0);
@@ -152,17 +89,15 @@ entity physical_1581_diag is
     diag_head_dir_out_i : in  std_logic;
 
     -----------------------------------------------------------------------------
-    -- image (simulated D64/D81) drive-8 busy-or-dirty level for the symmetric
-    -- source-toggle idle-gate (issue #90). Already synchronized into clk_i by
-    -- the instantiating main.vhd; defaulted so older testbenches keep building.
+    -- image drives that are busy or hold unsaved data (RM_IMG_DRIVE): the Shell
+    -- does not switch the drive mode while one is. Synchronized by main.vhd.
     -----------------------------------------------------------------------------
     img_drive_busy_i    : in  std_logic_vector(1 downto 0) := "00";  -- per drive: bit 0 = drive 8, bit 1 = drive 9 (issue #93)
 
     -----------------------------------------------------------------------------
-    -- WD-dialogue trace taps (issue #90 bring-up): read-request accept strobe +
-    -- latched request parameters from the controller. Together with the existing
-    -- step-ack and rd-done taps these feed a 32-entry trace ring that records
-    -- the exact operation sequence the 1581 DOS issues. Defaulted for older tbs.
+    -- an operation was accepted, and its latched parameters: for the trace ring
+    -- and the write instruments. Named rd_, but they carry the writes (op codes
+    -- 4 and 5) as well.
     -----------------------------------------------------------------------------
     rd_req_evt_i        : in  std_logic := '0';
     rd_req_op_i         : in  std_logic_vector(2 downto 0) := (others => '0');
@@ -171,13 +106,11 @@ entity physical_1581_diag is
     rd_req_side_i       : in  std_logic := '0';
 
     -----------------------------------------------------------------------------
-    -- Delivery-v2 observability (map v4, issue #90 round 10). The five dbg_*_i
-    -- inputs are fdc1772 drive-clock event TOGGLES, already 2-FF-synchronized
-    -- into clk_i by main.vhd; the edge detection and counting happen here.
-    -- dbg_pres_cnt_i is the presented-byte count of the last finalized WD op,
-    -- quasi-static after finalize (sampled on the dbg_fin_i edge). fifo_level_i
-    -- is the live read-FIFO write-side occupancy (same clock domain). runt_i is
-    -- a 1-cycle 50 MHz pulse per merged RDATA runt gap. Defaulted for older tbs.
+    -- delivery of the WD1772 model: the dbg_* inputs are event toggles of
+    -- fdc1772.v, synchronized into clk_i by main.vhd. dbg_pres_cnt_i crosses
+    -- without a synchronizer: fdc1772.v sets it when the operation finishes, at
+    -- least two clocks before the synchronized dbg_fin_i toggle samples it.
+    -- The rest are levels and one-clock pulses of the controller and the decoder.
     -----------------------------------------------------------------------------
     dbg_lost_i          : in  std_logic := '0';   -- toggle: LOST DATA (unconsumed byte overwritten)
     dbg_drain_i         : in  std_logic := '0';   -- toggle: between-ops FIFO drain episode
@@ -185,8 +118,8 @@ entity physical_1581_diag is
     dbg_busycmd_i       : in  std_logic := '0';   -- toggle: WD command write ignored while busy
     dbg_fin_i           : in  std_logic := '0';   -- toggle: a phys WD op finalized
     dbg_pres_cnt_i      : in  unsigned(10 downto 0) := (others => '0');
-    fifo_level_i        : in  unsigned(9 downto 0) := (others => '0');
-    runt_i              : in  std_logic := '0';
+    fifo_level_i        : in  unsigned(9 downto 0) := (others => '0');   -- bytes in the read FIFO
+    runt_i              : in  std_logic := '0';   -- a runt gap was merged into the next gap
     a1_candidate_i      : in  std_logic := '0';
     a1_span_reject_i    : in  std_logic := '0';
     a1_train_i          : in  std_logic := '0';
@@ -198,13 +131,9 @@ entity physical_1581_diag is
     dam_miss_i          : in  std_logic := '0';
 
     -----------------------------------------------------------------------------
-    -- map v8 write instruments (issue #244, WRITE-SPEC 8). The controller taps
-    -- are 50 MHz levels/strobes (same clock). dbg_wr_*_i are fdc1772 drive-
-    -- clock event TOGGLES, 2-FF-synchronized by main.vhd like the map v4 ones.
-    -- wr_pop_i is the controller's write-FIFO pop (wbyte_rd_o) and
-    -- wr_fifo_level_i the wfifo read-side occupancy (rd_level_o), both on this
-    -- clock. f_wgate_i / f_wdata_i are the pin levels as driven (active low).
-    -- Defaulted so older testbenches keep building.
+    -- writing (GitHub issue #244): levels and pulses of the controller and the
+    -- writer on this clock; the dbg_wr_* toggles of fdc1772.v are synchronized
+    -- by main.vhd. f_wgate_i and f_wdata_i are the pins as driven (active low).
     -----------------------------------------------------------------------------
     diag_wr_phase_i        : in  std_logic_vector(3 downto 0) := (others => '0');  -- 0 idle,1 wait,2 search,3 gap,4 stream,5 tail,6 abort,7 trk-arm,8 trk-stream
     diag_wr_session_i      : in  std_logic := '0';
@@ -229,16 +158,15 @@ entity physical_1581_diag is
     wr_ok_i                : in  std_logic := '0';                      -- tab qualified writable
     f_wgate_i              : in  std_logic := '1';
     f_wdata_i              : in  std_logic := '1';
-    wr_pop_i               : in  std_logic := '0';
-    wr_fifo_level_i        : in  unsigned(2 downto 0) := (others => '0');
+    wr_pop_i               : in  std_logic := '0';                      -- pop of the write FIFO (wbyte_rd_o)
+    wr_fifo_level_i        : in  unsigned(2 downto 0) := (others => '0');   -- its level (rd_level_o)
     dbg_wr_fin_i           : in  std_logic := '0';   -- toggle: a physical write op finalized in the WD
     dbg_wr_wp_i            : in  std_logic := '0';   -- toggle: a write refused by the WD write-protect pre-check
     dbg_wr_drop_i          : in  std_logic := '0';   -- toggle: a data-register write was dropped
 
     -----------------------------------------------------------------------------
-    -- map v9 read-ahead strobes (issue #257): 1-cycle controller pulses on this
-    -- clock. The spin-up time needs no input of its own: it is measured from
-    -- st_motor_on_i to diag_index_qual_i. Defaulted for older testbenches.
+    -- read-ahead (GitHub issue #257): one-clock pulses of the controller. The
+    -- spin-up time needs no input of its own (st_motor_on_i, diag_index_qual_i).
     -----------------------------------------------------------------------------
     diag_rd_ahead_i        : in  std_logic := '0';   -- a Read Sector was served from the read-ahead buffer
     diag_rd_ahead_drop_i   : in  std_logic := '0';   -- an adoption was given up, the live path took over
@@ -246,13 +174,12 @@ entity physical_1581_diag is
     -- WR_CTRL (0x9A) -> controller wr_precomp_mode_i
     wr_precomp_mode_o      : out std_logic_vector(1 downto 0);
 
-    -- RD_CTRL (0xA5) bit 0 -> controller dec_tol_off_i: '1' switches the decoder's tolerance for a weak sync byte off
+    -- RD_CTRL (0xA5) bit 0 -> controller dec_tol_off_i ('1' = no tolerance for a weak sync byte)
     dec_tol_off_o          : out std_logic := '0';
 
     -----------------------------------------------------------------------------
-    -- QNICE interface (device C_DEV_C64_PHYS1581), no wait-state. Reads are a
-    -- combinational mux; the only writes are WR_CTRL (word 0x9A) and RD_CTRL
-    -- (word 0xA5).
+    -- QNICE interface (device C_DEV_C64_PHYS1581), no wait state. The only
+    -- writable words are WR_CTRL (0x9A) and RD_CTRL (0xA5).
     -----------------------------------------------------------------------------
     qnice_ce_i          : in  std_logic;                     -- chip enable
     qnice_we_i          : in  std_logic := '0';              -- write strobe (implies ce)
@@ -266,6 +193,7 @@ architecture rtl of physical_1581_diag is
 
   ---------------------------------------------------------------------------
   -- register map (16-bit word offsets). Reserved offsets read x"0000".
+  -- Details: doc/developers/1581-diagnostics.md, section "Register map"
   ---------------------------------------------------------------------------
   constant RM_SIGNATURE      : integer := 16#00#;   -- x"1581"
   constant RM_VERSION        : integer := 16#01#;   -- map version (hi) / capabilities (lo)
@@ -307,9 +235,9 @@ architecture rtl of physical_1581_diag is
   constant RM_CNT_IDDEC_HI   : integer := 16#25#;
   constant RM_CNT_GAPERR_LO  : integer := 16#26#;   -- counter: out-of-spec gap events
   constant RM_CNT_GAPERR_HI  : integer := 16#27#;
-  constant RM_IMG_DRIVE      : integer := 16#28#;   -- bit0: image drive 8 busy or dirty
-  constant RM_TRC_CNT        : integer := 16#29#;   -- total trace events since reset (ring wraps at 32)
-  -- map v4 (delivery v2 observability, issue #90 round 10)
+  constant RM_IMG_DRIVE      : integer := 16#28#;   -- image drives busy or dirty: bit 0 drive 8, bit 1 drive 9
+  constant RM_TRC_CNT        : integer := 16#29#;   -- events written into the trace ring (16 bits, wraps)
+  -- map v4: delivery of the WD1772 model
   constant RM_FIFO_LEVEL     : integer := 16#2A#;   -- live read-FIFO write-side occupancy
   constant RM_LAST_PRESENT   : integer := 16#2B#;   -- presented bytes of the last finalized WD op
   constant RM_CNT_LOST_LO    : integer := 16#2C#;   -- counter: LOST DATA events
@@ -322,25 +250,25 @@ architecture rtl of physical_1581_diag is
   constant RM_CNT_BUSYCMD_HI : integer := 16#33#;
   constant RM_CNT_RUNT_LO    : integer := 16#34#;   -- counter: merged RDATA runt gaps
   constant RM_CNT_RUNT_HI    : integer := 16#35#;
-  -- map v5 (adaptive quantiser, issue #90 round 12)
+  -- map v5: decoder estimate, last RNF
   constant RM_EST            : integer := 16#36#;   -- live half-cell estimate (Q8.4)
-  constant RM_RNF_CTX        : integer := 16#37#;   -- last-RNF context: req track (hi) / req sector (lo)
-  -- map v6 (complete-A1 timing qualifier)
-  constant RM_CNT_A1_CAND    : integer := 16#38#;   -- 16-bit saturating coarse candidates
-  constant RM_CNT_A1_REJECT  : integer := 16#39#;   -- 16-bit saturating span rejects
-  constant RM_CNT_A1_TRAIN   : integer := 16#3A#;   -- 16-bit saturating qualified trains
-  -- map v7 (record sequencing + sector-read acquisition forensics)
+  constant RM_RNF_CTX        : integer := 16#37#;   -- last read with rnf: requested track (hi) / sector (lo)
+  -- map v6: sync qualification, 16-bit saturating counters
+  constant RM_CNT_A1_CAND    : integer := 16#38#;   -- A1 candidates
+  constant RM_CNT_A1_REJECT  : integer := 16#39#;   -- candidates rejected by the span check
+  constant RM_CNT_A1_TRAIN   : integer := 16#3A#;   -- trains of three A1
+  -- map v7: record grammar, 16-bit saturating counters
   constant RM_CNT_MARK_FE     : integer := 16#3B#;   -- qualified train followed by FE
   constant RM_CNT_MARK_DAM    : integer := 16#3C#;   -- qualified train followed by FB/F8
-  constant RM_CNT_DAM_UNARMED : integer := 16#3D#;   -- DAM ignored without valid ID/data lock-up
-  constant RM_CNT_MATCH_ID    : integer := 16#3E#;   -- requested sector ID matched
+  constant RM_CNT_DAM_UNARMED : integer := 16#3D#;   -- DAM ignored: no armed ID, no zero run, or in a field
+  constant RM_CNT_MATCH_ID    : integer := 16#3E#;   -- ID match of a Read or Write Sector, or a read-ahead hit
   constant RM_CNT_DAM_MISS    : integer := 16#3F#;   -- matched ID followed by no DAM
   constant RM_TRC_BASE       : integer := 16#40#;   -- trace ring: entry k at 0x40+2k (w0) / 0x41+2k (w1)
   constant RM_TRC_END        : integer := 16#7F#;
-  -- map v8 (write instruments, issue #244, WRITE-SPEC 8)
+  -- map v8: writing (GitHub issue #244)
   constant RM_WR_STATE       : integer := 16#80#;   -- live write FSM / writer state (bit layout at the read mux)
   constant RM_WR_LAST        : integer := 16#81#;   -- last write op: flags (hi) / abort reason (lo)
-  constant RM_WR_LAST_CHR    : integer := 16#82#;   -- last sector op: R (hi) / C (lo); H in WR_STATE bit 13
+  constant RM_WR_LAST_CHR    : integer := 16#82#;   -- last Write Sector: R (hi) / C (lo); H in WR_STATE bit 13
   constant RM_WR_GATE_CYC_LO : integer := 16#83#;   -- WGATE window of the last op (cycles)
   constant RM_WR_GATE_CYC_HI : integer := 16#84#;
   constant RM_WR_BYTES_LAST  : integer := 16#85#;   -- bytes/tokens consumed, current/last op
@@ -364,29 +292,27 @@ architecture rtl of physical_1581_diag is
   constant RM_WR_DRQ_MARGIN  : integer := 16#97#;   -- minimum write-FIFO level at a pop, last op, FF = none
   constant RM_WR_TRK_CYC_LO  : integer := 16#98#;   -- index-to-index cycles, last track op
   constant RM_WR_TRK_CYC_HI  : integer := 16#99#;
-  constant RM_WR_CTRL        : integer := 16#9A#;   -- WRITABLE: bits 1:0 precomp mode
+  constant RM_WR_CTRL        : integer := 16#9A#;   -- WRITABLE: precomp, 0 or 3 follow the DOS, 1 off, 2 on
   constant RM_CNT_WR_FIN     : integer := 16#9B#;   -- 16-bit: write ops finalized in the WD front end
   constant RM_WR_PUSHFULL    : integer := 16#9C#;   -- 16-bit: words refused by a full writer FIFO
   constant RM_WR_DISCARD     : integer := 16#9D#;   -- 16-bit: writer sessions discarded at ARM
-  -- map v9 (read-ahead, spin-up time, issue #257)
+  -- map v9: read-ahead, spin-up time (GitHub issue #257)
   constant RM_CNT_RD_AHEAD   : integer := 16#9E#;   -- 16-bit: Read Sectors served from the read-ahead buffer
   constant RM_CNT_RD_AHEAD_DROP : integer := 16#9F#; -- 16-bit: adoptions given up (the live path took over)
-  constant RM_SPINUP_LAST_MS : integer := 16#A0#;   -- motor-on to first index edge, last measurement (ms); FFFF = none yet
+  constant RM_SPINUP_LAST_MS : integer := 16#A0#;   -- ms from motor on to the first index edge, FFFF = none yet
   constant RM_SPINUP_MAX_MS  : integer := 16#A1#;   -- the largest RM_SPINUP_LAST_MS since reset (ms)
-  -- map v10 (index gap, stale READY, decoder tolerance, issue #257 part E)
-  constant RM_IDX_GAP_MAX_MS : integer := 16#A2#;   -- longest index-to-index time with the motor on throughout (ms); 0 = none yet
-  constant RM_CNT_RDY_STALE  : integer := 16#A3#;   -- 16-bit: READY fell while the motor request stayed on
-  constant RM_CNT_TOL_HIT    : integer := 16#A4#;   -- 16-bit: the decoder used its tolerance for a weak sync byte
+  -- map v10: index gap, stale READY, decoder tolerance (GitHub issue #257)
+  constant RM_IDX_GAP_MAX_MS : integer := 16#A2#;   -- longest index gap with the motor on (ms), 0 = none yet
+  constant RM_CNT_RDY_STALE  : integer := 16#A3#;   -- 16-bit: READY fell while the motor stayed on
+  constant RM_CNT_TOL_HIT    : integer := 16#A4#;   -- 16-bit: marks accepted after a weak first sync byte
   constant RM_RD_CTRL        : integer := 16#A5#;   -- WRITABLE: bit 0 switches the decoder's tolerance off
 
+  -- A new word gets the next free offset and a new C_MAP_VERSION: the decoder of
+  -- the dumps (diag_dump_decode.py) reads the version to know which words exist.
   constant C_MAP_VERSION : std_logic_vector(7 downto 0) := x"0A";
-  -- capability flags: bit0 = read-only (cleared since map v8: WR_CTRL is writable),
-  --                   bit1 = counters present, bit2 = CRC taps present,
-  --                   bit3 = image-drive busy word (RM_IMG_DRIVE) present,
-  --                   bit4 = WD-dialogue trace ring (RM_TRC_*) present,
-  --                   bit5 = delivery-v2 observability words (0x2A-0x35) present,
-  --                   bit6 = complete-A1 qualifier counters (0x38-0x3A) present,
-  --                   bit7 = record-sequencing counters (0x3B-0x3F) present
+  -- capability bits: 0 read-only (cleared since map v8), 1 counters, 2 CRC taps,
+  -- 3 RM_IMG_DRIVE, 4 trace ring, 5 words 0x2A-0x35, 6 words 0x38-0x3A,
+  -- 7 words 0x3B-0x3F. Words added after map v7 have no capability bit.
   constant C_CAPABILITY  : std_logic_vector(7 downto 0) := x"FE";
 
   constant C_ONES32 : unsigned(31 downto 0) := (others => '1');
@@ -404,7 +330,7 @@ architecture rtl of physical_1581_diag is
   signal cnt_change   : unsigned(31 downto 0) := (others => '0');
   signal cnt_iddec    : unsigned(31 downto 0) := (others => '0');
   signal cnt_gaperr   : unsigned(31 downto 0) := (others => '0');
-  -- map v4 delivery-v2 counters
+  -- map v4, then the 16-bit counters of map v6 and v7
   signal cnt_lost      : unsigned(31 downto 0) := (others => '0');
   signal cnt_drain     : unsigned(31 downto 0) := (others => '0');
   signal cnt_staledone : unsigned(31 downto 0) := (others => '0');
@@ -438,42 +364,42 @@ architecture rtl of physical_1581_diag is
   signal prev_rd_done  : std_logic := '0';
   signal prev_step_ack : std_logic := '0';
   signal prev_change   : std_logic := '0';
-  -- map v4: edge-detect history for the synced fdc1772 event toggles
+  -- map v4: history of the synchronized toggles of fdc1772.v
   signal prev_lost      : std_logic := '0';
   signal prev_drain     : std_logic := '0';
   signal prev_staledone : std_logic := '0';
   signal prev_busycmd   : std_logic := '0';
   signal prev_fin       : std_logic := '0';
-  -- presented-byte count of the last finalized WD op (sampled on the fin edge)
+  -- bytes presented by the last finished operation of the WD1772 model
   signal last_present   : unsigned(10 downto 0) := (others => '0');
-  -- map v5: last-RNF context, latched at every read completion with rnf = 1:
-  -- requested track (high byte) / requested sector (low byte). The controller
-  -- holds its latched request parameters stable for at least C_DONE_GAP cycles
-  -- after every done toggle, so sampling them one cycle after the toggle
-  -- (rddone_evt) is race-free.
+  -- map v5: requested track (hi) and sector (lo) of the last read with rnf.
+  -- The controller keeps its request parameters for at least C_DONE_GAP clocks
+  -- after the done toggle, so we can sample them one clock after it.
   signal rnf_ctx        : std_logic_vector(15 downto 0) := (others => '0');
 
   ---------------------------------------------------------------------------
-  -- WD-dialogue trace ring: 32 entries x 32 bits (one write per event). Entry
-  -- layout, split into two QNICE words w0 = bits 31:16 / w1 = bits 15:0:
-  --   STEP    w0 = 0x1000 | dir_out<<8 | head_cyl_estimate
-  --           w1 = track0 (bit 0)
-  --   RD REQ  w0 = 0x2000 | op<<9 | side<<8 | requested track
-  --           w1 = requested sector << 8
-  --   RD DONE w0 = 0x3000 | rnf<<11 | crc<<10 | deleted<<9 | found_H_lsb<<8 | found C
-  --           w1 = found R << 8 | result code
-  -- On the rare coincidence of two events in one clock, priority is
-  -- DONE > REQ > STEP and the lower-priority event of that cycle is dropped.
+  -- Trace ring: 32 entries of 32 bits, each event goes into slot trc_cnt mod 32.
+  -- QNICE reads an entry as two words, w0 = bits 31:16 and w1 = bits 15:0:
+  --   STEP     w0 = 0x1000 | dir_out<<8 | head_cyl_estimate
+  --            w1 = track0 (bit 0)
+  --   REQUEST  w0 = 0x2000 | op<<9 | side<<8 | requested track
+  --            w1 = requested sector << 8
+  --   RESULT   w0 = 0x3000 | rnf<<11 | crc<<10 | deleted<<9 | found_H_lsb<<8 | found C
+  --            w1 = found R << 8 | result code
+  -- REQUEST and RESULT are written for reads and writes alike (op 4 Write
+  -- Sector, op 5 Write Track). Two events in the same clock: RESULT wins over
+  -- REQUEST over STEP, the other one is lost. A reset clears trc_cnt, but not
+  -- the RAM of the ring.
+  -- Details: doc/developers/1581-diagnostics.md, section "The trace ring"
   ---------------------------------------------------------------------------
   type trc_ram_t is array (0 to 31) of std_logic_vector(31 downto 0);
   signal trc_ram : trc_ram_t := (others => (others => '0'));
   signal trc_cnt : unsigned(15 downto 0) := (others => '0');
 
   ---------------------------------------------------------------------------
-  -- map v8 write instruments. Counters are cumulative since reset; the "last
-  -- op" registers latch on diag_wr_done_i (one clock after the controller saw
-  -- its own done toggle; its request parameters stay put for C_DONE_GAP = 8
-  -- cycles after the toggle, so sampling rd_req_* here is race-free).
+  -- map v8: writing. The counters run since reset. The registers of the last
+  -- operation latch on diag_wr_done_i, while rd_req_* still hold its request
+  -- (they stay put for C_DONE_GAP clocks after the done toggle).
   ---------------------------------------------------------------------------
   signal cnt_wr_sect, cnt_wr_track, cnt_wr_gate : unsigned(31 downto 0) := (others => '0');
   signal cnt_wr_lost, cnt_wr_wp, cnt_wr_abort   : unsigned(31 downto 0) := (others => '0');
@@ -497,11 +423,10 @@ architecture rtl of physical_1581_diag is
   signal wr_wstate      : std_logic_vector(2 downto 0);   -- WR_STATE bits 6:4
 
   ---------------------------------------------------------------------------
-  -- map v9: read-ahead counters and the spin-up time. A measurement starts
-  -- with every rising edge of the motor-on level and ends with the first
-  -- motor-qualified index edge after it; it counts whole milliseconds and
-  -- saturates at FFFE (FFFF means "no measurement yet"). spinup_last keeps
-  -- the previous result while a measurement runs.
+  -- map v9: read-ahead counters and the spin-up time. A rising edge of the
+  -- motor-on level starts a measurement, the first motor-qualified index edge
+  -- ends it. Whole milliseconds, saturating at FFFE; FFFF means "none yet".
+  -- spinup_last keeps the old result while a new measurement runs.
   ---------------------------------------------------------------------------
   constant C_SPINUP_NONE : unsigned(15 downto 0) := x"FFFF";
   constant C_SPINUP_SAT  : unsigned(15 downto 0) := x"FFFE";
@@ -514,17 +439,13 @@ architecture rtl of physical_1581_diag is
   signal spinup_max     : unsigned(15 downto 0) := (others => '0');
 
   ---------------------------------------------------------------------------
-  -- map v10: the index gap and the stale READY derive from the motor-on
-  -- level (st_motor_on_i, low while the drive is disabled or in reset), the
-  -- motor-qualified index edge (diag_index_qual_i) and the READY level. A gap
-  -- measurement starts with a motor-qualified index edge and ends with the
-  -- next one; the motor-on level low in any clock between them ends it
-  -- without a result. It counts whole milliseconds of real time (truncated)
-  -- and saturates at FFFF; idx_gap_max keeps the largest result since reset
-  -- (0 = none yet). A stale READY is a fall of READY while the motor-on
-  -- level stays high: the controller lowers READY together with that level
-  -- on reset, on disable and with the motor request, so only the fall after
-  -- 500 ms of settled time without an index edge counts.
+  -- map v10: index gap. A motor-qualified index edge starts a measurement and
+  -- the next one ends it; the motor-on level low in between ends it without a
+  -- result. Whole milliseconds (truncated), saturating at FFFF, 0 = none yet.
+  -- Stale READY: a fall of READY while the motor-on level stays high. The
+  -- controller lowers READY together with that level on reset, on disable and
+  -- with the motor request, so only the 500 ms rule of READY is counted.
+  -- Details: doc/developers/the-1581-book.md, section "Trap: index pulses that pause while the head steps"
   ---------------------------------------------------------------------------
   signal idx_gap_run    : std_logic := '0';                        -- a gap measurement is running
   signal idx_gap_pre    : natural range 0 to G_MS_CYC - 1 := 0;    -- cycles of the current millisecond
@@ -581,7 +502,7 @@ begin
     variable staledone_evt : std_logic;
     variable busycmd_evt   : std_logic;
     variable fin_evt       : std_logic;
-    variable rddone_rd     : std_logic;   -- rddone_evt of a READ op (v8: write ops excluded)
+    variable rddone_rd     : std_logic;   -- rddone_evt of a read op (writes have their own words)
     variable wr_fin_evt    : std_logic;
     variable wr_wp_evt     : std_logic;
     variable wr_drop_evt   : std_logic;
@@ -704,12 +625,11 @@ begin
         prev_wr_fin   <= dbg_wr_fin_i;
         prev_wr_wp    <= dbg_wr_wp_i;
         prev_wr_drop  <= dbg_wr_drop_i;
-        -- the done channel is shared by reads and writes (map v8): rd_req_op_i
-        -- is the controller's latched op of the op just completed (it changes
-        -- C_DONE_GAP cycles after the done toggle at the earliest)
+        -- Reads and writes share the done channel. rd_req_op_i is still the op
+        -- that just finished: it changes C_DONE_GAP clocks after the toggle at the earliest.
         rddone_rd := rddone_evt and not is_wr_op(rd_req_op_i);
 
-        -- WD-dialogue trace ring (see layout comment at the declaration)
+        -- trace ring, layout at the declaration of trc_ram
         if rddone_evt = '1' then
           trc_ram(to_integer(trc_cnt(4 downto 0))) <=
             "0011" & rd_rnf_i & rd_crc_err_i & rd_deleted_i & rd_h_i(0) & std_logic_vector(rd_c_i) &
@@ -741,7 +661,7 @@ begin
           cnt_cancel <= sat_inc(cnt_cancel, '1');
         end if;
 
-        -- map v4 delivery-v2 counters + last-presented capture
+        -- map v4, v6 and v7 counters, bytes presented by the last operation
         cnt_lost      <= sat_inc(cnt_lost,      lost_evt);
         cnt_drain     <= sat_inc(cnt_drain,     drain_evt);
         cnt_staledone <= sat_inc(cnt_staledone, staledone_evt);
@@ -759,7 +679,7 @@ begin
           last_present <= dbg_pres_cnt_i;
         end if;
 
-        -- map v5: last-RNF context (see the rnf_ctx declaration comment)
+        -- map v5: context of the last RNF
         if rddone_rd = '1' and rd_rnf_i = '1' then
           rnf_ctx <= std_logic_vector(rd_req_track_i) & std_logic_vector(rd_req_sector_i);
         end if;
@@ -776,12 +696,11 @@ begin
           last_n       <= rd_n_i;
         end if;
 
-        -- map v8: write instruments (WRITE-SPEC 8) ---------------------------
+        -- map v8: writing
         cnt_wr_fifo_ovf <= sat_inc16(cnt_wr_fifo_ovf, wr_drop_evt);
         cnt_wr_fin      <= sat_inc16(cnt_wr_fin,      wr_fin_evt);
-        -- write-protect refusals: the WD pre-check (no request reaches the
-        -- controller) plus every controller-side RES_WRITE_PROTECTED (WR_WAIT
-        -- refusal, ARM discard, live tab abort)
+        -- write protect refusals: the pre-check of the WD1772 model (no request
+        -- reaches the controller) and every RES_WRITE_PROTECTED of the controller
         cnt_wr_wp <= sat_inc(sat_inc(cnt_wr_wp, wr_wp_evt), diag_wr_done_i and diag_wr_last_i(3));
 
         if diag_wr_gate_i = '1' then
@@ -805,7 +724,7 @@ begin
           cnt_wr_lost  <= sat_inc(cnt_wr_lost,  diag_wr_last_i(1));
           cnt_wr_abort <= sat_inc(cnt_wr_abort, diag_wr_last_i(2));
           wr_last_flags <= diag_wr_last_i;
-          -- the writer describes its last SESSION; an op without one (refused,
+          -- the writer describes its last session; an op without one (refused,
           -- or aborted before the gap expired) reports 0 here
           if wr_sess_seen = '1' then
             wr_last_reason <= diag_wr_reason_i;
@@ -842,7 +761,7 @@ begin
           wr_drq_min   <= (others => '1');
         end if;
 
-        -- map v9: read-ahead counters ---------------------------------------
+        -- map v9: read-ahead counters
         cnt_rd_ahead      <= sat_inc16(cnt_rd_ahead,      diag_rd_ahead_i);
         cnt_rd_ahead_drop <= sat_inc16(cnt_rd_ahead_drop, diag_rd_ahead_drop_i);
 
@@ -941,15 +860,12 @@ begin
   dec_tol_off_o     <= rd_ctrl;
 
   ---------------------------------------------------------------------------
-  -- CTRL_STATE bits 15:12 (map v8): the read FSM phase, or -- while a write op
-  -- is active or the writer is still busy -- a write code with bit 15 set,
-  -- bit 14 = Write Track (format) op, bits 13:12 = coarse write phase:
-  --   00 waiting for ready, 01 positioning (ID search, 22-byte gap, waiting
-  --   for the index of a Write Track), 10 streaming (WGATE open), 11 ending
-  --   (tail, abort or the writer still draining).
-  -- So the Shell classifies Writing (8..B) / Format (C..F) / Reading (1..7)
-  -- from this one word, and its idle-gate mask over bits 15:10 and 3 covers
-  -- writes unchanged. The full write phase is in WR_STATE (0x80).
+  -- CTRL_STATE bits 15:12: the phase of a read, or a write code while a write
+  -- runs or the writer is still busy: bit 15 set, bit 14 Write Track, bits 13:12
+  --   00 waiting for READY, 01 positioning (ID search, gap, index of a Write
+  --   Track), 10 streaming (WGATE open), 11 ending (tail, abort, writer draining)
+  -- So the Shell tells Reading (1..7), Writing (8..B) and Format (C..F) apart,
+  -- and its busy mask 0xFC08 covers writes, too. WR_STATE (0x80) has the details.
   ---------------------------------------------------------------------------
   ctrl_phase_p : process (all)
     variable coarse : std_logic_vector(1 downto 0);
@@ -972,10 +888,10 @@ begin
   end process ctrl_phase_p;
 
   ---------------------------------------------------------------------------
-  -- writer state for WR_STATE bits 6:4, derived from the writer taps (the
-  -- writer FSM register itself is not exported): 0 idle, 1 armed or draining
-  -- with WGATE shut, 2 streaming with WGATE open, 3 discarding (tab not
-  -- qualified at ARM), 4 aborted (gate shut until the session falls)
+  -- writer state for WR_STATE bits 6:4, from the writer taps (its state
+  -- register is not exported): 0 idle, 1 armed or draining with WGATE shut,
+  -- 2 streaming with WGATE open, 3 discarding (tab not qualified at ARM),
+  -- 4 aborted (gate shut until the session falls)
   ---------------------------------------------------------------------------
   wr_wstate <= "000" when wr_busy_i = '0' else
                "100" when diag_wr_wflags_i(1) = '1' else
@@ -984,8 +900,7 @@ begin
                "001";
 
   ---------------------------------------------------------------------------
-  -- combinational read mux (no wait-state). Writes other than WR_CTRL and
-  -- RD_CTRL are ignored.
+  -- combinational read mux (no wait state)
   ---------------------------------------------------------------------------
   read_p : process (all)
     variable a : integer;
@@ -1083,7 +998,7 @@ begin
       when RM_CNT_MATCH_ID    => qnice_data_o <= std_logic_vector(cnt_match_id);
       when RM_CNT_DAM_MISS    => qnice_data_o <= std_logic_vector(cnt_dam_miss);
 
-      -- map v8: write instruments
+      -- map v8: writing
       when RM_WR_STATE        =>
         qnice_data_o <= '0'                       -- bit  15 reserved
                       & diag_wr_abort_i           -- bit  14 abort level to the writer

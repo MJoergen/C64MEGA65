@@ -1,9 +1,11 @@
 ; ****************************************************************************
 ; C64 for MEGA65 QNICE ROM
 ;
-; Keyboard shortcuts F9 .. F14 (issue #142): the core specific part. The
-; machinery (key detection, invisible menu sessions, messages, deferred
+; Keyboard shortcuts F9 .. F14 (GitHub issue #142): the core specific part.
+; The machinery (key detection, invisible menu sessions, messages, deferred
 ; saving) is in M2M/rom/shortcuts.asm.
+; Details: doc/developers/menu.md,
+; section "Keyboard shortcuts run the menu invisibly"
 ;
 ; done by sy2002 in 2026 and licensed under GPL v3
 ; ****************************************************************************

@@ -14,18 +14,16 @@
 --
 -- This is how MiSTer2MEGA65 provides access to the MEGA65 keyboard: 
 --
--- kb_key_num_i is running through the key numbers 0 to 79 with a frequency of 1 kHz, i.e. the whole
--- keyboard is scanned 1000 times per second. kb_key_pressed_n_i is already debounced and signals
--- low active, if a certain key is being pressed right now.
+-- key_num_i is running through the key numbers 0 to 79, one key every 438 clock cycles, i.e. the
+-- whole keyboard is scanned about 900 times per second. key_pressed_n_i is already debounced and
+-- signals low active, if a certain key is being pressed right now.
 --
--- The joystick lines: joy_1_*_n_i and joy_2_*_n_i are the lines of C64 port 1 and 2 as debouncer.vhd
--- delivers them; each one is ANDed into the CIA input of its bit. joy_1_*_n_o and joy_2_*_n_o are the
--- lines that the C64 pulls low (GitHub issue #98): bits 0 to 4 of CIA1 port B (C64 port 1) and port A
--- (C64 port 2), "data register or not direction register", so a line is '0' exactly while its bit is
--- an output with a 0, apart from the guard for power-up (see below). They are combinational;
--- debouncer.vhd registers them.
+-- The joystick lines joy_1_*_n_i and joy_2_*_n_i (C64 port 1 and 2) are ANDed into the CIA inputs,
+-- like on a real C64. joy_1_*_n_o and joy_2_*_n_o go the other way: the lines that the C64 pulls
+-- low (GitHub issue #98). They are combinational, debouncer.vhd registers them.
+-- Details: doc/developers/keyboard-and-joysticks.md
 --
--- MiSTer2MEGA65 done by sy2002 and MJoergen in 2022 and licensed under GPL v3
+-- MiSTer2MEGA65 done by sy2002 and MJoergen in 2022 - 2026 and licensed under GPL v3
 ---------------------------------------------------------------------------------------------------------
 
 library ieee;
@@ -42,7 +40,7 @@ entity keyboard is
          
       -- Interface to the MEGA65 keyboard
       key_num_i            : in integer range 0 to 79;   -- cycles through all MEGA65 keys
-      key_pressed_n_i      : in std_logic;               -- low active: debounced feedback: is kb_key_num_i pressed right now?
+      key_pressed_n_i      : in std_logic;               -- low active: debounced feedback: is key_num_i pressed right now?
 
       -- Configurable keyboard shortcuts (GitHub issue #142): bit n = '1' means that the function key
       -- F(9+n) is configured as the freezer key: bit 0 = F9, 1 = F10, 2 = F11, 3 = F12, 4 = F13, 5 = F14.
@@ -89,8 +87,8 @@ end keyboard;
 
 architecture beh of keyboard is
 
--- MEGA65 key codes that kb_key_num_i is using while
--- kb_key_pressed_n_i is signalling (low active) which key is pressed
+-- MEGA65 key codes that key_num_i is using while
+-- key_pressed_n_i is signalling (low active) which key is pressed
 constant m65_ins_del       : integer := 0;
 constant m65_return        : integer := 1;
 constant m65_horz_crsr     : integer := 2;   -- means cursor right in C64 terminology
@@ -182,9 +180,8 @@ signal autokey_next  : t_autokey_state := IDLE_ST;
 signal autokey_key   : natural range 0 to 79;
 signal autokey_delay : natural range 0 to C_AK_DELAY;
 
--- Configurable keyboard shortcuts (GitHub issue #142): the physical function keys F9, F11 and F13.
--- With Shift they are F10, F12 and F14, so index i of these arrays stands for F(9+2i) and, shifted,
--- for F(10+2i), which is bit 2i (unshifted) or 2i+1 (shifted) of sc_freeze_i.
+-- The physical function keys F9, F11 and F13. With Shift they are F10, F12 and F14, so index i stands
+-- for bit 2i (unshifted) or 2i+1 (shifted) of sc_freeze_i.
 type t_sc_keys is array (0 to 2) of natural range 0 to 79;
 constant C_SC_KEYS  : t_sc_keys := (m65_f9, m65_f11, m65_f13);
 
@@ -197,8 +194,7 @@ signal sc_held      : std_logic;                                    -- '1' while
 signal left_shift_n  : std_logic;
 signal right_shift_n : std_logic;
 
--- Joystick outputs (GitHub issue #98): joy_out_seen is '1' from the first clock edge at which the CIA
--- showed bits 0 to 4 of both ports at '1' and is never cleared; from then on the outputs follow the CIA
+-- '1' as soon as the CIA showed bits 0 to 4 of both ports at '1' once, never cleared
 signal joy_out_seen  : std_logic := '0';
 
 begin
@@ -206,12 +202,11 @@ begin
    ------------------------------------------------------------------------------
    -- Joystick outputs: the lines that the C64 pulls low (GitHub issue #98)
    --
-   -- joy_1_*_n_o are bits 0 to 4 of CIA1 port B (C64 port 1), joy_2_*_n_o those
-   -- of port A (C64 port 2): up, down, left, right, fire. They stay '1' until the
-   -- CIA has shown all ten bits at '1' once: its output registers are 0 after
-   -- the configuration of the FPGA until its first clock enable. A reset needs no
-   -- guard: it clears the registers of the CIA, and the outputs follow, so that a
-   -- line that a program held low is released once, as on a real C64.
+   -- Bits 0 to 4 of CIA1 port B (C64 port 1) and port A (C64 port 2). A bit is
+   -- '0' while it is an output with a 0. Until the CIA has shown all ten bits at
+   -- '1' once, we keep them at '1': after the configuration of the FPGA the
+   -- output registers of the CIA are 0 until its first clock enable.
+   -- Details: doc/developers/keyboard-and-joysticks.md, section "Joystick lines in both directions"
    ------------------------------------------------------------------------------
 
    joy_out_guard_proc : process (clk_main_i)
@@ -239,22 +234,12 @@ begin
    ------------------------------------------------------------------------------
    -- Configurable keyboard shortcuts F9 to F14 (GitHub issue #142)
    --
-   -- F10, F12 and F14 are Shift+F9, Shift+F11 and Shift+F13. Shift is sampled at
-   -- the moment the physical function key goes down and decides between the two
-   -- functions for the whole key press: pressing or releasing Shift while the
-   -- function key is held does not change it. Only the Freeze action is handled
-   -- here; the Shell handles all other actions via the QNICE key bits of
-   -- m2m_keyb.vhd.
-   --
-   -- freeze_n is low as long as a function key is held whose resolved function
-   -- (e.g. F9 or F10) is configured as the freezer key. cartridge.vhd detects the
-   -- edge itself.
-   --
-   -- F9 to F14 do not exist on a C64 keyboard and are not part of the C64 matrix.
-   -- So that Shift+F9 and friends do not reach the C64 as a plain Shift, the CIA
-   -- does not see the physical Shift keys while F9, F11 or F13 is held. The Shift
-   -- that the MEGA65's cursor up and cursor left keys synthesize in the matrix is
-   -- not affected.
+   -- F10, F12 and F14 are Shift+F9, Shift+F11 and Shift+F13. Shift is sampled when
+   -- the function key goes down and counts for the whole key press. Only Freeze is
+   -- handled here (freeze_n is low while the key is held), the Shell does all the
+   -- other actions. While F9, F11 or F13 is held, the CIA does not see the physical
+   -- Shift keys, otherwise Shift+F9 would reach the C64 as a plain Shift.
+   -- Details: doc/developers/keyboard-and-joysticks.md, section "Special keys"
    ------------------------------------------------------------------------------
 
    shortcut_keys_proc : process (clk_main_i)

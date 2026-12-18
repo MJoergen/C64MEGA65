@@ -36,6 +36,8 @@
 -- I/O         : I/O buffering and timing constraints must be handled at the
 --               top level; this module is pure synthesizable RTL.
 --
+-- done by MJoergen in 2026
+--
 -- SPDX-License-Identifier: GPL v3
 -- ---------------------------------------------------------------------------------------
 

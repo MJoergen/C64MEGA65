@@ -3,21 +3,23 @@
 ;
 ; Menu structure algorithms for the Options Menu (menu.asm)
 ;
-; This file is part of the self-contained menu component (menu.asm,
-; menu_vars.asm, menu_struct.asm) and is included at the end of menu.asm.
+; Part of the menu component, included at the end of menu.asm. The routines
+; work on plain arrays and touch no device, so the emulator testbeds
+; menu_struct_test.asm, menu_equiv_test.asm and menu_nav_test.asm run them.
 ;
-; All three routines in this file are pure functions over plain arrays in
-; memory: they do not touch any M2M device registers and do not depend on
-; the Shell. This makes them directly testable in the QNICE emulator, see
-; menu_struct_test.asm, menu_equiv_test.asm and menu_nav_test.asm.
+; Submenus can be nested to any depth. A submenu ("region") is a bracket in
+; OPTM_GROUPS: it starts with an opener (OPTM_SUBMENU set, low byte 0x00) and
+; ends with a closer (OPTM_SUBMENU set, low byte nonzero, usually OPTM_CLOSE).
+; Region ids are 1, 2, 3, ... in the order of the openers; the main menu is 0.
 ;
-; Background: Since M2M V2.1.0 submenus can be nested to an arbitrary depth.
-; A submenu ("region") is a bracketed range inside OPTM_GROUPS: it starts
-; with an "opener" line (OPTM_SUBMENU flag set, low byte 0x00) and ends with
-; a "closer" line (OPTM_SUBMENU flag set, low byte nonzero, by convention
-; OPTM_CLOSE). A nested submenu is a complete opener/closer block inside
-; another region. Region ids are assigned 1, 2, 3, ... in the order in which
-; the openers appear; the main menu is region 0.
+;    line   OPTM_GROUPS     region   shown at level
+;     0     headline           0          0
+;     1     opener    --+      1          0     label in the main menu
+;     2     item        |      1          1
+;     3     opener   -+ |      2          1     label in submenu 1
+;     4     item      | |      2          2
+;     5     closer   -+ |      2          2     "Back" to submenu 1
+;     6     closer    --+      1          1     "Back" to the main menu
 ;
 ; done by sy2002 in 2026 and licensed under GPL v3
 ; ****************************************************************************
@@ -25,43 +27,30 @@
 ; ----------------------------------------------------------------------------
 ; OPTM_STRUCT_BUILD: Build the menu structure array for one menu level
 ;
-; Single forward pass over the groups array. The CPU stack doubles as the
-; transient region-parse stack: push the current region id on each opener,
-; pop it on each closer. The stack usage is bounded by the maximum nesting
-; depth (at most one word per level) and is always fully unwound on return,
-; also on the error path.
+; One pass over the groups array. The CPU stack holds the ids of the enclosing
+; regions (one word per nesting level) and is always unwound on return. A line
+; is visible at the level L that is being built, if
+;   plain line or closer of region R:   L = R (and no dependency hides it)
+;   opener of region R with parent P:   L = P (it is the label in the parent)
 ;
-; Visibility rules implemented here (L = level that is being built):
-;   * plain line in region R (innermost):  visible <=> L == R
-;   * opener of region R with parent P:    visible <=> L == P
-;     (the opener doubles as the label of the submenu in the parent view)
-;   * closer of region R:                  visible <=> L == R
-;
-; As a byproduct, the routine records the parent region id of L and the flat
-; index of the opener of L. These two values are all that the leave path
-; (_OPTM_RUN_SM_L in menu.asm) needs to pop exactly one menu level; there is
-; deliberately no persistent level stack, so arbitrary nesting depth comes
-; at no extra RAM cost and the bookkeeping can never go stale.
+; On the way it records the parent and the opener of L. This is all that
+; _OPTM_RUN_SM_L in menu.asm needs to go up one level, so we need no stack of
+; menu levels, and nesting costs no RAM.
 ;
 ; Input:
-;   R8: pointer to the output array (R9 plus 1 words, reserved by the caller)
+;   R8: pointer to the output array (N + 1 words, reserved by the caller)
 ;   R9: amount of menu items (N)
 ;  R10: pointer to the groups array (N words, see OPTM_IR_GROUPS)
 ;  R11: menu level to build for (0 = main menu)
-;
 ; Output:
 ;   C=0: success
-;        R8:  unchanged (pointer to the output array)
-;             array word 0 = N; array word 1+i = region id of line i in bits
-;             0..14, bit 15 = line i is visible at level R11
+;        R8:  unchanged; array word 0 = N, word 1+i = region id of line i in
+;             bits 0..14, bit 15 = line i is visible at level R11
 ;        R9:  amount of visible lines at level R11
 ;        R10: region id of the parent of level R11 (0 if R11 is 0)
 ;        R11: flat index of the opener of level R11 (0 if R11 is 0)
-;   C=1: error: the brackets in the groups array are unbalanced
-;        R8:  unchanged
-;        R10: flat index of the offending line: the closer that has no
-;             matching opener, or the last opener if a region is not closed
-;
+;   C=1: unbalanced brackets; R8 unchanged, R10: flat index of the closer
+;        without opener, or of the last opener if a region is not closed
 ;   R12 is destroyed.
 ; ----------------------------------------------------------------------------
 
@@ -127,10 +116,9 @@ _OSB_OPN_2      MOVE    R7, @R0++               ; store entry
 _OSB_PLAIN      MOVE    R3, R7                  ; entry: id = current region
                 CMP     R3, R11                 ; visible <=> L == region
                 RBRA    _OSB_PLN_1, !Z          ; not at this level: hidden
-                ; the line is at this level; a dependency may still hide it.
-                ; only plain lines can be dependent (openers and closers never
-                ; are, see optm_deps.asm), so this is the only place the
-                ; dependency predicate enters the builder
+                ; a dependency may still hide the line. Openers and closers
+                ; are never dependent (see optm_deps.asm), so this is the only
+                ; place where the builder asks OPTM_DEP_OK
                 MOVE    R8, @--SP               ; save the output array base
                 MOVE    R0, R8                  ; flat index of this line:
                 SUB     @SP, R8                 ;   output cursor - base - 1
@@ -173,42 +161,27 @@ _OSB_ERR        ADD     R5, SP                  ; unwind the region stack
 ; ----------------------------------------------------------------------------
 ; OPTM_STRUCT_VAL: Validate the bracket structure of a groups array
 ;
-; Meant to be run once at boot time (see _HLP_S3 in options.asm). Checks:
-;
-; 1. The opener/closer brackets balance and never close more regions than
-;    have been opened. This is strictly stronger than the pre-V2.1.0 parity
-;    check: every sequence that it newly rejects was already broken at
-;    runtime before (scrambled menus or a guaranteed-reachable QNICE halt).
-; 2. The OPTM_G_START line is visible in the main menu: it is either a line
-;    outside of all regions or it is an opener at nesting depth 1. A start
-;    cursor on a line that is invisible at the main level would halt QNICE
-;    with OPTM_F_MENUIDX on the very first OPTM_RUN.
-;
-; Additionally the routine computes the number of regions (which equals the
-; number of openers and is needed for the %s replacement string slots, see
-; OPTM_SCOUNT) and the height of the largest menu view in lines, so that the
-; caller can warn when a view does not fit the configured window height.
-;
-; Uses the CPU stack as the transient parse stack (one word per nesting
-; level: the suspended line counter of the enclosing view); always fully
-; unwound on return.
+; Runs once at start-up (_HLP_S3 in options.asm) and checks that
+;   1. the brackets balance and never close more regions than were opened,
+;   2. the OPTM_G_START line is visible in the main menu: outside of all
+;      regions, or the opener of a submenu of the main menu. Otherwise the
+;      first OPTM_RUN would halt with OPTM_F_MENUIDX.
+; It also counts the regions (each needs a %s buffer, see OPTM_SCOUNT) and
+; finds the height of the largest view, for the height check of the caller.
+; The CPU stack holds one word per nesting level and is always unwound.
 ;
 ; Input:
 ;   R8: pointer to the groups array (N words)
 ;   R9: amount of menu items (N)
 ;  R10: flat index of the OPTM_G_START line (0xFFFF: skip the start check)
-;
 ; Output:
 ;   C=0: success
-;        R9:  amount of regions (= amount of openers = amount of submenus)
+;        R9:  amount of regions (= openers = submenus)
 ;        R10: height of the largest view in lines (including the main menu)
 ;   C=1: error
-;        R9:  error class: 0 = closer without opener
-;                          1 = opener without closer
-;                          2 = OPTM_G_START on a line that is invisible in
-;                              the main menu
+;        R9:  error class: 0 = closer without opener, 1 = opener without
+;             closer, 2 = OPTM_G_START on a line invisible in the main menu
 ;        R10: flat index of the offending line
-;
 ;   R8 is unchanged; R11 and R12 are destroyed.
 ; ----------------------------------------------------------------------------
 
@@ -305,30 +278,22 @@ _OSV_ERR        ADD     R2, SP                  ; unwind the parse stack
 ; ----------------------------------------------------------------------------
 ; OPTM_SUMM_SCAN: Find the menu item that summarizes a submenu
 ;
-; Default semantics of the %s replacement in a submenu opener line: walk
-; forward from the opener and return the first line that belongs to a plain
-; multi-select group (a "radio button" group) of this very region, that is
-; currently selected and that is not hidden by a dependency (see
-; OPTM_DEP_OK / optm_deps.asm; the dependency test is a no-op when the
-; feature is off). Lines of nested child regions are skipped: on a
-; child opener the walk starts skipping, on the matching child closer it
-; stops skipping (a depth counter, no stack needed). Reaching the closer of
-; the region itself means the region has no radio group of its own.
+; The default for the %s in a submenu opener: walk forward from the opener and
+; return the first line of this region that is the selected item of a radio
+; group (group word 1..254, no flags) and that no dependency hides. Nested
+; regions are skipped with a depth counter. Reaching the closer of the region
+; means that it has no radio group of its own.
 ;
 ; Input:
 ;   R8: pointer to the group word of the opener (inside the groups array)
 ;   R9: end-of-menu sentinel: pointer to one word behind the last group word
-;  R10: pointer to the selected-state array (see OPTM_IR_STDSEL); must be
-;       indexed identically to the groups array
-;  R11: pointer to the first word of the groups array (used for indexing)
-;
+;  R10: pointer to the selected-state array (OPTM_IR_STDSEL), indexed like
+;       the groups array
+;  R11: pointer to the first word of the groups array
 ; Output:
-;   C=1: found
-;        R8: pointer to the group word of the found line
-;   C=0: not found
-;        R8: 0 = reached the end of the whole menu (broken structure)
-;            1 = reached the closer of the region (no radio group inside)
-;
+;   C=1: found; R8: pointer to the group word of the found line
+;   C=0: not found; R8: 0 = end of the whole menu (broken structure),
+;                       1 = closer of the region (no radio group inside)
 ;   R9 is unchanged; R10, R11 and R12 are destroyed.
 ; ----------------------------------------------------------------------------
 

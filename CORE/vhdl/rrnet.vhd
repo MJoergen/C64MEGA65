@@ -1,11 +1,13 @@
 -- ----------------------------------------------------------
--- Description: Simulates a CS8900A ethernet chip
+-- Commodore 64 for MEGA65
+--
+-- Simulates the CS8900A ethernet chip of an RR-Net cartridge
 --
 -- Datasheet: https://www.mi.fu-berlin.de/inf/groups/ag-tech/projects/ScatterWeb/moduleComponents/EWS_CS8900.pdf
---
 -- Only I/O Space Operation is supported, see section 4.10 in datasheet.
 --
--- Register map (Little-Endian format):
+-- Register map as the C64 sees it (Little-Endian format). The RR-Net inverts A3, so the two halves
+-- of the I/O space of the chip are swapped, and $DE00/01 does not reach us.
 -- DE02 - DE03 : PacketPage Pointer (byte address)
 -- DE04 - DE05 : PacketPage Data (bits 15-0)
 -- DE06 - DE07 : PacketPage Data (bits 31-16). NOT USED
@@ -19,44 +21,16 @@
 -- 0100 - 013F : Status and Control Registers
 -- 0140 - 014F : Initiate Transmit Registers
 -- 0150 - 015D : Address Filter Registers
--- 0400        : Receive Frame Location
---                 $0400-$0401 : RxStatus  (bit 8 = RxOK, live-overlaid)
---                 $0402-$0403 : RxLength  (bytes, no FCS)
---                 $0404+      : Payload
+-- 0400        : Receive Frame Location: RxStatus, RxLength, frame without FCS from $0404 on
 -- 0A00        : Transmit Frame Location
 --
--- Bus Status ($0138), Rdy4TxNOW bit (bit 8): live-overlaid from tx_state
--- on CPU reads of that PP offset. RAM contents at $0138 are never rewritten;
--- the RAM value provides the static (non-Rdy4TxNOW) bits.
+-- The whole PacketPage is a RAM. A few status bits are "live": a CPU read takes them from the
+-- state of the model and not from the RAM (Rdy4TxNOW and TxBidErr in BusST, RxOK in RxEvent).
+-- We hold one received frame at a time. Port B of the RAM is shared by the transmitter, the
+-- receiver and the reads through $DE08/09, so a driver must not send while it reads a frame.
+-- Details: doc/developers/rr-net.md
 --
--- RxEvent ($0124), RxOK bit (bit 8): live-overlaid from rx_state on CPU
--- reads of that PP offset. Same convention as Rdy4TxNOW.
---
--- Rx frame consumption: the receiver is re-armed when ANY of
---   * the CPU auto-increments reg_pp_ptr past the end of the frame via
---     the PP data window ($DE04/05), OR
---   * the CPU reads past the end of the frame via the RxTx data window
---     ($DE08/09), OR
---   * the CPU explicitly writes to RxEvent ($0124) to clear it.
---
--- RxTx data window ($DE08/09) read path: uses port B of the PacketPage
--- RAM, addressed by an independent internal pointer reg_rx_ptr (starting
--- at $0400 for each frame). $DE08 returns the low byte of the current
--- word, $DE09 returns the high byte AND advances reg_rx_ptr by 2 (per
--- CS8900A word-oriented I/O). The internal pointer is reset to $0400
--- automatically after frame consumption.
---
--- Port-B arbitration: The Rx-write, Tx-read, and Rx-window-read paths
--- all share port B of the PacketPage RAM. They are naturally mutually
--- exclusive under normal driver flow:
---   * Rx-write is only active while rx_state = RX_DATA_ST/RX_HEADER_ST.
---   * Tx-read is only active while tx_state = TX_BUSY_ST.
---   * Rx-window-read is only meaningful while rx_state = RX_READY_ST.
--- Drivers must not initiate a Tx transaction while draining an Rx frame
--- via $DE08/09, or the Rx read will observe Tx-buffer data. The FSM
--- warns on this via a runtime assertion.
---
--- SPDX-License-Identifier: GPL v3
+-- done by MJoergen in 2026 and licensed under GPL v3
 -- ----------------------------------------------------------
 
 
@@ -70,9 +44,8 @@ entity rrnet is
   );
   port (
     -- CPU interface @ 32 MHz.
-    -- It is assumed that cs_i is deasserted between each single transaction.
-    -- It is further assumed that cs_i is asserted for at least two consecutive clock cycles,
-    -- and that addr_i, we_i, and wr_data_i do not change while cs_i is asserted.
+    -- cs_i must be deasserted between two accesses and asserted for at least two clock cycles,
+    -- and addr_i, we_i, and wr_data_i must not change while cs_i is asserted.
     clk_i             : in    std_logic;
     rst_i             : in    std_logic;
     cs_i              : in    std_logic;                    -- Chip Select. Connect to IO1 ($DExx)
@@ -81,26 +54,15 @@ entity rrnet is
     wr_data_i         : in    std_logic_vector(7 downto 0);
     rd_data_o         : out   std_logic_vector(7 downto 0);
 
-    -- Ethernet interface (byte streaming, same clock domain as CPU interface)
-    -- Bytes are transferred at the frequency of 100 / 8 = 12.5 Mbytes per second.
-    --
-    -- Rx contract : * eth_rx_valid_i pulses high for 1 clock cycle per byte (byte strobe).
-    --               * eth_rx_last_i marks the last byte of a frame (client-visible payload;
-    --                 the 4-byte FCS is already stripped).
-    --
-    -- Tx contract : * Standard valid/ready handshake, sampled once per byte-time on the
-    --                 cycle eth_tx_ready_i = '1'. The client must present each new byte on
-    --                 that cycle or the frame is aborted.
-    --               * eth_tx_valid_o = '0' on a byte boundary during payload aborts the
-    --                 frame (no Tx buffering); the MAC then holds the required IFG
-    --                 before accepting a new frame.
-    --               * The FCS is automatically computed and appended before sending on
-    --                 the wire.
-    eth_rx_ready_o    : out   std_logic;                    -- One-cycle strobe per received byte
-    eth_rx_valid_i    : in    std_logic;                    -- One-cycle strobe per received byte
+    -- Ethernet interface: byte streams with a valid/ready handshake in the same clock domain.
+    -- eth_wrapper.vhd connects them to the FIFOs in front of the MAC. Received frames come
+    -- without the FCS, and the MAC appends the FCS to a frame that we send. Once we started to
+    -- send a frame, the next byte must be there in time, or the MAC aborts the frame.
+    eth_rx_ready_o    : out   std_logic;                    -- We can take a byte
+    eth_rx_valid_i    : in    std_logic;                    -- A received byte is there
     eth_rx_last_i     : in    std_logic;                    -- Last byte of frame
     eth_rx_data_i     : in    std_logic_vector(7 downto 0); -- Received byte
-    eth_tx_ready_i    : in    std_logic;                    -- Pulses '1' on the byte-boundary cycle
+    eth_tx_ready_i    : in    std_logic;                    -- The TX FIFO can take a byte
     eth_tx_valid_o    : out   std_logic;                    -- Client presents a byte
     eth_tx_last_o     : out   std_logic;                    -- Client marks the last byte
     eth_tx_data_o     : out   std_logic_vector(7 downto 0); -- Byte to transmit
@@ -110,9 +72,7 @@ end entity rrnet;
 
 architecture rtl of rrnet is
 
-  ----------------------------------------------------------
   -- CPU-side I/O register offsets (relative to $DE00)
-  ----------------------------------------------------------
   constant C_PP_PTR     : unsigned(7 downto 0)                         := X"02";
   constant C_PP_DATA_0  : unsigned(7 downto 0)                         := X"04";
   constant C_PP_DATA_1  : unsigned(7 downto 0)                         := X"06"; -- Not used
@@ -121,14 +81,11 @@ architecture rtl of rrnet is
   constant C_TX_CMD     : unsigned(7 downto 0)                         := X"0C";
   constant C_TX_LENGTH  : unsigned(7 downto 0)                         := X"0E";
 
-  ----------------------------------------------------------
   -- PacketPage buffer locations (byte addresses in RAM)
-  ----------------------------------------------------------
   constant C_RX_BUF_START : unsigned(11 downto 0)                      := X"400";
   constant C_TX_BUF_START : unsigned(11 downto 0)                      := X"A00";
 
-  -- PP word addresses (12-bit RAM index, i.e. byte offset / 2) for the
-  -- registers whose live-status bits we overlay on CPU reads.
+  -- Word addresses (byte address / 2) of the registers that do more than store a value
   constant C_PP_RX_CFG_ADDR    : unsigned(11 downto 1)                 := to_unsigned(16#102# / 2, 11);
   constant C_PP_SELF_CTL_ADDR  : unsigned(11 downto 1)                 := to_unsigned(16#114# / 2, 11);
   constant C_PP_RX_EVENT_ADDR  : unsigned(11 downto 1)                 := to_unsigned(16#124# / 2, 11);
@@ -142,10 +99,6 @@ architecture rtl of rrnet is
   constant C_MAC_MIN_LENGTH : unsigned(15 downto 0)                    := to_unsigned(60, 16);
   constant C_MAC_MAX_LENGTH : unsigned(15 downto 0)                    := to_unsigned(1514, 16);
 
-  ----------------------------------------------------------
-  -- CPU-visible registers
-  ----------------------------------------------------------
-
   -- reg_pp_ptr(15) is the AutoIncrement control bit, not an address bit.
   -- Only reg_pp_ptr(11 downto 0) is passed to the RAM.
   signal   reg_pp_ptr    : unsigned(15 downto 0)                       := (others => '0');
@@ -154,31 +107,21 @@ architecture rtl of rrnet is
   signal   reg_tx_ptr    : unsigned(11 downto 0)                       := (others => '0');
   signal   reg_tx_start  : std_logic                                   := '0';
 
-  -- Independent internal Rx read pointer used by the $DE08/09 window.
-  -- Starts at $0400 (RxStatus low byte) at the beginning of each frame,
-  -- advances by 2 on each $DE09 (high byte) read. Separate from
-  -- reg_pp_ptr so drivers can interleave PP-window and RxTx-window
-  -- accesses without interference.
+  -- Read pointer of $DE08/09 for the received frame, independent of reg_pp_ptr.
+  -- It starts at $0400 for each frame and moves on by 2 per word.
   signal   reg_rx_ptr : unsigned(11 downto 0)                          := (others => '0');
 
-  ----------------------------------------------------------
-  -- Port A (CPU-side) RAM signals
-  ----------------------------------------------------------
+  -- Port A of the PacketPage RAM: the CPU
   signal   pp_we    : std_logic_vector( 1 downto 0)                    := (others => '0');
   signal   pp_wrdat : std_logic_vector(15 downto 0)                    := (others => '0');
   signal   pp_rddat : std_logic_vector(15 downto 0)                    := (others => '0');
 
-  ----------------------------------------------------------
-  -- Port B (packet-side) RAM signals. Muxed between Tx-read
-  -- (driven by tx_proc), Rx-write (driven by rx_proc), and
-  -- Rx-window-read (driven by fsm_proc for $DE08/09 accesses).
-  ----------------------------------------------------------
+  -- Port B of the PacketPage RAM: shared by tx_proc, rx_proc and the CPU reads of $DE08/09
   signal   rxtx_addr  : unsigned(11 downto 0)                          := (others => '0');
   signal   rxtx_we    : std_logic_vector( 1 downto 0)                  := (others => '0');
   signal   rxtx_wrdat : std_logic_vector(15 downto 0)                  := (others => '0');
   signal   rxtx_rddat : std_logic_vector(15 downto 0)                  := (others => '0');
 
-  -- Per-process port-B drivers; multiplexed to rxtx_* below.
   signal   tx_addr  : unsigned(11 downto 0)                            := (others => '0');
   signal   rx_addr  : unsigned(11 downto 0)                            := (others => '0');
   signal   rx_we    : std_logic_vector( 1 downto 0)                    := (others => '0');
@@ -187,10 +130,6 @@ architecture rtl of rrnet is
   -- cs_d is used to detect rising edge of the Chip Select.
   signal   cs_d  : std_logic                                           := '0';
   signal   cs_dd : std_logic                                           := '0';
-
-  ----------------------------------------------------------
-  -- PacketPage RAM initialisation
-  ----------------------------------------------------------
 
   -- This holds the entire 2k words of PacketPage memory.
   type     word_array_type is array (natural range <>) of std_logic_vector(15 downto 0);
@@ -204,14 +143,14 @@ architecture rtl of rrnet is
     constant C_PP_SELF_ST : natural                                 := 16#136#;
     constant C_PP_BUS_ST  : natural                                 := 16#138#;
   begin
-    -- Reset values of Control and Configuration Bits
-    -- Note, the loop writes twice to each element, so only the second (i.e.
-    -- odd) value written is used.
+    -- Reset values of Control and Configuration Bits: bits 5-0 hold the number of the register
+    -- (odd, RxCTL at $0104 is 5). The loop writes each word twice, and the second value wins.
     for i in 16#100# to 16#11F# loop
       ram_v(i / 2) := std_logic_vector(to_unsigned(i, 16)) and X"003F";
     end loop;
 
-    -- Reset values of Status and Event Bits
+    -- Reset values of Status and Event Bits: bits 5-0 hold the number of the register
+    -- (even, RxEvent at $0124 is 4)
     for i in 16#120# to 16#13F# loop
       ram_v(i / 2) := std_logic_vector(to_unsigned(i - 33, 16)) and X"003F";
     end loop;
@@ -239,53 +178,37 @@ architecture rtl of rrnet is
   constant C_PP_RAM_INIT_LSB : std_logic_vector(2048 * 8 - 1 downto 0) := get_packet_page_init(2048 * 8 - 1 downto 0);
   constant C_PP_RAM_INIT_MSB : std_logic_vector(2048 * 8 - 1 downto 0) := get_packet_page_init(4096 * 8 - 1 downto 2048 * 8);
 
-  ----------------------------------------------------------
-  -- Tx path state
-  ----------------------------------------------------------
   type     tx_state_type is (TX_IDLE_ST, TX_PREP_ST, TX_BUSY_ST);
   signal   tx_state : tx_state_type                                    := TX_IDLE_ST;
 
-  -- Live "buffer ready" flag exposed to software as the Rdy4TxNOW bit of
-  -- the CS8900A Bus Status register at PP offset $0138 (bit 8).
+  -- Live bits: Rdy4TxNOW (BusST $0138 bit 8) and TxBidErr (BusST bit 7)
   signal   rdy_4_tx_now : std_logic;
   signal   tx_bid_err   : std_logic;
 
-  ----------------------------------------------------------
-  -- Rx path state
-  ----------------------------------------------------------
-
-  -- Rx FSM:
-  --   RX_IDLE_ST    : waiting for a frame; incoming bytes accepted only
-  --                   if rx_accept = '1'.
-  --   RX_DATA_ST    : streaming payload bytes into $0404+.
-  --   RX_DROP_ST    : discarding remainder of long frame.
-  --   RX_HEADER_ST  : writing RxStatus at $0400 and RxLength at $0402.
-  --                   Two clock cycles (one word per cycle).
-  --   RX_READY_ST   : frame available; RxOK visible via RxEvent overlay.
-  --                   Waits until rx_frame_consumed pulses.
+  -- RX_IDLE_ST   : waiting for a frame
+  -- RX_DATA_ST   : storing the bytes of the frame from $0404 on
+  -- RX_DROP_ST   : dropping a frame that is not for us or too long
+  -- RX_HEADER_ST : writing RxStatus at $0400 and RxLength at $0402 (while cs_i is '0')
+  -- RX_READY_ST  : the frame waits for the CPU (RxOK is '1') until rx_frame_consumed
   type     rx_state_type is (RX_IDLE_ST, RX_DATA_ST, RX_DROP_ST, RX_HEADER_ST, RX_READY_ST);
   signal   rx_state : rx_state_type                                    := RX_IDLE_ST;
 
-  -- Byte-granular write pointer into the RAM.
+  -- Byte address
   signal   rx_wr_addr : unsigned(11 downto 0)                          := (others => '0');
 
-  -- Payload bytes captured so far (also reused as a 1-bit sub-state in
-  -- RX_HEADER_ST via its LSB).
+  -- Bytes received so far. Bit 0 is a sub-state in RX_HEADER_ST.
   signal   rx_byte_cnt : unsigned(15 downto 0)                         := (others => '0');
 
-  -- Frame length (payload bytes, no FCS) and OK flag, latched at end-of-frame.
+  -- Length of the received frame in bytes, without the FCS
   signal   rx_length : unsigned(15 downto 0)                           := (others => '0');
 
-  -- Live "frame available" flag exposed to software as the RxOK bit of
-  -- the CS8900A RxEvent register at PP offset $0124 (bit 8).
+  -- Live bit: RxOK (RxEvent $0124 bit 8)
   signal   rx_frame_ready : std_logic;
 
-  -- Rx acceptance gate: '1' when the receiver may write a new byte into
-  -- the RAM (Tx not using port B, and no unread frame occupying the buffer).
+  -- '1' while the transmitter does not need port B
   signal   rx_accept : std_logic;
 
-  -- One-cycle strobe that returns the Rx FSM from RX_READY_ST to RX_IDLE_ST.
-  -- Asserted by fsm_proc on any of the three consumption paths.
+  -- The CPU is done with the received frame: back to RX_IDLE_ST
   signal   rx_frame_consumed : std_logic                               := '0';
 
   -- Our MAC address. Must be configured by software via PP $0158 to $015D.
@@ -293,39 +216,16 @@ architecture rtl of rrnet is
 
 begin
 
-  ----------------------------------------------------------
-  -- Live status flags (concurrent)
-  ----------------------------------------------------------
-
   rdy_4_tx_now   <= '1' when tx_state = TX_IDLE_ST and reg_tx_start = '0' else
                     '0';
   rx_frame_ready <= '1' when rx_state = RX_READY_ST else
                     '0';
 
-  -- Rx accepts new bytes only when the Tx path is idle;
-  -- the gate exists mainly to arbitrate
-  -- port B and to enforce the single-buffer contract from RX_IDLE_ST.
   rx_accept      <= '1' when tx_state = TX_IDLE_ST and reg_tx_start = '0' else
                     '0';
 
-  ----------------------------------------------------------
-  -- Port-B arbitration
-  --
-  -- Three users, mutually exclusive under normal driver flow:
-  --   * Tx-read : driven by tx_proc (tx_addr); active when
-  --               tx_state = TX_BUSY_ST or reg_tx_start = '1'.
-  --   * Rx-write: driven by rx_proc (rx_addr / _wrdat / _we);
-  --               active when tx_state = TX_IDLE_ST (and Rx has a frame
-  --               in progress).
-  --   * Rx-read : driven by fsm_proc via reg_rx_ptr; active while a
-  --               CPU access to $DE08/09 is being processed and
-  --               rx_state = RX_READY_ST.
-  --
-  -- The mux below prioritises Tx-read whenever Tx is either running
-  -- or about to start (reg_tx_start), then Rx-read when the CPU is
-  -- accessing the RxTx window on a ready frame, and otherwise gives
-  -- port B to the Rx-write path.
-  ----------------------------------------------------------
+  -- Port B of the RAM: the transmitter first, then a CPU read of $DE08/09 from a received frame,
+  -- and otherwise the receiver. The receiver writes only while the transmitter is idle.
 
   rxtx_addr      <= tx_addr + 1 when tx_state = TX_BUSY_ST and eth_tx_ready_i = '1' and eth_tx_valid_o = '1' else
                     tx_addr when tx_state = TX_BUSY_ST or tx_state = TX_PREP_ST else
@@ -337,10 +237,7 @@ begin
                     (others => '0');
   rxtx_wrdat     <= rx_wrdat;
 
-  ----------------------------------------------------------
-  -- Tx process
-  ----------------------------------------------------------
-
+  -- Hand the frame from $0A00 on to the MAC, one byte per handshake
   tx_proc : process (clk_i)
   begin
     if rising_edge(clk_i) then
@@ -366,8 +263,7 @@ begin
             else
               eth_tx_data_o <= rxtx_rddat(15 downto 8);
             end if;
-            -- Undersize frames must be padded with zeros.
-            -- Fixes issue #252, item R6.
+            -- Undersize frames must be padded with zeros (GitHub issue #252)
             if tx_addr >= reg_tx_ptr then
               eth_tx_data_o <= (others => '0');
             end if;
@@ -393,15 +289,7 @@ begin
   end process tx_proc;
 
 
-  ----------------------------------------------------------
-  -- Rx process
-  --
-  -- Streams incoming bytes into the RAM starting at $0404 (leaving room
-  -- for the 4-byte RxStatus/RxLength header at $0400..$0403). Once the
-  -- last byte has been captured, writes the header in two cycles and
-  -- transitions to RX_READY_ST. Held there until rx_frame_consumed
-  -- pulses, at which point the receiver re-arms.
-  ----------------------------------------------------------
+  -- Store a received frame from $0404 on, then RxStatus and RxLength in front of it
 
   eth_rx_ready_o <= rx_accept when rx_state = RX_IDLE_ST or
                                    rx_state = RX_DATA_ST or
@@ -411,20 +299,16 @@ begin
   rx_proc : process (clk_i)
   begin
     if rising_edge(clk_i) then
-      -- Default: no port-B write this cycle.
       rx_we <= (others => '0');
 
       case rx_state is
 
         when RX_IDLE_ST =>
-          -- Point at the first payload word ($0404) for the next arrival.
           rx_wr_addr  <= C_RX_BUF_START + 4;
           rx_byte_cnt <= (others => '0');
           rx_addr     <= C_RX_BUF_START + 4;
 
           if eth_rx_valid_i = '1' and rx_accept = '1' and eth_rx_last_i = '0' then
-            -- First byte of a new frame lands in the low half of the word
-            -- at $0404 (byte address bit 0 = '0').
             rx_addr     <= C_RX_BUF_START + 4;
             rx_wrdat    <= eth_rx_data_i & eth_rx_data_i;
             rx_we       <= "01";
@@ -432,13 +316,9 @@ begin
             rx_byte_cnt <= to_unsigned(1, rx_byte_cnt'length);
             rx_state    <= RX_DATA_ST;
 
-            -- Very simple packet filtering. We will only accept packets whose
-            -- first octet matches that of our MAC address or matches the value
-            -- $FF (i.e. first octet of a broadcast frame).  There is no check
-            -- for the remaining five bytes of the MAC address.  This is
-            -- intentional, as the purpose of MAC address filtering is to
-            -- offload the CPU, and a single-byte filter is sufficient as a
-            -- first approximation.
+            -- Very simple packet filtering: we only accept packets whose first byte matches the first
+            -- byte of our MAC address or $FF (broadcast). The filter only takes load off the C64,
+            -- whose IP stack checks the whole address anyway.
             if eth_rx_data_i /= X"FF" and eth_rx_data_i /= mac_address(47 downto 40) then
               rx_we    <= "00";
               rx_state <= RX_DROP_ST;
@@ -447,8 +327,6 @@ begin
 
         when RX_DATA_ST =>
           if eth_rx_valid_i = '1' and rx_accept = '1' then
-            -- Byte-lane selection follows the LSB of the write address,
-            -- same convention used on the Tx read side.
             rx_addr  <= rx_wr_addr;
             rx_wrdat <= eth_rx_data_i & eth_rx_data_i;
             if rx_wr_addr(0) = '0' then
@@ -463,28 +341,23 @@ begin
             if eth_rx_last_i = '1' then
               rx_length   <= rx_byte_cnt + 1;
               rx_state    <= RX_HEADER_ST;
-              rx_byte_cnt <= (others => '0');                                      -- reused as header sub-state
+              rx_byte_cnt <= (others => '0');                                      -- header sub-state
             elsif rx_wr_addr + 2 >= C_TX_BUF_START then
-              -- Frame is not finished yet, and next byte will spill out of the
-              -- Rx buffer. We drop the remainder of this frame.
+              -- The next byte would not fit into the Rx buffer: drop the frame
               rx_state <= RX_DROP_ST;
             end if;
           end if;
 
         when RX_DROP_ST =>
-          -- Wait until end of frame, then return to RX_IDLE_ST.
           if eth_rx_valid_i = '1' and eth_rx_last_i = '1' then
             rx_state <= RX_IDLE_ST;
           end if;
 
         when RX_HEADER_ST =>
           if cs_i = '0' and rx_accept = '1' then
-            -- Two clocks: first write RxStatus at $0400, then RxLength at $0402.
-            -- rx_byte_cnt(0) is used as a 1-bit sub-state.
             if rx_byte_cnt(0) = '0' then
               rx_addr        <= C_RX_BUF_START;                                      -- $0400
-              -- RxStatus: bit 8 = RxOK. All other bits zero for now
-              -- (extend here to expose more per-frame status bits).
+              -- RxStatus: bit 8 = RxOK
               rx_wrdat       <= X"0100";
               rx_we          <= "11";
               rx_byte_cnt(0) <= '1';
@@ -497,8 +370,6 @@ begin
           end if;
 
         when RX_READY_ST =>
-          -- Held here until the CPU consumes the frame (via autoincrement
-          -- PP-window reads, RxTx-window reads, or explicit RxEvent write).
           if rx_frame_consumed = '1' then
             rx_state <= RX_IDLE_ST;
           end if;
@@ -516,12 +387,8 @@ begin
   end process rx_proc;
 
 
-  ----------------------------------------------------------
-  -- PacketPage RAM (4 kB, dual-port, single-clock)
-  ----------------------------------------------------------
-  -- Addresses are in units of bytes, and are assumed to be word-aligned,
-  -- i.e. bit 0 of the address must always be zero, and is ignored here.
-  -- Two separate instances of tdp_ram, to account for LSB and MSB of each word.
+  -- PacketPage RAM (4 kB, dual-port, single-clock). The addresses are byte addresses, bit 0 is
+  -- ignored. Two separate instances of tdp_ram, to account for LSB and MSB of each word.
   tdp_ram_lsb_inst : entity work.tdp_ram
     generic map (
       INIT_VAL   => C_PP_RAM_INIT_LSB,
@@ -561,35 +428,26 @@ begin
     ); -- tdp_ram_msb_inst : entity work.tdp_ram
 
 
-  ----------------------------------------------------------
-  -- CPU-side FSM: handles $DExx reads and writes, decodes
-  -- autoincrement, drives the RxTx-window read pointer, and
-  -- signals frame consumption.
-  ----------------------------------------------------------
+  -- CPU side: reads and writes of $DE02 to $DE0F
 
   fsm_proc : process (clk_i)
     variable rx_end_ptr_v : unsigned(11 downto 0);
   begin
     if rising_edge(clk_i) then
-      -- Sanity assertion: catch drivers that write to the Tx buffer while
-      -- transmission is still in progress (they should have polled Rdy4TxNOW
-      -- first). This is a driver bug, not a hardware one.
+      -- Simulation only: a driver that writes the next frame while we still send one (it did not
+      -- wait for Rdy4TxNOW), or that reads a received frame while we send (the read returns bytes
+      -- of the frame being sent, because the transmitter has port B)
       assert not (tx_state = TX_BUSY_ST and cs_d = '0' and cs_i = '1' and we_i = '1'
                   and (unsigned(addr_i) = C_RXTX_REG_0 or unsigned(addr_i) = C_RXTX_REG_0 + 1))
         report "rrnet: CPU write to Tx buffer while Tx is in progress"
         severity failure;
 
-      -- Sanity assertion: warn if the CPU tries to read the RxTx window
-      -- for Rx purposes while a Tx is in progress. This would return
-      -- Tx-buffer data instead of Rx-buffer data because port B is
-      -- arbitrated to Tx-read.
       assert not (tx_state = TX_BUSY_ST and rx_state = RX_READY_ST and
                   cs_d = '0' and cs_i = '1' and we_i = '0' and
                   (unsigned(addr_i) = C_RXTX_REG_0 or unsigned(addr_i) = C_RXTX_REG_0 + 1))
         report "rrnet: CPU read from Rx window while Tx is in progress"
         severity warning;
 
-      -- Defaults each cycle: clear one-cycle strobes.
       reg_tx_start      <= '0';
       pp_we             <= (others => '0');
       rx_frame_consumed <= '0';
@@ -601,25 +459,16 @@ begin
         reg_pp_ptr <= reg_pp_ptr + 2;
       end if;
 
-      -- End-of-frame byte address for autoincrement detection: header
-      -- occupies $0400..$0403, payload starts at $0404, ends at
-      -- $0404 + rx_length - 1. When the pointer has advanced to or past
-      -- $0404 + rx_length, the frame is considered consumed.
+      -- The first byte address behind the received frame
       rx_end_ptr_v := C_RX_BUF_START + 4 + rx_length(11 downto 0);
 
-      -- On entering RX_READY_ST, reset the RxTx-window read pointer so
-      -- $DE08/09 reads start at $0400 (RxStatus low byte). We spot the
-      -- transition by looking at rx_state's registered value; on the
-      -- cycle rx_state has just become RX_READY_ST, rx_frame_consumed
-      -- is guaranteed to be '0'.
+      -- A new frame is ready: reads of $DE08/09 start at $0400. reg_rx_ptr is 0 between two frames.
       if rx_state = RX_READY_ST and reg_rx_ptr = 0 then
         reg_rx_ptr <= C_RX_BUF_START;
       end if;
 
-      -- Since Chip Select may be asserted for several consecutive clock
-      -- cycles, we only react on the second beat with CS asserted.
-      -- We use the second (and not the first) beat because we need to
-      -- wait for rxtx_rddat to be driven.
+      -- Since Chip Select may be asserted for several consecutive clock cycles, we only react on the
+      -- second cycle with CS asserted: a read needs one cycle to get the word out of the RAM.
       if cs_dd = '0' and cs_d = '1' and cs_i = '1' then
         if we_i = '1' then
           if G_DEBUG then
@@ -635,8 +484,6 @@ begin
               reg_pp_ptr(15 downto 8) <= unsigned(wr_data_i) or X"30";
 
             when C_PP_DATA_0 =>
-              -- Replicate the byte into both halves of the 16-bit word; the pp_we
-              -- byte-enable pattern selects which half actually gets written.
               pp_wrdat <= wr_data_i & wr_data_i;
               pp_we    <= "01";
 
@@ -647,9 +494,7 @@ begin
                   reg_rx_ptr        <= (others => '0');
                 end if;
               elsif reg_pp_ptr(11 downto 1) = C_PP_RX_EVENT_ADDR then
-                -- Explicit RxEvent acknowledgement: a CPU write to $0124/25
-                -- clears RxOK and re-arms the receiver. Matches drivers that
-                -- clear-by-write rather than clear-by-read.
+                -- A write to RxEvent throws the received frame away
                 if rx_state = RX_READY_ST then
                   rx_frame_consumed <= '1';
                   reg_rx_ptr        <= (others => '0');
@@ -690,6 +535,7 @@ begin
                 mac_address(7 downto 0) <= wr_data_i;
               end if;
 
+            -- The frame to send goes into the RAM through port A, so this moves reg_pp_ptr, too
             when C_RXTX_REG_0 =>
               if reg_tx_length > C_MAC_MAX_LENGTH then
                 tx_bid_err <= '1';
@@ -710,6 +556,7 @@ begin
                 tx_bid_err <= '0';
                 reg_tx_ptr <= reg_tx_ptr + 2;
               end if;
+              -- The whole frame is there: send it, padded to at least 60 bytes
               if reg_tx_ptr + 2 >= C_TX_BUF_START + reg_tx_length then
                 if reg_tx_length < C_MAC_MIN_LENGTH then
                   reg_tx_length <= C_MAC_MIN_LENGTH;
@@ -751,7 +598,6 @@ begin
               rd_data_o <= std_logic_vector(reg_pp_ptr(15 downto 8));
 
             when C_PP_DATA_0 =>
-              -- low-byte read: apply live-status overlays before returning.
               if reg_pp_ptr(11 downto 1) = C_PP_BUS_ST_ADDR then
                 -- Bus Status $0138: overlay TxBidErr at bit 7
                 rd_data_o <= tx_bid_err & pp_rddat(6 downto 0);
@@ -766,7 +612,6 @@ begin
               end if;
 
             when C_PP_DATA_0 + 1 =>
-              -- High-byte read: apply live-status overlays before returning.
               if reg_pp_ptr(11 downto 1) = C_PP_BUS_ST_ADDR then
                 -- Bus Status $0138: overlay Rdy4TxNOW at bit 8 (bit 0 of the high byte).
                 rd_data_o <= pp_rddat(15 downto 9) & rdy_4_tx_now;
@@ -777,15 +622,11 @@ begin
                 rd_data_o <= pp_rddat(15 downto 8);
               end if;
 
-              -- Autoincrement fires only on high-byte access (per CS8900A spec).
-              -- Drivers using autoincrement must always read low byte then high byte.
+              -- Autoincrement fires only on high-byte access (per CS8900A spec)
               if reg_pp_ptr(15) = '1' then
                 reg_pp_ptr <= reg_pp_ptr + 2;
 
-                -- Frame-consumed detection: the CPU has just auto-incremented
-                -- reg_pp_ptr past the end of the current Rx frame. Re-arm the
-                -- receiver. Compare against the address that WILL be in
-                -- reg_pp_ptr on the next cycle (reg_pp_ptr + 2).
+                -- The CPU read past the end of the received frame: we are done with it
                 if rx_state = RX_READY_ST and
                    (reg_pp_ptr(11 downto 0) + 2) < C_TX_BUF_START and
                    (reg_pp_ptr(11 downto 0) + 2) >= rx_end_ptr_v then
@@ -795,10 +636,8 @@ begin
               end if;
 
             when C_RXTX_REG_0 =>
-              -- RxTx window low-byte read.
-              -- Returns the low byte of the current Rx word (addressed via
-              -- port B by the arbitration mux above). Does NOT advance
-              -- reg_rx_ptr; that fires on the high-byte access only.
+              -- The driver reads RxStatus and RxLength high byte first and the frame low byte first,
+              -- so the pointer moves on with the low byte in the header and with the high byte after it.
               if rx_state = RX_READY_ST then
                 rd_data_o <= rxtx_rddat(7 downto 0);
                 if reg_rx_ptr < C_RX_BUF_START + 4 then
@@ -810,16 +649,11 @@ begin
                   end if;
                 end if;
               else
-                -- No frame available: return zero (idle bus behaviour).
+                -- No frame available
                 rd_data_o <= X"00";
               end if;
 
             when C_RXTX_REG_0 + 1 =>
-              -- RxTx window high-byte read.
-              -- Returns the high byte and advances reg_rx_ptr by 2 (word).
-              -- Frame-consumed detection is identical to the PP-window path:
-              -- when the pointer has advanced past $0404 + rx_length, the
-              -- receiver is re-armed.
               if rx_state = RX_READY_ST then
                 rd_data_o <= rxtx_rddat(15 downto 8);
                 if reg_rx_ptr >= C_RX_BUF_START + 4 then
@@ -854,7 +688,6 @@ begin
         end if;
       end if;
 
-      -- Synchronous reset overrides above logic.
       if rst_i = '1' then
         cs_d              <= '0';
         cs_dd             <= '0';

@@ -7,7 +7,7 @@
 -- QNICE reads/writes registers and memory at the falling edge of the clock
 --
 -- QNICE Co-Processor is based on QNICE-FPGA done by The QNICE Development Team
--- MiSTer2MEGA65 done by sy2002 and MJoergen in 2022 and licensed under GPL v3
+-- MiSTer2MEGA65 done by sy2002 and MJoergen in 2022 - 2026 and licensed under GPL v3
 ----------------------------------------------------------------------------------
 
 library ieee;

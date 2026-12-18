@@ -16,20 +16,15 @@
 --
 -- 3) Control the drive led
 --
--- 4) Serve the Caps Lock state (capslock_n_o): the MEGA65 keyboard itself
---    toggles Caps Lock on every press and lights the Caps Lock LED; we can
---    neither read nor set the LED, but the keyboard sends the very state that
---    drives it on a dedicated line. C64MEGA65 uses it as a turbo switch
---    (GitHub issue #261).
+-- 4) Serve the Caps Lock state (capslock_n_o), which the keyboard sends on a
+--    line of its own. C64MEGA65 uses it as a turbo switch (GitHub issue #261).
 --
--- 5) Serve the state of the MEGA key (mega_key_n_o): a register that takes
---    over the debounced state of key number 61 whenever the key scan is at
---    that key. framework.vhd passes it to the conditioning of the joystick
---    ports (debouncer.vhd), where the MEGA key turns a press of the left
---    button of an Amiga mouse into a right click (GitHub issue #190). The core
---    still gets the key through key_num and key_status as its Commodore key.
+-- 5) Serve the MEGA key (mega_key_n_o) for the right click of an Amiga mouse in
+--    debouncer.vhd (GitHub issue #190). For the core it stays the Commodore key.
 --
--- MiSTer2MEGA65 done by sy2002 and MJoergen in 2022 and licensed under GPL v3
+-- Details: doc/developers/keyboard-and-joysticks.md, section "From the MEGA65 keyboard to the matrix"
+--
+-- MiSTer2MEGA65 done by sy2002 and MJoergen in 2022 - 2026 and licensed under GPL v3
 ----------------------------------------------------------------------------------
 
 library IEEE;
@@ -38,7 +33,7 @@ use IEEE.NUMERIC_STD.ALL;
 
 entity m2m_keyb is
    generic (
-      SCAN_FREQUENCY       : integer := 1000                   -- keyboard scan frequency in Herz, default: 1 kHz      
+      SCAN_FREQUENCY       : integer := 1000                   -- in Hz; with 1000 a round of all 80 keys takes 1.11 ms
    );
    port (
       clk_main_i           : in std_logic;                     -- core clock
@@ -51,12 +46,11 @@ entity m2m_keyb is
       
       -- interface to the core
       enable_core_i        : in std_logic;                     -- 0 = core is decoupled from the keyboard, 1 = standard operation      
-      key_num_o            : out integer range 0 to 79;        -- cycles through all keys with SCAN_FREQUENCY
+      key_num_o            : out integer range 0 to 79;        -- cycles through all keys, one round per 1.11 ms
       key_pressed_n_o      : out std_logic;                    -- low active: debounced feedback: is kb_key_num_o pressed right now?
 
-      -- Caps Lock state, low active: '0' while Caps Lock is engaged, i.e. while the Caps Lock LED is on.
-      -- Independent of enable_core_i, so it stays valid while the core is decoupled from the keyboard
-      -- (e.g. while the on-screen menu is open). '1' until the keyboard has reported a stable state.
+      -- Caps Lock state, low active: '0' while the Caps Lock LED is on. Independent of enable_core_i, so it
+      -- stays valid while the on-screen menu is open. '1' until the keyboard has reported a stable state.
       capslock_n_o         : out std_logic;
 
       -- MEGA key state, low active: '0' while the MEGA key (key number 61) is pressed. Independent of
@@ -167,10 +161,8 @@ begin
       end if;
    end process;      
    
-   -- Caps Lock: the keyboard controller samples the Caps Lock line once per keyboard frame (about every
-   -- 0.46 ms). A new state is only accepted after it was stable for 4 ms (about eight frames), so that a
-   -- single corrupted frame on the serial keyboard link cannot flip capslock_n_o. Pressing Caps Lock
-   -- switches the state at most a few times per second, so 4 ms of latency is not noticeable.
+   -- Caps Lock: the keyboard sends the line once per frame (about every 0.46 ms). We take a new state only
+   -- after it was stable for 4 ms, so that a single corrupted frame on the serial link cannot flip it.
    handle_capslock : process(clk_main_i)
    begin
       if rising_edge(clk_main_i) then

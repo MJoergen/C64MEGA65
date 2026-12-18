@@ -1,3 +1,12 @@
+----------------------------------------------------------------------------------
+-- MiSTer2MEGA65 Framework
+--
+-- Puts the on-screen menu on top of a video stream: one instance for VGA, one for HDMI
+-- Details: doc/developers/video.md, section "The on-screen menu in both outputs"
+--
+-- MiSTer2MEGA65 done by sy2002 and MJoergen in 2022 - 2026 and licensed under GPL v3
+----------------------------------------------------------------------------------
+
 library ieee;
 use ieee.std_logic_1164.all;
 use ieee.numeric_std.all;

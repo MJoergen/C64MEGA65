@@ -1,11 +1,8 @@
 QNICE monitor changes necessary to run MiSTer2MEGA
 --------------------------------------------------
 
-MiSTer2MEGA (M2M) needs QNICE V1.61 or newer. Currently, this is not yet an
-official QNICE release, so for being on the safe side, here is the exact
-QNICE commit that M2M needs for operating properly:
-
-@TODO
+MiSTer2MEGA (M2M) needs QNICE V1.61 or newer. The submodule `M2M/QNICE`
+points to the QNICE commit that this core is built with.
 
 Additionally to that, M2M needs modified versions of three QNICE Monitor files
 that need to be located in this folder, i.e. in `M2M/rom/monitor`:
@@ -50,7 +47,7 @@ are exiting the data transfer loop by CTRL+E.
 The challenge with the standard behavior of CTRL+E is, that it leads to a
 so called "Warm Start" that resets the stack pointer and the register bank
 pointer so that the debug mode of the Shell would not be able to allow the
-user to return to where he left of.
+user to return to where he left off.
 
 Therefore the solution we chose is to introduce a "Soft Start" that is in
 contrast to the warm start restoring the old values of the stack pointer and
@@ -76,11 +73,13 @@ which accepts handles (see `io_library_m2m.asm` below).
 
 ### io_library_m2m.asm
 
-Jumps to `QMON$SOFTSTART` on CTRL+E instead of `QMON$COLDSTART`. This is used to
-implement the above-mentioned "Soft Start" logic.
+Jumps to `QMON$SOFTSTART` on CTRL+E instead of `QMON$COLDSTART`. This is used
+to implement the above-mentioned "Soft Start" logic.
 
 `IO$PUTS` accepts the handle of a string ROM string in addition to a pointer
 to a string: It calls `STRROM$OPEN` before and `STRROM$CLOSE` after its output
 loop (see `M2M/rom/strrom.asm`). This makes `SYSCALL(puts, 1)` work with
 handles in a release build, where the monitor is part of the firmware ROM.
+More about the string ROM: `doc/developers/firmware.md`, section "The string
+ROM".
 

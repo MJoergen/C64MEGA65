@@ -1,15 +1,9 @@
 # Build one C64MEGA65 board bitstream straight from its Vivado project.
 #
-# The .xpr is the SINGLE SOURCE OF TRUTH: file list, VHDL-2008/Verilog/SV
-# classification, target part, XPM libraries, the synthesis and implementation
-# strategies (impl_1 uses Performance_ExplorePostRoutePhysOpt on all boards),
-# the XDC read order and the synth_pre.tcl firmware/log-hygiene hook all come
-# from the project. This script only drives the runs -- it never restates any
-# of that, so it cannot drift from what the Vivado IDE builds. The one
-# exception is a board that misses timing and is then re-rolled by
-# build_all.sh (reroll_bitstream.tcl): that bitstream starts from the
-# checkpoints of this build but uses other placer and router directives (see
-# doc/timing_closure.md).
+# Everything about the build comes from the .xpr: file list, target part,
+# strategies, XDC order and the synth_pre.tcl hook. This script only drives the
+# runs, so it builds what the Vivado IDE builds. (A board that misses timing can
+# be re-rolled afterwards by build_all.sh, see reroll_bitstream.tcl.)
 #
 # Normally called by build_all.sh, but usable standalone:
 #
@@ -21,20 +15,16 @@
 #   3  debug   "debug" -> insert ILA cores on mark_debug nets via debug.tcl;
 #              omitted / anything else -> normal release build
 #
-# The bitstream is written where make_release.py and load_bitstream.sh look
-# for it:  CORE-<board>.runs/impl_1/mega65_<board>.bit
+# The bitstream is written to CORE-<board>.runs/impl_1/mega65_<board>.bit, where
+# make_release.py and load_bitstream.sh look for it. A release build is checked
+# against the sign-off gates of signoff_gates.tcl. The last line is
+# "RESULT <board> ...", and the exit code is 0 (OK), 1 (build failed),
+# 2 (timing failed) or 3 (sign-off failed).
+# See doc/developers.md, section "Build from the command line".
 #
-# On a release build the routed design is re-opened and the CORE.xdc sign-off
-# gates are checked, because those constraints silently constrain nothing when
-# an instance name drifts, and so are the bus skew constraints, whose violation
-# shows neither in WNS nor in WHS (both: signoff_gates.tcl). One
-# machine-readable "RESULT <board> ..." line is printed and the script exits
-# non-zero on any failure (distinct code per class): 1 build failed, 2 timing
-# failed, 3 sign-off failed.
+# done by sy2002 in 2026 and licensed under GPL v3
 
-# The CORE.xdc sign-off gates (proc signoff_gates) live in their own file so
-# that reroll_bitstream.tcl checks a re-rolled bitstream against the very
-# same list.
+# Shared with reroll_bitstream.tcl
 source -notrace signoff_gates.tcl
 
 # ---------------------------------------------------------------------------
@@ -66,12 +56,9 @@ if {[get_property PROGRESS [get_runs synth_1]] ne "100%"} {
 # ---------------------------------------------------------------------------
 # Debug build: insert ILA cores on the synthesized netlist.
 #
-# debug.tcl (batch_insert_ila) must run after synthesis and before opt_design
-# -- its documented slot -- so implementation is driven here in-session on the
-# opened synth netlist that carries the freshly inserted cores. Consequence:
-# the .xpr impl STRATEGY (Performance_ExplorePostRoutePhysOpt) is NOT applied
-# to a debug build; that is fine, a debug bitstream is for hardware bring-up,
-# not release.
+# debug.tcl must run between synthesis and opt_design, so we implement the
+# design here in this session. The impl strategy of the .xpr does not apply
+# then, which is fine for a debug bitstream.
 # ---------------------------------------------------------------------------
 if {$debug} {
     open_run synth_1
@@ -91,8 +78,7 @@ if {$debug} {
 }
 
 # ---------------------------------------------------------------------------
-# Release build: pure project mode; impl_1 applies the .xpr strategy and writes
-# the bitstream to the location make_release.py / load_bitstream.sh expect.
+# Release build: pure project mode, impl_1 applies the .xpr strategy
 # ---------------------------------------------------------------------------
 launch_runs impl_1 -to_step write_bitstream -jobs $jobs
 wait_on_run impl_1

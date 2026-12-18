@@ -18,7 +18,9 @@
 -- req_address_i : The start address in HyperRAM (in units of 16-bit words).
 -- req_length_i  : The length of the CRT file (in units of bytes).
 --
--- done by MJoergen in 2023 and licensed under GPL v3
+-- Details: doc/developers/simulated-cartridges.md, section "From the SD card to the C64"
+--
+-- done by MJoergen and sy2002 in 2023 - 2026 and licensed under GPL v3
 ----------------------------------------------------------------------------------
 
 library ieee;
@@ -61,11 +63,11 @@ entity crt_loader is
       avm_readdatavalid_i : in  std_logic;
       avm_waitrequest_i   : in  std_logic;
 
-      -- Connect to cartridge.v
+      -- Decoded CRT headers from crt_parser, also used by crt_cacher (main.vhd does not use them)
       cart_bank_laddr_o   : out std_logic_vector(15 downto 0);     -- bank loading address
       cart_bank_size_o    : out std_logic_vector(15 downto 0);     -- length of each bank
       cart_bank_num_o     : out std_logic_vector(15 downto 0);
-      cart_bank_raddr_o   : out std_logic_vector(24 downto 0);     -- chip packet address (low 13 bits are ignored)
+      cart_bank_raddr_o   : out std_logic_vector(24 downto 0);     -- Byte address of the CHIP data in HyperRAM
       cart_bank_wr_o      : out std_logic;
       cart_loading_o      : out std_logic;
       cart_id_o           : out std_logic_vector(15 downto 0);     -- cart ID or cart type
@@ -73,7 +75,7 @@ entity crt_loader is
       cart_game_o         : out std_logic_vector( 7 downto 0);     -- CRT file GAME status
       cart_size_o         : out std_logic_vector(22 downto 0);     -- CRT file size (in bytes)
 
-      -- Connect to BRAM (2*8kB)
+      -- Connect to BRAM: 8 kB of one slot, the slot number is cache_addr_*_o
       bram_address_o      : out std_logic_vector(11 downto 0);
       bram_data_o         : out std_logic_vector(15 downto 0);
       bram_lo_wren_o      : out std_logic;
@@ -81,10 +83,8 @@ entity crt_loader is
       bram_hi_wren_o      : out std_logic;
       bram_hi_q_i         : in  std_logic_vector(15 downto 0);
 
-      -- OSM soft-reset (CDC'd into hr_clk by the wrapper). While high,
-      -- cart_valid is forced low so the cacher sees a 1->0->1 edge and
-      -- re-runs its init block at crt_cacher.vhd:291-302 (wipes tags,
-      -- reloads slot 0 with bank 0).
+      -- Soft reset of the C64: forces cart_valid low, so the cacher forgets its tags and loads the
+      -- start banks again when the reset is over
       cart_soft_reset_i   : in  std_logic
    );
 end entity crt_loader;

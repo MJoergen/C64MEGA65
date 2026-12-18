@@ -3,7 +3,7 @@
 --
 -- Wrapper for the QNICE subsystem of M2M
 --
--- MiSTer2MEGA65 done by sy2002 and MJoergen in 2023 and licensed under GPL v3
+-- MiSTer2MEGA65 done by sy2002 and MJoergen in 2023 - 2026 and licensed under GPL v3
 ----------------------------------------------------------------------------------
 
 library ieee;
@@ -52,13 +52,13 @@ port (
    qnice_hdmax_i             : in  std_logic_vector(11 downto 0);
    qnice_vdmax_i             : in  std_logic_vector(11 downto 0);
    qnice_h_pixels_i          : in  std_logic_vector(11 downto 0); -- horizontal visible display width in pixels
-   qnice_v_pixels_i          : in  std_logic_vector(11 downto 0); -- horizontal visible display width in pixels
+   qnice_v_pixels_i          : in  std_logic_vector(11 downto 0); -- vertical visible display height in lines
    qnice_h_pulse_i           : in  std_logic_vector(11 downto 0); -- horizontal sync pulse width in pixels
    qnice_h_bp_i              : in  std_logic_vector(11 downto 0); -- horizontal back porch width in pixels
    qnice_h_fp_i              : in  std_logic_vector(11 downto 0); -- horizontal front porch width in pixels
-   qnice_v_pulse_i           : in  std_logic_vector(11 downto 0); -- horizontal sync pulse width in pixels
-   qnice_v_bp_i              : in  std_logic_vector(11 downto 0); -- horizontal back porch width in pixels
-   qnice_v_fp_i              : in  std_logic_vector(11 downto 0); -- horizontal front porch width in pixels
+   qnice_v_pulse_i           : in  std_logic_vector(11 downto 0); -- vertical sync pulse width in lines
+   qnice_v_bp_i              : in  std_logic_vector(11 downto 0); -- vertical back porch width in lines
+   qnice_v_fp_i              : in  std_logic_vector(11 downto 0); -- vertical front porch width in lines
    qnice_h_freq_i            : in  std_logic_vector(15 downto 0); -- horizontal sync frequency
 
    -- QNICE control signals
@@ -503,9 +503,8 @@ begin
       end if;
    end process qnice_ramrom_devices;
 
-   -- String ROM: Same primitive and the same QNICE-side timing as the other block RAMs that QNICE reads
-   -- (FALLING_B: QNICE expects the read to happen at the falling clock edge), so that no wait state is needed.
-   -- Port A is not used. The 4k window selector continues the address: window n starts at character n * 4096.
+   -- String ROM: QNICE reads it at the falling clock edge (FALLING_B) like the other block RAMs, so it needs
+   -- no wait state. Port A is not used. Window n of the 4k window selector starts at character n * 4096.
    i_strrom : entity work.dualport_2clk_ram
       generic map (
          ROM_PRELOAD       => true,
@@ -571,8 +570,8 @@ begin
    end process p_hr_stats;
 
    -- Generate the paddle readings, with half the sensitivity for the Atari CX30 paddles of a port
-   -- (issue #193). The Amiga mouse support of this file stays switched off: Amiga mice are decoded by
-   -- amiga_mouse.vhd in the core clock domain (see debouncer.vhd, issue #190).
+   -- (issue #193). The Amiga mouse support of mouse_input.vhdl stays switched off: amiga_mouse.vhd in the
+   -- core clock domain decodes Amiga mice (issue #190).
    -- Works with 50 MHz, which happens to be the QNICE clock domain
    i_mouse_paddles: entity work.mouse_input
       port map (

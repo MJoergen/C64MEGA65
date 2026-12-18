@@ -1,7 +1,7 @@
 ; ****************************************************************************
 ; C64 for MEGA65 QNICE ROM
 ;
-; Warning windows (issue #213): the core specific part. Decides which
+; Warning windows (GitHub issue #213): the core specific part. Decides which
 ; selection in the menu needs a warning and contains the texts. The window
 ; itself, its keys and the box "Do not show this warning again" are in
 ; M2M/rom/warnings.asm.
@@ -17,14 +17,11 @@
 ;   HDMI_RAW  HDMI Frame Sync: Raw
 ;   IEC       IEC: Use hardware port
 ;
-; Each warning belongs to a state of the settings. The window is shown at the
-; moment when a selection in the menu leads to this state, i.e. if the state
-; is true after the selection and was not true before. So switching something
-; off never shows a window, and neither do the settings that are loaded from
-; the config file when the core starts.
-;
-; There is one more case: Loading the first .crt file while the simulated REU
-; is on, see _WRNP_CRT.
+; A window appears if the state of its warning is true after the selection
+; and was not true before. So switching something off never shows a window,
+; and neither does the config file at start-up. One more case: loading the
+; first .crt while the simulated REU is on (_WRNP_CRT).
+; Details: doc/developers/menu.md, section "Warning windows"
 ;
 ; done by sy2002 in 2026 and licensed under GPL v3
 ; ****************************************************************************
@@ -56,9 +53,8 @@ WARN_INIT       INCRB
 ; WARN_PRE: Show a warning window if the selection in the menu needs one
 ;
 ; Call it from OSM_SEL_PRE, before anything else happens. At this time
-; menu.asm has already changed OPTM_IR_STDSEL, the selected state of all menu
-; items on the heap, but M2M$CFM_DATA still has the state from before the
-; selection.
+; OPTM_IR_STDSEL on the heap has the state after the selection and
+; M2M$CFM_DATA the state before it.
 ;
 ; Some settings reset the C64 (see OSM_SEL_POST). main.vhd ignores this reset
 ; while a virtual drive holds unsaved data, so if there is such data, the user
@@ -152,8 +148,7 @@ _WRNP_CRT_2     MOVE    WARN_NUM, R4            ; R4: no warning..
                 CMP     1, @R8
                 RBRA    _WRNP_OK, Z
 
-                ; show the warning, except if the user does not want to see
-                ; it any more
+                ; show the warning, unless the user ticked the box before
 _WRNP_SHOW      MOVE    OPTM_ICOUNT, R8
                 MOVE    @R8, R8
                 ADD     R4, R8                  ; R8: invisible setting

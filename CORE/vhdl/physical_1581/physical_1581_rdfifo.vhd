@@ -1,27 +1,19 @@
 -------------------------------------------------------------------------------
--- physical_1581_rdfifo.vhd
+-- Commodore 64 for MEGA65
 --
--- Dual-clock asynchronous byte FIFO for the physical internal 1581 read-byte
--- stream (issue #90). Write side runs on the 50 MHz controller clock; read
--- side runs on the ~16 MHz drive clock (fdc1772 drains it with its existing
--- DRQ pacing). This is the elastic queue that absorbs CDC latency between the
--- two async, non-integer-ratio clock domains.
+-- Internal 1581: the read FIFO. The controller pushes the decoded bytes on the
+-- 50 MHz clock, fdc1772 takes them on the core clock (clk_main_i) at the pace
+-- of its DRQ. main.vhd uses 512 bytes (G_AW = 9), one sector, because the
+-- WD1772 model presents the bytes only after the controller has found the CRC
+-- of the sector good (the quarantine).
+-- Details: doc/developers/the-1581-book.md, section "The quarantine: delivery at disk pace"
 --
--- Textbook Gray-code async FIFO (Cummings, SNUG 2002):
---   * Binary and Gray write/read pointers, each G_AW+1 bits wide (the extra
---     MSB distinguishes full from empty).
---   * The Gray pointer of each domain is 2-FF synchronized into the opposite
---     domain (the first flop carries the Xilinx `async_reg` attribute).
---   * FULL  when the next write-Gray equals the synced read-Gray with the top
---     two bits inverted.
---   * EMPTY when the next read-Gray equals the synced write-Gray.
---   * Storage is a shared dual-port array: clocked write port, asynchronous
---     read of the current head (first-word-fall-through: rd_data_o always
---     shows the head; rd_en_i pops it).
+-- A Gray-code FIFO after Cummings (SNUG 2002). The Gray pointer of each side
+-- crosses into the other clock domain through two flip-flops, the first one
+-- with ASYNC_REG. rd_data_o always shows the head (first word fall through).
+-- Both sides must be reset by the same event, see physical_1581_wfifo.
 --
--- Depth = 2**G_AW (default 32). G_AW must be >= 2.
---
--- C64MEGA65 project, GPLv3.
+-- done by sy2002 in 2026 and licensed under GPL v3
 -------------------------------------------------------------------------------
 library ieee;
 use ieee.std_logic_1164.all;
@@ -29,7 +21,7 @@ use ieee.numeric_std.all;
 
 entity physical_1581_rdfifo is
   generic (
-    G_AW : natural := 5   -- depth = 2**G_AW = 32
+    G_AW : natural := 5   -- depth = 2**G_AW, G_AW >= 2 (main.vhd: 9 = 512 bytes)
   );
   port (
     wr_clk_i   : in  std_logic;
@@ -37,11 +29,8 @@ entity physical_1581_rdfifo is
     wr_en_i    : in  std_logic;
     wr_data_i  : in  unsigned(7 downto 0);
     wr_full_o  : out std_logic;
-    -- Write-side occupancy for the diagnostics (issue #90 round 10): binary
-    -- write pointer minus the Gray-synced (decoded) read pointer, in the
-    -- wr_clk_i domain. Conservative-high: reads show up only after their Gray
-    -- pointer crosses the 2-FF sync. Zero-extended to 10 bits (holds the
-    -- 0..512 range of the production G_AW=9 instance).
+    -- fill level as the write side sees it (never too low), for the diagnostics.
+    -- 10 bits hold 0..512 of the instance with G_AW = 9
     wr_level_o : out unsigned(9 downto 0);
     rd_clk_i   : in  std_logic;
     rd_rst_i   : in  std_logic;
@@ -110,8 +99,8 @@ begin
 
   wr_full_o <= full_q;
 
-  -- Write-side occupancy tap (see the port comment). The pointer difference is
-  -- taken modulo 2**(G_AW+1), which is exact for any fill level 0..2**G_AW.
+  -- Write-side occupancy tap. The pointer difference is taken modulo
+  -- 2**(G_AW+1), which is exact for any fill level 0..2**G_AW.
   wr_level_o <= resize(wbin - gray2bin(wq2_rgray), 10);
 
   wr_domain : process (wr_clk_i)

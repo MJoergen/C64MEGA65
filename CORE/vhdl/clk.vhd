@@ -3,36 +3,26 @@
 --
 -- Clock Generator using the Xilinx specific MMCME2_ADV:
 --
---   MiSTer's Commodore 64 runs on a single core clock "clk32". The C64 clock is clk32 divided by 32 and
---   the pixel clock enable is clk32 divided by 4 (see main.vhd). MiSTer reconfigures one PLL to switch
---   between PAL and NTSC. We use four MMCMs that run all the time instead, two per standard:
+--   MiSTer's Commodore 64 runs on a single core clock "clk32", the C64 clock is clk32 divided by 32.
+--   MiSTer reprograms one PLL to switch between PAL and NTSC. We use four MMCMs that run all the time
+--   instead, two per standard, and a tree of glitch-free clock multiplexers (BUFGCTRL) selects one:
 --
---   PAL (VIC-II 6569, 63 cycles x 312 lines x 32 = 628,992 core clock cycles per frame):
---      original      i_clk_c64_orig     31,527,777.778 Hz, C64 985,243 Hz, 50.124291 Hz frame rate
---      flicker-free  i_clk_c64_slow     31,448,992.853 Hz, C64 982,781 Hz, 49.999035 Hz frame rate
---                                       (0.25% slower than the original clock)
+--      core_speed_i           MMCM                core clock          frame rate
+--      00 PAL original        i_clk_c64_orig      31,527,777.778 Hz   50.124291 Hz
+--      01 PAL flicker-free    i_clk_c64_slow      31,448,992.853 Hz   49.999035 Hz (0.25% slower)
+--      10 NTSC original       i_clk_c64_ntsc      32,727,272.727 Hz   59.826105 Hz (like a real NTSC C64)
+--      11 NTSC flicker-free   i_clk_c64_ntsc_ff   32,789,699.571 Hz   59.940223 Hz (0.19% faster)
 --
---   NTSC (VIC-II 6567R8, 65 cycles x 263 lines x 32 = 547,040 core clock cycles per frame):
---      original      i_clk_c64_ntsc     32,727,272.727 Hz, C64 1,022,727 Hz, 59.826105 Hz frame rate
---                                       (exactly 14.31818 MHz x 16 / 7, like a real NTSC C64)
---      flicker-free  i_clk_c64_ntsc_ff  32,789,699.571 Hz, C64 1,024,678 Hz, 59.940223 Hz frame rate
---                                       (0.19% faster than the original clock)
---
---   The MMCM parameters are the output of doc/dev-ntsc/tools/ntsc_clocks.py --final.
+--   A BUFGCTRL only switches without a glitch between two running clocks. This is why all four MMCMs run
+--   all the time and why no MMCM is ever reset or reconfigured. The MMCM settings are the output of
+--   CORE/vhdl/test/common/ntsc_clocks.py --final.
+--   Details: doc/developers/clocks-and-resets.md, section "Four MMCMs and a clock multiplexer"
 --
 -- Note about Flicker-Free: The method used here is to seamlessly (i.e. without glitch)
 -- switch automatically between two very close clock speeds. The switching is done based
 -- on the feedback from the HDMI ascal'er and is done in mega65.vhd. The two clocks of a
--- standard "embrace" the HDMI frame rate of that standard: In PAL the original clock is the
--- faster one and the flicker-free clock is slightly slower than 50 Hz. In NTSC the original
--- clock is the slower one and the flicker-free clock is slightly faster than 59.94 Hz
--- (720x480p59.94 runs at 59.940060 Hz, 1280x720p59.94 at 59.932660 Hz).
---
--- A tree of two levels of glitch-free clock multiplexers (BUFGCTRL) selects one of the four
--- clocks: The first level selects the original or the flicker-free clock of each standard, the
--- second level selects the standard. Since all four MMCMs run continuously, every multiplexer
--- always switches between two running clocks, which is the precondition for glitch-free switching.
--- No MMCM is ever reset or reconfigured at run time.
+-- standard "embrace" the HDMI frame rate: In PAL the flicker-free clock is the slower one,
+-- in NTSC the faster one (above both 59.940060 Hz of 480p and 59.932660 Hz of 720p).
 --
 -- However, for PAL there is an alternative method possible, where only a single clock is used and
 -- furthermore removes the dependency on the HDMI ascaler. Instead, it uses the "fine
@@ -59,7 +49,7 @@
 -- longer need any dynamic shifting of phase.
 --
 -- Powered by MiSTer2MEGA65
--- MEGA65 port done by MJoergen and sy2002 in 2023 and licensed under GPL v3
+-- MEGA65 port done by MJoergen and sy2002 in 2023 - 2026 and licensed under GPL v3
 -------------------------------------------------------------------------------------------------------------
 
 library ieee;
@@ -76,23 +66,8 @@ entity clk is
    port (
       sys_clk_i       : in  std_logic;   -- expects 100 MHz
 
-      -- switchable clock for the C64 core
-      -- Bit 1 selects the standard (0 = PAL, 1 = NTSC), bit 0 selects the flicker-free clock of
-      -- that standard:
-      --
-      -- 00 = PAL original, as close as possible to the C64's original clock:
-      --      31,527,777.778 Hz core clock, C64 clock 985,243 Hz, 50.124291 Hz frame rate
-      --
-      -- 01 = PAL HDMI flicker-free clock that makes sure the C64 can follow the 50 Hz HDMI frame rate:
-      --      31,448,992.853 Hz core clock, C64 clock 982,781 Hz, 49.999035 Hz frame rate
-      --      This is 99.75% of the original system speed.
-      --
-      -- 10 = NTSC original, exactly the clock of a real NTSC C64:
-      --      32,727,272.727 Hz core clock, C64 clock 1,022,727 Hz, 59.826105 Hz frame rate
-      --
-      -- 11 = NTSC HDMI flicker-free clock that makes sure the C64 can follow the 59.94 Hz HDMI frame rate:
-      --      32,789,699.571 Hz core clock, C64 clock 1,024,678 Hz, 59.940223 Hz frame rate
-      --      This is 100.19% of the original system speed.
+      -- switchable clock for the C64 core (see the table in the header)
+      -- Bit 1 selects the standard (0 = PAL, 1 = NTSC), bit 0 the flicker-free clock of that standard
       core_speed_i      : unsigned(1 downto 0); -- asynchronous
 
       main_clk_o        : out std_logic;

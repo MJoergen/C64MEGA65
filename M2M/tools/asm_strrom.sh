@@ -9,15 +9,12 @@
 # Usage: asm_strrom.sh <firmware.asm> <strings> <address width>
 #
 #   <firmware.asm>   Source of the firmware. The outputs are written next to
-#                    it, like the "asm" wrapper of QNICE does:
-#                    <firmware>.out, <firmware>.lis, <firmware>.def and
-#                    <firmware>.rom
+#                    it, like the "asm" wrapper of QNICE does: <firmware>.out,
+#                    <firmware>.lis, <firmware>.def and <firmware>.rom
 #   <strings>        Name of the string ROM outputs without extension:
-#                    <strings>.rom is the content of the string ROM, one
-#                    character per line as two hexadecimal digits;
-#                    <strings>.lis and <strings>.out are the listing and the
-#                    words of the strings as they are written in the sources,
-#                    i.e. before they are placed in the string ROM
+#                    <strings>.rom (one character per line as two hex
+#                    digits), <strings>.lis and <strings>.out (the strings as
+#                    they are written in the sources, before placing)
 #   <address width>  The string ROM holds 2 ** <address width> characters and
 #                    <strings>.rom always has exactly this amount of lines
 #
@@ -25,51 +22,33 @@
 # case of an error the exit code is 1 and neither <firmware>.rom nor
 # <strings>.rom exist.
 #
-# The concept of the string ROM is described in M2M/rom/strrom.asm: The
-# firmware ROM ends at 0x7000 and a string costs one word per character. The
+# The concept is described in M2M/rom/strrom.asm. In short: The
 # strings between the marker comments ";STRROM_BEGIN" and ";STRROM_END" are
-# therefore not assembled into the firmware ROM. They go into a block RAM that
-# QNICE reads as the device M2M$STRROM (see C_DEV_STRROM in
-# M2M/vhdl/qnice_wrapper.vhd), and the firmware keeps one word per label: the
-# position of the string in the string ROM. These words are inserted behind
+# moved into the block RAM of the device M2M$STRROM, and the firmware keeps one
+# word per label (the position of the string), which this script inserts behind
 # the marker comment ";STRROM_TABLE" in M2M/rom/strrom.asm.
 #
-# Steps:
+# Steps (the sections of the code below have the same numbers):
 #
-# 1. Run the C preprocessor over the firmware source, exactly like the "asm"
-#    wrapper of QNICE does. All following steps work on its output, so that
-#    #include and #ifdef are already resolved.
-# 2. Copy the lines between the markers into a source file of their own and
-#    assemble it at address 0. Using the assembler for this guarantees that
-#    the characters, including the escape sequences, are encoded like in any
-#    other string.
-# 3. Place the strings in the string ROM. A string is read through the 4k
-#    window of QNICE, so it must not cross a 4k boundary: a string that would
-#    do so is moved to the start of the next 4k block. "String" means
-#    everything up to and including a zero terminator, because an .ASCII_P
-#    line continues in the next line.
-# 4. Write <strings>.rom and the table lines, remove the lines between the
-#    markers from the preprocessed source, insert the table lines and assemble
-#    the result.
+# 1. Run the C preprocessor, so that #include and #ifdef are resolved.
+# 2. Copy the lines between the markers into a source of their own and
+#    assemble it at address 0: the characters are encoded like in any other
+#    string.
+# 3. Place the strings. QNICE reads them through its 4k window, so a string
+#    (up to its zero terminator) that would cross a 4k boundary moves to the
+#    next 4k block.
+# 4. Write <strings>.rom, replace the lines between the markers by the table
+#    lines and assemble the result.
 #
 # The string ROM is only used when the ";STRROM_TABLE" marker is part of the
-# preprocessed source. M2M/rom/strrom.asm contains it in release builds only.
-# If the firmware is built to run in RAM (RELEASE is not defined), the strings
-# are assembled where they stand, because the QNICE Monitor in ROM is then the
-# one of QNICE, which only handles ordinary strings. <strings>.rom is always
-# written, because the block RAM is always part of the design.
+# preprocessed source, i.e. in release builds. <strings>.rom is written in any
+# case, because the block RAM is always part of the design.
 #
-# Two limits of the QNICE assembler are checked for the lines between the
-# markers, because the assembler itself does not report them: it stores an
-# undefined word for a backslash that is followed by a backslash or by a
-# double quote, and it does not handle long source lines. Such lines are
-# rejected with an error message.
-#
-# Portability of the awk scripts: POSIX awk only. No strtonum() and no 0x
-# literals, because both are gawk extensions and POSIX awk silently evaluates
-# 0x7000 as 0. No /dev/stderr either, so errors are printed on stdout. CRLF
-# line endings are tolerated. All tools run in the C locale, so that the
-# sources are processed byte by byte, whatever their character encoding is.
+# Lines between the markers that the assembler would get wrong without saying
+# so are rejected: a backslash in front of a backslash or a double quote, and
+# long lines. POSIX awk only: no strtonum() and no 0x literals (POSIX awk reads
+# 0x7000 as 0), no /dev/stderr, so errors go to stdout. The C locale makes all
+# tools process the sources byte by byte.
 #
 # done by sy2002 in 2026 and licensed under GPL v3
 ##############################################################################

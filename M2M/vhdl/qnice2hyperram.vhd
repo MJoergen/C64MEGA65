@@ -7,24 +7,18 @@ use ieee.numeric_std_unsigned.all;
 --
 -- This module runs in the QNICE clock domain.
 --
--- CAUTION - the QNICE CPU is hard-stalled while s_qnice_wait_o is high, so a
--- lost Avalon response would freeze the whole Shell forever. That is not
--- hypothetical: the HyperRAM clock domain is reset on every press of the
--- MEGA65 reset button (hr_rst includes the core reset, see clk_m2m.vhd),
--- while the QNICE domain keeps running - a press during an in-flight access
--- drops the command or its read response. The watchdog below detects a stall
--- that lasts far beyond any legitimate HyperRAM latency and re-issues the
--- latched command. While the other domain is still in reset the retry is
--- dropped again and the watchdog simply fires again; after the reset
--- releases, the first retry completes with correct data, so the CPU never
--- observes wrong data - it just waits out the reset. (Found the hard way
--- while hardware-testing C64MEGA65 issue #93: a reset storm during drive IO
--- froze the on-screen menu.)
+-- CAUTION: The QNICE CPU is stalled while s_qnice_wait_o is high, so a lost
+-- Avalon response freezes the Shell. And it happens: every press of the reset
+-- button resets the HyperRAM clock domain (see hr_rst in clk_m2m.vhd), while
+-- QNICE keeps running, and an access in flight loses its command or its read
+-- response. So a watchdog re-issues a read that has waited far longer than
+-- any HyperRAM latency. The CPU just waits until the reset is over.
+--
+-- done by MJoergen and sy2002 in 2023 - 2026 and licensed under GPL v3
 
 entity qnice2hyperram is
    generic (
-      G_TIMEOUT_CYCLES : natural := 32768   -- roughly 0.65 ms at 50 MHz; orders of
-                                            -- magnitude above worst-case latency
+      G_TIMEOUT_CYCLES : natural := 32768   -- about 0.65 ms at 50 MHz, far above the worst-case latency
    );
    port (
       -- This is the QNICE clock
@@ -91,12 +85,9 @@ begin
             reading       <= '0';
          end if;
 
-         -- Self-healing watchdog: see the CAUTION block in the entity header.
-         -- A pending command (write_o/read_o high with waitrequest stuck) needs
-         -- no action - it stays asserted and is accepted once the other domain
-         -- returns. The dangerous shape is "reading with no pending command":
-         -- the read response was dropped, so re-issue the read (address,
-         -- byteenable and burstcount are still latched).
+         -- Watchdog (see the CAUTION above): A command that waits for waitrequest stays asserted and needs
+         -- nothing. But "reading" without a pending command means that the response was lost: re-issue the
+         -- read (address, byteenable and burstcount are still latched).
          if s_qnice_wait_o = '1' then
             if watchdog = G_TIMEOUT_CYCLES then
                watchdog <= 0;

@@ -3,31 +3,20 @@
 --
 -- Core-only polyphase filter coefficients as a QNICE-readable block RAM
 --
--- The three C64-only HDMI filter blobs used to be #included into the QNICE
--- Shell ROM, where 3 x 256 words of pure data competed with firmware for the
--- 28672-word budget (0x0000-0x6FFF; 0x7000+ is QNICE MMIO) even though the CPU
--- never executes them: they are only ever copied into the ascal polyphase RAM.
+-- The Shell ROM has only 28672 words, so the three HDMI filters that only this core uses are not
+-- in it. make_rom.sh converts them from M2M/video_filters/ into video_filters.rom, and this block
+-- RAM holds them as QNICE device C_DEV_C64_VFILTERS (read-only). _LHF_STREAM in m2m-rom.asm copies
+-- a table word by word from here into the polyphase RAM of ascal. LANCZOS2_12 and SCAN_BR_110_80
+-- stay in the Shell ROM, because LOAD_ASCAL_FLT of the framework loads them at start-up.
 --
--- They now live here instead, preloaded from video_filters.rom, which
--- CORE/m2m-rom/make_rom.sh regenerates from the framework blob sources under
--- M2M/video_filters/ on every build. The Shell reads this device through the
--- standard M2M 4K window as C_DEV_C64_VFILTERS (globals.vhd) and stages a blob
--- into RAM before handing it to M2M$LOAD_POLYPHASE - the framework routine
--- takes ordinary memory pointers and claims the 4K window for ascal itself, so
--- a device-resident blob cannot be passed to it directly.
---
--- Slot layout (the contract with HDMI_FLT_TABLE in m2m-rom.asm and with the
--- generator in make_rom.sh - do not reorder):
+-- Slot layout (a contract with the C64_FLT_* constants in m2m-rom.asm and with make_rom.sh,
+-- do not reorder):
 --
 --    slot 0, offset 0x000 : GS_Sharpness_050      ("Smooth")
---    slot 1, offset 0x100 : CRT_Sim_Composite_H   ("CRT Composite")
---    slot 2, offset 0x200 : CRT_Sim_SVideo_H      ("CRT S-Video")
+--    slot 1, offset 0x100 : CRT_Sim_Composite_H   ("CRT (Composite)")
+--    slot 2, offset 0x200 : CRT_Sim_SVideo_H      ("CRT (S-Video)")
 --
--- LANCZOS2_12 and SCAN_BR_110_80 are deliberately NOT here: they arrive
--- through M2M/rom/filters.asm and M2M/rom/gencfg.asm calls LOAD_ASCAL_FLT for
--- them at boot, so they stay in the Shell ROM while the framework is untouched.
---
--- Read-only: QNICE never writes this device.
+-- Details: doc/developers/video.md, section "How the filters are loaded"
 --
 -- done by MJoergen and sy2002 in 2026 and licensed under GPL v3
 ----------------------------------------------------------------------------------

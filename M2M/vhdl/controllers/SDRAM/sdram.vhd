@@ -7,7 +7,9 @@
 -- This module requires one clock:
 -- clk_i          : 166 MHz : This is the main clock used for the Avalon MM
 --                            interface as well as controlling the SDRAM
---                            device.
+--                            device. G_CLOCK_SPEED_MHZ tells the module the
+--                            speed. The M2M framework runs it at 100 MHz,
+--                            the HyperRAM clock.
 --
 -- Addressing scheme:
 -- Bank address   : BA0 and BA1 (i.e. 4 banks)
@@ -25,6 +27,7 @@
 -- https://www.issi.com/WW/pdf/42-45R-S_86400F-16320F.pdf
 --
 -- Created by Michael Jørgensen in 2024 (github.com/MJoergen/SDRAM).
+-- Added to C64MEGA65 by Michael Jørgensen in 2026 (GitHub issue #206).
 
 library ieee;
    use ieee.std_logic_1164.all;
@@ -40,7 +43,7 @@ entity sdram is
       G_CLOCK_SPEED_MHZ : natural
    );
    port (
-      clk_i               : in    std_logic;                     -- Main clock = 166 MHz
+      clk_i               : in    std_logic;                     -- Main clock, G_CLOCK_SPEED_MHZ
       rst_i               : in    std_logic;                     -- Synchronous reset
 
       -- Avalon Memory Map
@@ -348,7 +351,7 @@ begin
          case state is
 
             when INIT_POWER_ON_ST =>
-               -- A 100µs delay is required prior to issuing any command other than a
+               -- A 100 us delay is required prior to issuing any command other than a
                -- COMMAND INHIBIT or a NOP.
 
                if timer_cmd = 0 then

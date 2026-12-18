@@ -3,8 +3,9 @@
 --
 -- This module acts as a bridge connection between the RAM Expansion Unit of the C64
 -- and the HyperRAM device of the MEGA65.
+-- Details: doc/developers/simulated-reu.md, section "The way to the HyperRAM"
 --
--- done by MJoergen in 2023 and licensed under GPL v3
+-- done by MJoergen in 2023 - 2026 and licensed under GPL v3
 ----------------------------------------------------------------------------------
 
 library ieee;
@@ -174,6 +175,8 @@ begin
       end if;
    end process p_active;
 
+   -- The REU gets its memory slot only if the data is ready at the start of the slot.
+   -- Otherwise it waits for the slot of the next C64 cycle.
    reu_ext_cycle_o <= (reu_ext_cycle_i and active_s and active) or
                       (reu_ext_cycle_i and active_s and not reu_ext_cycle_d);
 

@@ -4,7 +4,13 @@
 -- This is a replacement for MiSTer's cartridge.v file. The reason for the replacement
 -- is that we use a different mapping from Bank Number to HyperRAM address.
 --
--- done by MJoergen in 2023 and licensed under GPL v3
+-- There is one branch per cartridge type (cart_id_i). It watches the accesses to $DExx and $DFxx and
+-- drives the bank numbers, EXROM, GAME and the I/O area. While cart_loading_i is '1', the block before
+-- the case and the branch set the start configuration of the cartridge. In a branch this has to come
+-- after its register logic, so that it wins.
+-- Details: doc/developers/simulated-cartridges.md, sections "Cartridge types" and "Freezers"
+--
+-- done by MJoergen and sy2002 in 2023 - 2026 and licensed under GPL v3
 ----------------------------------------------------------------------------------
 
 library ieee;
@@ -46,10 +52,8 @@ entity cartridge is
 
     freeze_key_i   : in    std_logic;
 
-    -- suppress_freeze_i: '1' means the NMI must fire WITHOUT triggering cart-freeze entry.
-    -- Used to model the C64 RESTORE key, which fires NMI but doesn't enter freezer mode.
-    -- Replaces MiSTer's mod_key (a separate Win-key modifier with the same semantics).
-    -- On MEGA65 it's driven directly from RESTORE.
+    -- The Restore key: '1' means the NMI fires without entering the freezer. Restore and the freeze key
+    -- share freeze_key_i. This replaces mod_key of MiSTer (a modifier key with the same meaning).
     suppress_freeze_i : in std_logic;
 
     nmi_o          : out   std_logic;
@@ -127,15 +131,10 @@ begin
           -- Action Replay v4+ - (32k 4x8k banks + 8K RAM)
           -- controlled by DE00
           --
-          -- The freeze button puts the cartridge into its freeze mode: the mode bits of $DE00 (GAME, EXROM, RAM)
-          -- are without effect until the software writes bit 6, and the button is ignored until then. The
-          -- Restore key raises nmi_o as well, but a real Action Replay does not notice that key, so it must
-          -- not lock the mode bits: with them locked, the cartridge is stuck from the first press of Restore
-          -- on, because its software sets bit 6 only when it leaves the freezer. Like freeze_crt, the lock
-          -- looks at the level of the Restore key (suppress_freeze_i) while nmi_o is set, i.e. until the CPU
-          -- acknowledges the NMI, which it does within a few cycles of the press. If the acknowledge comes
-          -- only after the key is up again (the CPU held by a long DMA, or the NMI line already low), a press
-          -- of Restore still counts as a press of the freeze button, here and in freeze_crt.
+          -- The freeze button puts the cartridge into its freeze mode: the mode bits of $DE00 (GAME,
+          -- EXROM, RAM) do nothing until the software writes bit 6, and the button is ignored until then.
+          -- The real cartridge does not see the Restore key, so Restore must not lock the mode bits
+          -- (GitHub issue #69).
           if nmi_o = '1' and suppress_freeze_i = '0' then
             allow_freeze <= '0';
           end if;
@@ -158,6 +157,7 @@ begin
                 exrom_o      <= wr_data_i(1);
                 iof_wr_ena_o <= wr_data_i(5);
                 roml_we_o    <= wr_data_i(5);
+                -- RAM on: bank_lo_o selects the bank of cartridge_ram, and we use bank 0
                 if wr_data_i(5) then
                   bank_lo_o <= (others => '0');
                 end if;

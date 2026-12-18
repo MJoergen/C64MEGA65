@@ -3,23 +3,16 @@
 --
 -- Error indication of a 1581 on the single drive LED of the MEGA65
 --
--- A 1581 has two LEDs: the activity LED (CIA PA6) and the power LED (CIA PA5).
--- The 1581 DOS reports an error by blinking the POWER LED: while an error is
--- pending (and while it retries a failing job) it toggles PA5 every 100 ms
--- (ROM 318045-02, $CE11: every tenth 10 ms tick). When the error is cleared, the
--- DOS just stops toggling and leaves the LED wherever the last toggle put it, on
--- or off. So the level of PA5 says nothing; only the toggling does.
+-- A 1581 has two LEDs: the activity LED (CIA PA6) and the power LED (CIA PA5). Its DOS reports
+-- an error by toggling the power LED every 100 ms (ROM 318045-02, $CE11), also while it retries a
+-- failing job. When the error is cleared, the DOS stops toggling and leaves the LED on or off. So
+-- the level of PA5 says nothing, only the toggling does.
 --
--- This module watches the power LED of one 1581 and tells when it blinks:
--- blink_o is '1' in the lit phases of the power LED while it blinks, and '0'
--- otherwise. "Blinking" starts with the third toggle of a row in which each
--- toggle follows the one before within G_WINDOW_CYC, and it ends when no toggle
--- arrived for G_WINDOW_CYC. One or two edges are not a blink: the drive's reset
--- forces the LED off and releases it again.
---
--- main.vhd lights the drive LED for the activity of the drives or for blink_o:
--- an error flashes the LED of an idle drive, which is the state a failed
--- command leaves the drive in. The LED of a busy drive stays lit.
+-- blink_o is '1' in the lit phases of the power LED while it blinks. A blink starts with the third
+-- toggle in a row, each within G_WINDOW_CYC of the one before, and ends when no toggle came for
+-- G_WINDOW_CYC. One or two edges are not a blink: the reset of the drive switches the LED off and on.
+-- main.vhd ORs blink_o into the drive LED, so an error flashes the LED of an idle drive.
+-- Details: doc/developers/drives.md, section "The drive LED"
 --
 -- done by sy2002 in 2026 and licensed under GPL v3
 ----------------------------------------------------------------------------------
@@ -30,8 +23,8 @@ library ieee;
 
 entity c1581_error_led is
    generic (
-      -- Two half periods of the DOS's blink (2 x 100 ms) in cycles of clk_i. The
-      -- default suits every core clock (31.4 to 32.8 MHz): 195 to 204 ms.
+      -- Two half periods of the blink (2 x 100 ms) in cycles of clk_i. The default suits
+      -- every core clock (31.4 to 32.8 MHz): 195 to 204 ms.
       G_WINDOW_CYC : natural := 6_400_000
    );
    port (

@@ -4,7 +4,7 @@
 -- MEGA65 R4 main file that contains the whole machine
 --
 -- based on C64_MiSTer by the MiSTer development team
--- port done by MJoergen and sy2002 in 2023 and licensed under GPL v3
+-- port done by MJoergen and sy2002 in 2023 - 2026 and licensed under GPL v3
 ----------------------------------------------------------------------------------
 
 library ieee;
@@ -84,7 +84,7 @@ port (
    -- I2C address 0x19
    audio_mclk_o            : out   std_logic;   -- Master Clock Input Pin,       12.288 MHz
    audio_bick_o            : out   std_logic;   -- Audio Serial Data Clock Pin,   3.072 MHz
-   audio_sdti_o            : out   std_logic;   -- Audio Serial Data Input Pin,  16-bit LSB justified
+   audio_sdti_o            : out   std_logic;   -- Audio Serial Data Input Pin,  32-bit MSB justified
    audio_lrclk_o           : out   std_logic;   -- Input Channel Clock Pin,      48.0 kHz
    audio_pdn_n_o           : out   std_logic;   -- Power-Down & Reset Pin
    audio_i2cfil_o          : out   std_logic;   -- I2C Interface Mode Select Pin
@@ -429,11 +429,11 @@ architecture synthesis of mega65_r4 is
    signal i2c_scl                : std_logic := 'H';
 
    -- Ethernet
-   signal main_eth_rx_ready      : std_logic;                     -- One-cycle strobe per received byte
-   signal main_eth_rx_valid      : std_logic;                     -- One-cycle strobe per received byte
+   signal main_eth_rx_ready      : std_logic;                     -- The core can take a byte
+   signal main_eth_rx_valid      : std_logic;                     -- A received byte waits (AXI stream)
    signal main_eth_rx_last       : std_logic;                     -- Last byte of frame
    signal main_eth_rx_data       : std_logic_vector(7 downto 0);  -- Received byte
-   signal main_eth_tx_ready      : std_logic;                     -- Pulses '1' on the byte-boundary cycle
+   signal main_eth_tx_ready      : std_logic;                     -- The TX FIFO can take a byte
    signal main_eth_tx_valid      : std_logic;                     -- Client presents a byte
    signal main_eth_tx_last       : std_logic;                     -- Client marks the last byte
    signal main_eth_tx_data       : std_logic_vector(7 downto 0);  -- Byte to transmit
@@ -503,14 +503,9 @@ begin
    dbg_io_10             <= 'Z';
    dbg_io_11             <= 'Z';
 
-   -- M2M-UPSTREAM floppy-pins (C64MEGA65 issue #244, 2026-10-17): the drive A
-   -- pins of the internal floppy connector are routed into MEGA65_Core for the
-   -- physical internal 1581: f_density/f_motora/f_selecta/f_side1/f_stepdir/
-   -- f_step, the write pins f_wdata/f_wgate and the five inputs. The core drives
-   -- f_wdata and f_wgate from physical_1581_writer; both idle high (inactive),
-   -- and WGATE opens only while, among other conditions, the write-protect tab
-   -- of the disk reads writable. Drive B stays tied inactive: the core uses
-   -- drive A only.
+   -- The pins of drive A of the internal floppy drive go to MEGA65_Core for the internal 1581
+   -- (issue #244). The write pins f_wdata and f_wgate idle high, and the core opens f_wgate only for a
+   -- disk that is not write protected. The core uses drive A only, so drive B stays inactive.
    f_motorb_o            <= '1';
    f_selectb_o           <= '1';
    joystick_5v_disable_o <= '0'; -- Enable 5V power supply to joysticks
@@ -810,15 +805,10 @@ begin
          --    m2m:   Reset the whole machine: Core and Framework
          --    core:  Only reset the core
          --
-         -- main_qnice_reset (QNICE Shell's M2M$CSR bit 0) is intentionally
-         -- routed only to the core rail: M2M$CSR_RESET is a strict subset
-         -- of a short MEGA65 reset-button press (soft-reset the C64 only,
-         -- do not disturb the AV pipeline). Putting it on the m2m rail
-         -- would assert reset_hard_i in main.vhd, mask CBM80 at $8003,
-         -- wipe cartridge_inst, and contradict the comment block at
-         -- main.vhd:1110-1114. See M2M/vhdl/QNICE/qnice.vhd:96-110,
-         -- M2M/rom/sysdef.asm:14, and the RESET SEMANTICS block in
-         -- CORE/vhdl/main.vhd for the full rationale.
+         -- The reset of the Shell (main_qnice_reset, M2M$CSR_RESET) goes only to the core rail: it is a
+         -- soft reset of the C64, like a short press of the reset button. Do not move it to the m2m rail,
+         -- there it would be a hard reset that ends cartridges and unmounts the disk images.
+         -- Details: doc/developers/clocks-and-resets.md, section "Resets from the Shell"
          main_reset_m2m_i        => main_reset_m2m  or main_rst,
          main_reset_core_i       => main_reset_core or main_qnice_reset,
          main_pause_core_i       => main_qnice_pause,
@@ -921,8 +911,7 @@ begin
          iec_srq_n_i       => iec_srq_n_i,
          iec_srq_n_o       => iec_srq_n_o,
 
-         -- M2M-UPSTREAM floppy-pins (C64MEGA65 issue #244, 2026-10-17): MEGA65
-         -- internal floppy drive (physical internal 1581, read and write)
+         -- Internal floppy drive, used as the internal 1581 (issue #244)
          f_rdata_i         => f_rdata_i,
          f_index_i         => f_index_i,
          f_track0_i        => f_track0_i,

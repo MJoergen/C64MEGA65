@@ -5,8 +5,9 @@
 ;
 ; Drive mounting logic according to MiSTers "SD" interface (see vdrives.vhd).
 ; The file vdrives.asm needs the environment of shell.asm.
+; Details: doc/developers/drives.md, section "Mounting a disk image"
 ;
-; done by sy2002 in 2022 and licensed under GPL v3
+; done by sy2002 in 2022 - 2026 and licensed under GPL v3
 ; ****************************************************************************
 
 ; ----------------------------------------------------------------------------
@@ -282,12 +283,10 @@ _VDA_C1         OR      0x0004, SR              ; set Carry
 _VDA_RET        DECRB
                 RET
 
-; Check if any virtual drive holds unsaved data, i.e. data that is in its
-; write cache but not yet on the SD card. The core may ignore a reset as long
-; as this is the case.
-;
-; A drive can only get unsaved data while HANDLE_IO serves it. So the answer
-; "no unsaved data" stays true until HANDLE_IO is called the next time.
+; Check if any virtual drive holds unsaved data (in its write cache but not
+; yet on the SD card). main.vhd ignores a soft reset as long as this is so.
+; A drive only gets unsaved data while HANDLE_IO serves it, so the answer no
+; stays true until HANDLE_IO is called the next time.
 ;
 ; Returns: Carry=1 if there is unsaved data, else Carry=0
 ;          All registers are unchanged
@@ -541,11 +540,8 @@ VD_CAD_WRITE    INCRB
 ; Input:   R8: Virtual drive number
 ;          R9: Register number
 ; Output:  R8: Value
-; CAUTION: R8 is DESTROYED, i.e. the input value (the virtual drive number) is
-;          overwritten by the return value. When iterating over all virtual
-;          drives, keep the loop counter in another register and copy it to R8
-;          before each call. (See VD_DRV_WRITE below, which in contrast to this
-;          function does leave R8 unchanged.)
+; CAUTION: R8 is overwritten (unlike in VD_DRV_WRITE), so a loop over all
+;          drives needs to keep its counter in another register
 VD_DRV_READ     INCRB
 
                 MOVE    M2M$RAMROM_DEV, R0
@@ -581,25 +577,20 @@ VD_DRV_WRITE    INCRB
 ; Next disk
 ; ----------------------------------------------------------------------------
 
-; Mount the disk image that follows the currently mounted disk image of a
-; virtual drive in the same folder.
+; Mount the disk image that follows the mounted image of a drive in its folder
 ;
-; Order and file filter are exactly the ones of the file browser: the list
-; comes from DIRBROWSE_READ with FILTER_FILES in the context CTX_MOUNT_DISKIMG
-; (the menu group id that FILTER_FILES gets in R11 is not set up: the C64
-; core does not need it for disk images). Folders are skipped and after the
-; last image the search wraps around to the first one. Images that
-; PREP_LOAD_IMAGE rejects are skipped, too. If the mounted image is not part
-; of the list of its folder, then the first image of the folder is mounted.
-; The mount itself is done by HANDLE_MOUNTING with a preselected file
-; (HM_PRESELECT), so the result equals a manual mount via the file browser,
-; and the file browser afterwards continues in this folder with the cursor
-; on the new image.
+; Order and filter are the ones of the file browser (DIRBROWSE_READ with
+; FILTER_FILES in the context CTX_MOUNT_DISKIMG; the menu group id in R11 of
+; FILTER_FILES is not set up, the C64 core does not need it). After the last
+; image it starts again at the first one, and images that PREP_LOAD_IMAGE
+; rejects are skipped. If the mounted image is not in the list, the first
+; image of the folder is mounted. HANDLE_MOUNTING mounts it as a preselected
+; file (HM_PRESELECT), so afterwards the file browser continues in this folder
+; with the cursor on the new image.
 ;
-; Needs to run inside an options menu session (HANDLE_MOUNTING uses OPTM_SET)
-; with OPTM_DIRECT set and the OSM hidden. While the image is loading, the
-; full-screen window shows the progress bar; the OSM is hidden again when
-; VD_NEXT_DISK returns. HANDLE_IO is not polled meanwhile.
+; Needs to run in an invisible options menu session (OPTM_DIRECT set, OSM
+; hidden), because HANDLE_MOUNTING uses OPTM_SET. The full-screen window shows
+; the progress bar while loading. HANDLE_IO is not called meanwhile.
 ;
 ; Input:
 ;   R8: Virtual drive number
@@ -673,11 +664,10 @@ _VDNX_READ      MOVE    R3, @R1                 ; change to the folder
                 RSUB    DIRBROWSE_READ, 1       ; R10: list, R11: status
                 MOVE    R10, R5                 ; R5: sorted directory list
 
-                ; The list replaced the one of the file browser: Make it the
-                ; state of the file browser for this drive, as if the user had
-                ; browsed to this folder: one cursor position (0) per folder
-                ; level on the browser stack. Without a usable list, reset
-                ; the file browser instead.
+                ; The list replaced the one of the file browser: make it the
+                ; browser state of this drive, as if the user had browsed here
+                ; (cursor 0 on each folder level of the browser stack).
+                ; Without a usable list, reset the file browser instead.
                 RSUB    FB_RE_INIT, 1
                 MOVE    4, R6                   ; status: folder not readable
                 CMP     2, R11                  ; incomplete list: use it

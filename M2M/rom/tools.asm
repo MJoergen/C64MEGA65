@@ -3,7 +3,7 @@
 ;
 ; Miscellaneous tools and helper functions
 ;
-; done by sy2002 in 2023 and licensed under GPL v3
+; done by sy2002 in 2023 - 2026 and licensed under GPL v3
 ; ****************************************************************************
 
 ; ----------------------------------------------------------------------------
@@ -31,7 +31,7 @@ M2M$CHK_EXT     INCRB
                 ; is the extension actually at the end of the string?
                 ; we add the length of the extension to the position where
                 ; we found the extension and check, if we reach the end of
-                ; the soruce string
+                ; the source string
                 MOVE    R9, R8
                 SYSCALL(strlen, 1)
                 ADD     R9, R10
@@ -53,7 +53,7 @@ _M2M$CHK_EX_RET MOVE    R0, R8                  ; restore R8..R10
 ; M2M$RPL_S
 ; 
 ; Replaces the first instance of %s in a string by another string. There needs
-; to be at least one occurance of %s in the string otherwise fatal. If the
+; to be at least one occurrence of %s in the string otherwise fatal. If the
 ; resulting string (Target string including %s) is longer than R11 then the
 ; resulting string is shortened using FN_ELLIPSIS. The memory region specified
 ; by the target string needs to be large enough to actually hold it.
@@ -193,7 +193,7 @@ _M2M$GOSSTTNG   INCRB
                 RBRA    _M2M$GOSSTTNG_1, N      ; yes: proceed
                 MOVE    R8, R9                  ; no: fatal
                 CMP     0, R10                  ; get?
-                RBRA    _M2M$GOSSTTNG_0, Z      ; yes: output error fot get
+                RBRA    _M2M$GOSSTTNG_0, Z      ; yes: output error for get
                 MOVE    ERR_FATAL_TS, R8        ; no: output error for set
                 RBRA    FATAL, 1
 _M2M$GOSSTTNG_0 MOVE    ERR_FATAL_TG, R8
@@ -452,21 +452,16 @@ _PRINTSLF_RET   RSUB    STRROM$CLOSE, 1
                 RET
 
 ; ----------------------------------------------------------------------------
-; M2M$LOAD_POLYPHASE  Load a (horizontal, vertical) filter pair into the
-;                    ascal polyphase coefficient RAM. ASCAL_FILTER_LEN
-;                    (= 0x100) words are copied into the H slot at
-;                    M2M$ASCAL_PP_HORIZ and another 0x100 words into the V
-;                    slot at M2M$ASCAL_PP_VERT, through QNICE device
-;                    M2M$ASCAL_PPHASE.
+; M2M$LOAD_POLYPHASE
 ;
-;                    Safe to call at boot or at runtime from a core OSM
-;                    callback. Does NOT touch ascal mode bits, does NOT reset
-;                    the core. The 256-word filter blob format is documented
-;                    in M2M/video_filters/README.md.
+; Copies a pair of filter tables (ASCAL_FILTER_LEN = 256 words each) into the
+; polyphase RAM of ascal. It does not change the mode of ascal, so it can be
+; called at any time. Afterwards the device M2M$ASCAL_PPHASE stays selected.
+; The format of the tables: M2M/video_filters/README.md
 ;
-; Input:  R8 = pointer to a 256-word horizontal coefficient table
-;         R9 = pointer to a 256-word vertical   coefficient table
-; Output: -
+; Input:  R8: pointer to the horizontal table
+;         R9: pointer to the vertical table
+; Output: None
 ; ----------------------------------------------------------------------------
 
 M2M$LOAD_POLYPHASE  SYSCALL(enter, 1)
@@ -479,13 +474,13 @@ M2M$LOAD_POLYPHASE  SYSCALL(enter, 1)
 
                 MOVE    ASCAL_FILTER_LEN, R10
 
-                ; copy horizontal filter (R8 already = H label) to PP_HORIZ
+                ; copy horizontal filter (R8) to PP_HORIZ
                 MOVE    R9, R0                  ; stash V pointer
                 MOVE    M2M$RAMROM_DATA, R9
                 ADD     M2M$ASCAL_PP_HORIZ, R9
                 SYSCALL(memcpy, 1)
 
-                ; copy vertical filter (R0 = stashed V label) to PP_VERT.
+                ; copy vertical filter (now in R0) to PP_VERT
                 MOVE    R0, R8
                 MOVE    M2M$RAMROM_DATA, R9
                 ADD     M2M$ASCAL_PP_VERT, R9

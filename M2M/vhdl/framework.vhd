@@ -3,7 +3,11 @@
 --
 -- Hardware Abstraction Layer to simplify mega65.vhd
 --
--- MiSTer2MEGA65 done by sy2002 and MJoergen in 2023 and licensed under GPL v3
+-- The board top instantiates it next to the core. It contains QNICE and the Shell, keyboard, joystick
+-- ports, reset manager, video and audio pipeline, HyperRAM and SDRAM, I2C, Ethernet, and the clock domain
+-- crossings between QNICE and the core. Overview: doc/developers/architecture.md, section "The layers"
+--
+-- MiSTer2MEGA65 done by sy2002 and MJoergen in 2023 - 2026 and licensed under GPL v3
 ----------------------------------------------------------------------------------
 
 library ieee;
@@ -307,9 +311,9 @@ signal qnice_clk              : std_logic;               -- QNICE main clock @ 5
 signal hr_clk                 : std_logic;               -- HyperRAM @ 100 MHz
 signal hr_clk_del             : std_logic;               -- HyperRAM @ 100 MHz phase delayed
 signal hr_delay_refclk        : std_logic;               -- HyperRAM @ 200 MHz
-signal audio_clk              : std_logic;               -- Audio clock @ 60 MHz
-signal tmds_clk               : std_logic;               -- HDMI pixel clock at 5x speed for TMDS @ 371.25 MHz
-signal hdmi_clk               : std_logic;               -- HDMI pixel clock at normal speed @ 74.25 MHz
+signal audio_clk              : std_logic;               -- Audio clock @ 12.288 MHz
+signal tmds_clk               : std_logic;               -- HDMI pixel clock at 5x speed for TMDS
+signal hdmi_clk               : std_logic;               -- HDMI pixel clock, 25.2 to 74.444 MHz
 signal sys_pps                : std_logic;               -- One pulse per second
 
 signal qnice_rst              : std_logic;
@@ -376,13 +380,13 @@ signal qnice_vdmax            : std_logic_vector(11 downto 0);
 signal qnice_clk_sel          : std_logic_vector( 3 downto 0);
 
 signal qnice_h_pixels         : std_logic_vector(11 downto 0); -- horizontal visible display width in pixels
-signal qnice_v_pixels         : std_logic_vector(11 downto 0); -- horizontal visible display width in pixels
+signal qnice_v_pixels         : std_logic_vector(11 downto 0); -- vertical visible display height in lines
 signal qnice_h_pulse          : std_logic_vector(11 downto 0); -- horizontal sync pulse width in pixels
 signal qnice_h_bp             : std_logic_vector(11 downto 0); -- horizontal back porch width in pixels
 signal qnice_h_fp             : std_logic_vector(11 downto 0); -- horizontal front porch width in pixels
-signal qnice_v_pulse          : std_logic_vector(11 downto 0); -- horizontal sync pulse width in pixels
-signal qnice_v_bp             : std_logic_vector(11 downto 0); -- horizontal back porch width in pixels
-signal qnice_v_fp             : std_logic_vector(11 downto 0); -- horizontal front porch width in pixels
+signal qnice_v_pulse          : std_logic_vector(11 downto 0); -- vertical sync pulse width in lines
+signal qnice_v_bp             : std_logic_vector(11 downto 0); -- vertical back porch width in lines
+signal qnice_v_fp             : std_logic_vector(11 downto 0); -- vertical front porch width in lines
 signal qnice_h_freq           : std_logic_vector(15 downto 0); -- horizontal sync frequency
 
 -- m2m_keyb output for the firmware and the Shell; see also sysdef.asm
@@ -649,8 +653,8 @@ begin
       ); -- i_joy_debouncer
 
 
-   -- M2M keyboard driver: key_* for the core's keyboard mapping and capslock_n_o for the core, qnice_* for the firmware/Shell,
-   -- and mega_key_n_o (the MEGA key) for the right click of Amiga mice in i_joy_debouncer
+   -- M2M keyboard driver: key_* and capslock_n_o for the core, qnice_* for the firmware/Shell,
+   -- mega_key_n_o for the right click of Amiga mice in i_joy_debouncer
    i_m2m_keyb : entity work.m2m_keyb
       port map (
          clk_main_i           => main_clk_i,
@@ -863,9 +867,9 @@ begin
          dest_out(838 downto 774)   => main_rtc_o
       ); -- i_qnice2main
 
-   -- Clock domain crossing: QNICE to CORE, the four paddle values (issue #193). They change together
-   -- once per measuring cycle; cdc_stable takes a value over only when two consecutive samples are
-   -- equal, so the core never sees a mix of bits from before and after a change.
+   -- Clock domain crossing: QNICE to CORE, the four paddle values (issue #193). cdc_stable takes a value
+   -- only when two samples in a row are equal, so the core never sees a mix of old and new bits.
+   -- CORE.xdc limits the skew of these paths with set_bus_skew.
    i_qnice2main_paddles: entity work.cdc_stable
       generic map (
          G_REGISTER_SRC => true,

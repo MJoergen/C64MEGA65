@@ -1,6 +1,19 @@
 #!/usr/bin/env bash
 
 ##############################################################################
+# Commodore 64 for MEGA65: build the firmware of QNICE
+#
+# Generates the files that bring constants of the VHDL into the firmware
+# (osm_const.asm, globals.asm, shell_fhandles.asm, shell_fh_ptrs.asm) and the
+# video filter ROM, then assembles m2m-rom.asm into m2m-rom.rom (firmware ROM)
+# and m2m-strings.rom (string ROM). Run it in this folder. Vivado runs it
+# before every synthesis (synth_pre.tcl).
+# Details: doc/developers/firmware.md, section "How the firmware is built"
+#
+# done by MJoergen and sy2002 in 2021 - 2026 and licensed under GPL v3
+##############################################################################
+
+##############################################################################
 # Check if qasm is available
 ##############################################################################
 
@@ -75,9 +88,8 @@ awk '/constant C_VDNUM/ {gsub(/.*:=|;.*/, "", $0); split($0, a, " "); val=a[1]; 
 awk '/constant C_CRTROMS_MAN_NUM/ {gsub(/.*:=|;.*/, "", $0); split($0, a, " "); val=a[1]; if (val+0 == 0) val=1; printf("CRTROM_MAN_MAX              .EQU %s\n", val)}' ../vhdl/globals.vhd >> globals.asm
 awk '/constant C_CRTROMS_AUTO_NUM/ {gsub(/.*:=|;.*/, "", $0); split($0, a, " "); val=a[1]; if (val+0 == 0) val=1; printf("CRTROM_AUT_MAX              .EQU %s\n", val)}' ../vhdl/globals.vhd >> globals.asm
 
-# Export the .crt size ceiling = C_CRT_MAX_SIZE = (C_HMAP_CRT_GUARD - C_HMAP_CRT) windows
-# * 8 KB, so the Shell (PREP_LOAD_IMAGE) enforces exactly the SIMCRT-pool size and can never
-# drift from the HyperRAM map in globals.vhd when it is retuned.
+# The largest .crt that PREP_LOAD_IMAGE accepts: the size of the SIMCRT area of the HyperRAM,
+# (C_HMAP_CRT_GUARD - C_HMAP_CRT) * 8 kB, the same as C_CRT_MAX_SIZE of globals.vhd
 crt_base=$(awk '/constant C_HMAP_CRT / {gsub(/.*:= *x"|".*/, "", $0); print $0}' ../vhdl/globals.vhd)
 crt_top=$(awk '/constant C_HMAP_CRT_GUARD / {gsub(/.*:= *x"|".*/, "", $0); print $0}' ../vhdl/globals.vhd)
 crt_max=$(( (0x${crt_top} - 0x${crt_base}) * 8192 ))
@@ -157,22 +169,15 @@ print_file_handles "HNDL_RM_FILES" "HANDLE_RM_FILE" $crtrom_man_max
 ##############################################################################
 # C64 specific: Generate ../vhdl/video_filters.rom
 #
-# The core-only polyphase coefficient blobs used to be #included into the Shell
-# ROM, where 3 x 256 words of pure data ate into the 28672-word budget even
-# though the CPU never executes them: they are only ever copied into the ascal
-# polyphase RAM. They now live in a block RAM (../vhdl/video_filters.vhd) that
-# QNICE reads as device C_DEV_C64_VFILTERS.
+# Three tables of HDMI filter coefficients (256 words each) that only this core
+# uses. QNICE never executes them, it only copies them into ascal, so they live
+# in a block RAM (../vhdl/video_filters.vhd, device C_DEV_C64_VFILTERS) and not
+# in the Shell ROM. The format is the one of qasm2rom: 16 binary digits per
+# line. LANCZOS2_12 and SCAN_BR_110_80 stay in the Shell ROM, because
+# LOAD_ASCAL_FLT (M2M/rom/filters.asm) needs them.
 #
-# The blob sources stay at framework level; this only re-serializes them into
-# the 16-binary-digits-per-line format that qasm2rom produces and that
-# M2M/QNICE/vhdl/block_rom.vhd + M2M/vhdl/2port2clk_ram.vhd read back.
-#
-# LANCZOS2_12 and SCAN_BR_110_80 are NOT here: they come in through
-# M2M/rom/filters.asm and M2M/rom/gencfg.asm calls LOAD_ASCAL_FLT for them, so
-# they have to stay in the Shell ROM as long as the framework is untouched.
-#
-# Slot order is the contract with HDMI_FLT_TABLE in m2m-rom.asm - do not
-# reorder without changing the C64_FLT_* constants there.
+# The order of the slots is the contract with the C64_FLT_* constants of
+# HDMI_FLT_TABLE in m2m-rom.asm: do not change one without the other.
 ##############################################################################
 
 VFILTER_ROM=../vhdl/video_filters.rom
@@ -188,9 +193,8 @@ for f in $VFILTER_SRC; do
         rm -f "$VFILTER_ROM"
         exit 1
     fi
-    # Portability: no strtonum() and no 0x literals -- both are gawk extensions
-    # and POSIX awk silently evaluates 0x0100 as 0. Errors go to stdout because
-    # /dev/stderr is not guaranteed. CRLF tolerated.
+    # No strtonum() and no 0x literals: both are gawk extensions, and POSIX awk
+    # reads 0x0100 as 0. Errors go to stdout, /dev/stderr may not exist.
     if ! awk '
     function hex(s,   i, c, v, d) {
         v = 0; s = toupper(s); sub(/^0X/, "", s)
@@ -227,8 +231,7 @@ for f in $VFILTER_SRC; do
         if (err != "")    { print "ERROR: " err; exit 1 }
         if (words != 256) { print "ERROR: expected 256 coefficients, found " words + 0; exit 1 }
     }' "$f" > "$VFILTER_ROM.tmp"; then
-        # the awk diagnostics land on ITS stdout, so they are in the temp file:
-        # print them instead of appending them to the ROM image and losing them
+        # the errors of awk went into the temp file: show them
         cat "$VFILTER_ROM.tmp"
         echo "ERROR: cannot serialize video filter $f."
         rm -f "$VFILTER_ROM" "$VFILTER_ROM.tmp"
@@ -259,16 +262,12 @@ echo "Video filter ROM: ${VFILTER_WORDS} words in ${VFILTER_SLOT} slots."
 #                    sources, i.e. before they are placed in the string ROM
 #
 # The strings between the marker comments ";STRROM_BEGIN" and ";STRROM_END" in
-# the firmware sources are not assembled into the firmware ROM: they are stored
-# in the string ROM, a block RAM that QNICE reads as the device M2M$STRROM. The
-# concept is described in ../../M2M/rom/strrom.asm and the build steps in
-# ../../M2M/tools/asm_strrom.sh, which is used here instead of the "asm"
-# wrapper of QNICE.
+# the firmware sources go into the string ROM (device M2M$STRROM) instead, see
+# ../../M2M/rom/strrom.asm and ../../M2M/tools/asm_strrom.sh, which is used here
+# instead of the "asm" wrapper of QNICE.
 #
 # The string ROM holds 2 ** C_STRROM_ADDR_WIDTH characters. The constant is
-# defined next to the block RAM in ../../M2M/vhdl/qnice_wrapper.vhd and is
-# read from there, so that m2m-strings.rom always has the size of the block
-# RAM.
+# read from ../../M2M/vhdl/qnice_wrapper.vhd, next to the block RAM.
 ##############################################################################
 
 STRROM_VHDL=../../M2M/vhdl/qnice_wrapper.vhd
@@ -297,35 +296,22 @@ fi
 ##############################################################################
 # Trim the variables off the ROM image and guard the Shell-ROM budget.
 #
-# QNICE reserves 0x7000-0x7FFF for memory-mapped I/O, so the usable ROM is
-# 0x0000-0x6FFF = 28672 words. The assembler does NOT check this; an overflow
-# would otherwise fail obscurely later (in Vivado).
+# The ROM is 0x0000-0x6FFF = 28672 words, 0x7000 and up is I/O. The assembler
+# does not check this, and an overflow would only fail later in Vivado.
 #
-# qasm2rom serializes every word of the .out file in source order and ignores
-# addresses, so the words that ".ORG 0x8000" and ".ORG 0xFEE0" reserve for the
-# variables get appended to the ROM image as zero words. They land at ROM
-# addresses the CPU can never read, but they inflate the image and made a plain
-# "wc -l" report a full ROM ~600 words too early.
+# qasm2rom writes every word of m2m-rom.out in source order and ignores the
+# addresses, so the variables behind ".ORG 0x8000" and ".ORG 0xFEE0" end up as
+# zero words at the end of the image. Line N of m2m-rom.rom is ROM address
+# N - 1 (M2M/QNICE/vhdl/block_rom.vhd), so the ROM image is the leading run of
+# .out records whose address equals their line number minus one. Everything
+# after it has to be a variable (address >= 0x7000), else we stop.
 #
-# m2m-rom.rom line N holds the word of m2m-rom.out line N, and BROM (see
-# M2M/QNICE/vhdl/block_rom.vhd) loads file line N into ROM address N. So inside
-# the ROM the address of a record always equals its line number minus one, and
-# the ROM image is exactly the leading run of .out records for which that holds.
-# Everything after that run has to be a variable (address >= 0x7000); anything
-# else means the source layout changed in a way qasm2rom cannot serialize
-# correctly at all, so fail loudly instead of truncating something real.
-#
-# The listing knows the same number independently: END_OF_ROM is by convention
-# the last ROM item, directly before the variables. Cross-checking both catches
-# a module that was accidentally included after that marker -- which would also
-# silently corrupt the free-ROM figure that the Shell logs at boot (it computes
-# M2M$RAMROM_DATA - END_OF_ROM).
+# END_OF_ROM, the last ROM label, has to give the same size. If not, a module
+# was included behind it, and the free ROM that the Shell logs would be wrong.
 ##############################################################################
 ROM_MAX_WORDS=28672
 
-# asm_strrom.sh deletes m2m-rom.rom up front and only regenerates it on success,
-# so a missing .rom (or a non-zero exit) means assembly failed -- fail the build
-# loudly instead of silently skipping the size guard and exiting 0.
+# asm_strrom.sh writes m2m-rom.rom only on success
 if [ "$ASM_RC" -ne 0 ] || [ ! -f m2m-rom.rom ] || [ ! -f m2m-strings.rom ]; then
     echo "ERROR: assembling m2m-rom.asm failed (exit code ${ASM_RC}); m2m-rom.rom was not produced."
     rm -f m2m-rom.rom m2m-strings.rom
@@ -347,9 +333,7 @@ case "$(head -n 1 m2m-rom.out)" in
 esac
 
 # The ROM image size, derived from the addresses that qasm2rom serialized.
-# Portability: no strtonum() and no 0x literals -- both are gawk extensions and
-# POSIX awk silently evaluates 0x7000 as 0. No /dev/stderr either, so errors are
-# printed on stdout and echoed by the caller. Tolerates CRLF line endings.
+# Plain POSIX awk as above; errors are printed on stdout and echoed below.
 if ! ROM_WORDS=$(awk '
 function hex(s,   i, c, v, d) {
     v = 0; s = toupper(s); sub(/^0X/, "", s)

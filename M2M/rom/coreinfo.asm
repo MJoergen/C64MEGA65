@@ -3,7 +3,7 @@
 ;
 ; Log information about the core to the serial terminal
 ;
-; done by sy2002 in 2023 and licensed under GPL v3
+; done by sy2002 in 2023 - 2026 and licensed under GPL v3
 ; ****************************************************************************
 
 ; Log the core name from config.vhd
@@ -233,7 +233,7 @@ _LOG_CRENFO_R2  SYSCALL(leave, 1)
 ; They also conveniently output info about the general QNICE memory status
 ;
 ; LOG_HEAP 1: R9: Utilization of the menu heap
-; LOG_HEAP 2: 10: Utilization of the OPTM heap
+; LOG_HEAP 2: R10: Utilization of the OPTM heap
 LOG_HEAP1       SYSCALL(enter, 1)
 
                 ; Skip if already shown

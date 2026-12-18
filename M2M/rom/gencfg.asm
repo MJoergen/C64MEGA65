@@ -6,16 +6,16 @@
 ; The behavior can be configured in config.vhd; see also the documentation
 ; written there. The file gencfg.asm needs the environment of shell.asm.
 ;
-; done by sy2002 in 2022 and licensed under GPL v3
+; done by sy2002 in 2022 - 2026 and licensed under GPL v3
 ; ****************************************************************************
 
 ; ----------------------------------------------------------------------------
 ; Reset / Pause handling of the core
 ; ----------------------------------------------------------------------------
 
-; Meant to be executed when the Shell firmware starts:
-; Check, if the core is meant to be put in reset and/or pause and if a certain
-; amount of cycles shall be wasted while the system stays in reset
+; Meant to be executed when the Shell firmware starts: Connect keyboard and
+; joysticks as configured in config.vhd, keep the core in reset for
+; RESET_COUNTER loops of QNICE, then release the reset and set up ascal
 RP_SYSTEM_START INCRB
 
                 MOVE    M2M$RAMROM_DEV, R0      ; select config.vhd device
@@ -23,9 +23,7 @@ RP_SYSTEM_START INCRB
                 MOVE    M2M$RAMROM_4KWIN, R0    ; choose Reset/Pause handling
                 MOVE    M2M$CFG_GENERAL, @R0
 
-                MOVE    M2M$CSR, R7             ; R7: control and status register;
-                                                ; was uninitialized before and only
-                                                ; worked by register-bank residue
+                MOVE    M2M$CSR, R7             ; R7: control and status register
 
                 ; The QNICE CSR is in a sophisticated state when we arrive
                 ; here, and the core is in RESET state.
@@ -35,7 +33,7 @@ RP_SYSTEM_START INCRB
                 MOVE    M2M$CFG_RP_KB_RST, R1
                 CMP     0, @R1
                 RBRA    _RP_JK_1, Z
-                OR      M2M$CSR_KBD, @R7        ; keyoard on
+                OR      M2M$CSR_KBD, @R7        ; keyboard on
 _RP_JK_1        MOVE    M2M$CFG_RP_J1_RST, R1
                 CMP     0, @R1
                 RBRA    _RP_JK_2, Z
@@ -118,7 +116,7 @@ RP_OPTM_START   INCRB
                 MOVE    M2M$CFG_RP_KB_OSD, R1
                 CMP     0, @R1
                 RBRA    _RP_OS_1, Z
-                OR      M2M$CSR_KBD, @R7        ; keyoard on
+                OR      M2M$CSR_KBD, @R7        ; keyboard on
 _RP_OS_1        MOVE    M2M$CFG_RP_J1_OSD, R1
                 CMP     0, @R1
                 RBRA    _RP_OS_2, Z

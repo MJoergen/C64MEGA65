@@ -1,23 +1,22 @@
 -------------------------------------------------------------------------------
--- physical_1581_mfm_gaps_to_bits.vhd
+-- Commodore 64 for MEGA65
 --
--- DD-MFM read pipeline, stage 3 of 4: gap class -> decoded DATA bit(s) + A1 sync.
---   The decoded data bit(s) per gap depend on the previous emitted bit and the
---   gap class (see the case table below). The A1 missing-clock sync (raw 0x4489)
---   is detected when the four most-recent quantised gaps equal "10011001"
---   (2.0, 1.5, 2.0, 1.5): sync_o pulses, the pending bit queue is flushed, and
---   last_bit is forced to '1' (A1 ends in a 1).
+-- Internal 1581, MFM read chain, stage 3 of 4: gap class -> data bits.
+-- Each gap gives one or two data bits, depending on the gap class and on the
+-- last bit (the case table below). The classes from the quantiser, in
+-- half-cells of 2 us: "00" short = 2, "01" medium = 3, "10" long = 4.
+--
+-- The last four classes long, medium, long, medium are the tail of the A1 sync
+-- mark (raw word 0x4489): sync_o pulses, the queued bits are dropped and the
+-- last bit becomes 1, because 0xA1 ends with a 1.
+-- Details: doc/developers/the-1581-book.md, section "From gaps to bytes"
 --
 -- Adapted from mega65-core src/vhdl/mfm_gaps_to_bits.vhdl @ a9158930
---   (Paul Gardner-Stephen / MEGA65, LGPLv3). Changes: removed report/
---   debugtools/TextIO; renamed ports to the project _i/_o convention; added an
---   explicit synchronous reset. DEVIATION FROM UPSTREAM ALGORITHM: an invalid
---   gap class ("11") now drops lock -- it clears recent_gaps and the bit queue
---   instead of silently emitting no bits -- so a loss-of-lock cannot leave a
---   stale partial sync pattern in recent_gaps. The bit-emission table and the
---   sync detection are otherwise kept bit-for-bit.
---
--- C64MEGA65 project.
+--   (Paul Gardner-Stephen / MEGA65, LGPLv3). Our changes: no report/TextIO,
+--   ports renamed to _i/_o, synchronous reset, and an invalid gap ("11")
+--   clears the history and the queued bits, so that a loss of lock cannot
+--   leave half a sync pattern behind.
+-- done by sy2002 in 2026 and licensed under GPL v3
 -------------------------------------------------------------------------------
 library ieee;
 use ieee.std_logic_1164.all;
@@ -39,7 +38,7 @@ end entity physical_1581_mfm_gaps_to_bits;
 architecture rtl of physical_1581_mfm_gaps_to_bits is
   signal last_bit       : std_logic := '0';
   signal check_sync     : std_logic := '0';
-  -- Last four quantised gaps; A1 sync == 2.0,1.5,2.0,1.5 = "10011001".
+  -- Last four gap classes; the A1 sync is long, medium, long, medium = "10011001".
   signal recent_gaps    : unsigned(7 downto 0) := (others => '0');
   constant sync_gaps    : unsigned(7 downto 0) := "10011001";
   signal bit_queue      : std_logic_vector(1 downto 0) := "00";
@@ -81,17 +80,17 @@ begin
             state(2)          := last_bit;
             state(1 downto 0) := gap_class_i;
             case state is
-              when "000" =>            -- last 0, 1.0 -> 0
+              when "000" =>            -- last 0, short  -> 0
                 bit_queue <= "00"; bits_queued <= 1;
-              when "100" =>            -- last 1, 1.0 -> 1
+              when "100" =>            -- last 1, short  -> 1
                 bit_queue <= "11"; bits_queued <= 1;
-              when "001" =>            -- last 0, 1.5 -> 1
+              when "001" =>            -- last 0, medium -> 1
                 bit_queue <= "11"; bits_queued <= 1;
-              when "101" =>            -- last 1, 1.5 -> 00
+              when "101" =>            -- last 1, medium -> 00
                 bit_queue <= "00"; bits_queued <= 2;
-              when "010" =>            -- last 0, 2.0 -> 01
+              when "010" =>            -- last 0, long   -> 01
                 bit_queue <= "01"; bits_queued <= 2;
-              when "110" =>            -- last 1, 2.0 -> 01
+              when "110" =>            -- last 1, long   -> 01
                 bit_queue <= "01"; bits_queued <= 2;
               when others =>
                 bits_queued <= 0;

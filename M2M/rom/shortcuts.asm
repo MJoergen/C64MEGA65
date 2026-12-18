@@ -16,19 +16,21 @@
 ; Routines that the core can use in SC_KEY:
 ;
 ; SC$PRESS      Selects a menu line without showing the menu: the real menu
-;               engine (OPTM_RUN) runs invisibly and receives the key Return on
-;               the first line of the given menu group. Every callback and
-;               every safety mechanism of the menu runs exactly as if the user
-;               had opened the menu and selected the line (file browser,
-;               mounting, loading, saving the settings, ...).
+;               engine (OPTM_RUN) runs invisibly and gets the key Return on
+;               the first line of the given menu group. So every callback runs
+;               as if the user had selected the line (file browser, mounting,
+;               loading, saving the settings, ...).
 ; SC$SESSION    Runs a routine inside such an invisible menu session, for
-;               actions that need the data structures of the menu but no menu
-;               line (e.g. "next disk"). The routine can use SC$PRESS_IN.
+;               actions that need the menu but no menu line, for example
+;               "next disk". The routine can use SC$PRESS_IN.
 ; SC$TOAST      Shows a one-line message for one second while the core keeps
 ;               running: keyboard and joysticks stay connected to the core.
 ; SC$SAVE_LATER Saves the settings about three seconds after the last change
-;               that a shortcut made while the OSM was closed (the regular
-;               saving in HELP_MENU only notices changes made in the menu).
+;               that a shortcut made while the OSM was closed (HELP_MENU only
+;               saves changes made in the menu).
+;
+; Details: doc/developers/menu.md,
+; section "Keyboard shortcuts run the menu invisibly"
 ;
 ; done by sy2002 in 2026 and licensed under GPL v3
 ; ****************************************************************************
@@ -180,15 +182,13 @@ SC$PRESS        INCRB
 ; ----------------------------------------------------------------------------
 ; SC$SESSION: Run a routine inside an invisible menu session
 ;
-; HELP_MENU builds all data structures of the menu as if the user had pressed
-; Help, then calls the routine instead of running the interactive menu and
-; finally saves the settings and reconnects keyboard and joysticks to the
-; core, as when the user closes the menu. The menu window is never shown, only
-; a file browser or an error window that the routine might open. The waiting
-; time of 333 ms before the reconnect, which keeps the last key that the user
-; pressed in the menu away from the core, is only spent if the session read a
-; key of the user (HM_KEYREAD in shell_vars.asm): the keys F9 to F14
-; themselves are not part of the C64 keyboard.
+; HELP_MENU builds the menu as if the user had pressed Help, but calls the
+; routine instead of the interactive menu. Then it saves the settings and
+; connects keyboard and joysticks to the core again, as when the user closes
+; the menu. Only a file browser or a window that the routine opens is visible.
+; The 333 ms before the keyboard is connected again keep the last key of the
+; user away from the core. They are only spent if the session read a key
+; (HM_KEYREAD in shell_vars.asm): F9 to F14 are not keys of the C64.
 ;
 ; Input:  R8: address of the routine; it gets R9 (below) in R8, returns its
 ;             result in R8 and may use SC$PRESS_IN

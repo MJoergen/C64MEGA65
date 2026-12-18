@@ -20,7 +20,7 @@
 ; This solution is not (Q)NICE - so with QNICE V1.7 we should find a more
 ; elegant solution that works without QNICE Monitor code hacking.
 ;
-; done by sy2002 in 2021 and licensed under GPL v3
+; done by sy2002 in 2021 - 2026 and licensed under GPL v3
 ; ****************************************************************************
 
 ;;

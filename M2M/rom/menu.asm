@@ -4,11 +4,12 @@
 ; Options Menu
 ;
 ; The Options menu is a reusable and self-contained component that consists of
-; this file and the file menu_vars.asm. It can be used independently from the
-; Shell either in other M2M projects such as an alternative to the Shell or
-; completely independent from M2M.
+; this file, menu_struct.asm and optm_deps.asm (both included at the end) and
+; menu_vars.asm. It can be used independently from the Shell either in other
+; M2M projects such as an alternative to the Shell or completely independent
+; from M2M. How the menu works as a whole: doc/developers/menu.md
 ;
-; done by sy2002 in 2023 and licensed under GPL v3
+; done by sy2002 in 2023 - 2026 and licensed under GPL v3
 ; ****************************************************************************
 
 ; ----------------------------------------------------------------------------
@@ -177,9 +178,8 @@ OPTM_IR_STDSEL  .EQU 17
 ; array of 0s and 1s to define horizontal separator lines
 OPTM_IR_LINES   .EQU 18
 
-; pointer to the resolved per-line dependency array (see optm_deps.asm); 0
-; means the dependency feature is off (old config.vhd or no OPTM_DEP tags),
-; in which case every line is unconditionally visible
+; pointer to the resolved dependency array (see optm_deps.asm); 0 means that
+; there are no dependencies and every line is visible
 OPTM_IR_DEPS    .EQU 19
 
 ; size of initialization record in words
@@ -399,16 +399,9 @@ _OPTM_HM_1A     CMP     '%', @R0                ; search for "%s"
                 ADD     1, R0                   ; skip character
                 CMP     's', @R0                ; "%s" found?
                 RBRA    _OPTM_HM_0, !Z          ; no: re-examine the current
-                                                ; character instead of
-                                                ; skipping it: if a percent
-                                                ; sign is the last character
-                                                ; of a menu item, then the
-                                                ; backslash of the \n that
-                                                ; follows it must still be
-                                                ; seen by the newline check
-                                                ; above, otherwise the menu
-                                                ; item counter runs out of
-                                                ; sync for all further items
+                                                ; char.: after a "%" at the
+                                                ; end of an item the newline
+                                                ; check must still see the \n
                 ADD     1, R0                   ; skip character
 
                 ; respect (sub)menu structure: skip invisible items by
@@ -629,18 +622,14 @@ OPTM_RUN        SYSCALL(enter, 1)
                 MOVE    R9, @--SP               ; size of (sub)men at (SP+0)
                 MOVE    OPTM_STRUCT, R7         ; remember pointer to struct.
                 MOVE    SP, @R7
-                MOVE    OPTM_FOREGROUND, R7     ; the menu now owns the surface
+                MOVE    OPTM_FOREGROUND, R7     ; the menu owns the screen now
                 MOVE    1, @R7
 
-                ; Normalize the initial cursor position: since dependency
-                ; format 2 a dependent line may be selectable (e.g. the mount
-                ; lines of C64MEGA65 issue #93, one of which carries the
-                ; OPTM_G_START flag), so the entry position can be hidden when
-                ; its mother selection changed. A hidden or non-selectable
-                ; entry position would hit the fatal screen-coordinate
-                ; conversion below; advance to the next visible selectable
-                ; line instead (with wrap-around; the boot-time validators
-                ; plus the guard counter make this loop terminate).
+                ; Normalize the start position: a dependent line can be
+                ; selectable (e.g. the mount lines of C64MEGA65 issue #93,
+                ; one of them has OPTM_G_START), so the start position may be
+                ; hidden, and _OPTM_R_F2M below would go fatal. So go to the
+                ; next visible selectable line (with wrap-around).
                 MOVE    R0, R9                  ; R9: loop guard (N tries)
 _OPTM_RUN_INI   MOVE    SP, R7                  ; structure word of position R2
                 ADD     3, R7
@@ -772,14 +761,10 @@ _OPTM_KD_WA     MOVE    @R7, R7
                 RBRA    _OPTM_RUN_2, !Z         ; yes: unselect cur. and go on
                 RBRA    _OPTM_RUN_4, 1          ; no: continue searching
 
-                ; Jump to the first item of the current (sub)menu, like the
-                ; file browser does on Cursor left when everything fits on
-                ; one page: put the cursor on the last line of the flat list
-                ; and let the cursor-down search run; it wraps around to the
-                ; top and stops at the first selectable line that is visible
-                ; in the current (sub)menu, so it skips the same lines as
-                ; cursor up/down do (other submenus, separators, headlines,
-                ; dependency-hidden lines)
+                ; Jump to the first item of the current (sub)menu (Cursor
+                ; left): put the cursor on the last line of the flat list and
+                ; let the cursor-down search wrap around to the top, so it
+                ; skips the same lines as cursor down does
 _OPTM_RUN_FL1   CMP     OPTM_KEY_FIRST, R8      ; key: first item?
                 RBRA    _OPTM_RUN_FL2, !Z       ; no: check other key
                 MOVE    R0, R2                  ; R2: last line of the list
@@ -1023,18 +1008,16 @@ _OPTM_RUN_15    DECRB
                 MOVE    R2, R8                  ; yes: return selected item
                 RBRA    _OPTM_RUN_RET, 1
 
-                ; A radio selection or a single-select toggle just changed the
-                ; menu state. If the changed group is the mother of a dependent
-                ; line, the set of visible lines may have changed, so redraw the
-                ; current level (cursor stays on the just-selected mother line,
-                ; which is visible, so the redraw cannot fatal). Without
-                ; dependencies OPTM_DEPS_AFFECTS always reports "no change".
+                ; If the group that just changed is the mother of a dependent
+                ; line, lines may appear or disappear: redraw the current
+                ; level. The cursor stays on the selected line, which is
+                ; visible, so the redraw cannot go fatal.
 _OPTM_RUN_SCHG  MOVE    R6, R8                  ; R6: group word just changed
                 RSUB    OPTM_DEPS_AFFECTS, 1
                 RBRA    _OPTM_RUN_SM_4, C       ; mother changed: redraw level
                 RBRA    _OPTM_RUN_SEL, 1        ; otherwise continue menu loop
 
-_OPTM_RUN_RET   MOVE    OPTM_FOREGROUND, R7     ; menu no longer owns surface
+_OPTM_RUN_RET   MOVE    OPTM_FOREGROUND, R7     ; menu gives the screen back
                 MOVE    0, @R7
                 MOVE    OPTM_STRUCT, R7         ; important to reset to zero..
                 MOVE    0, @R7                  ; b/c it is also used as flag
@@ -1065,12 +1048,10 @@ _OPTM_RUN_SM    MOVE    OPTM_MENULEVEL, R9
                 AND     OPTM_CLOSE, R7          ; leave submenu?
                 RBRA    _OPTM_RUN_SM_1, Z       ; no: enter submenu
 
-                ; Leave (sub)menu: pop exactly one menu level. The parent
-                ; region id and the flat index of the opener of the region
-                ; that we are leaving were recorded in OPTM_LVL_PARENT and
-                ; OPTM_LVL_OPENER by _OPTM_STRUCT as a byproduct of the most
-                ; recent structure build, so the cursor lands on the label
-                ; of the (sub)menu that the user came from
+                ; Leave (sub)menu: go up exactly one level. _OPTM_STRUCT has
+                ; stored the parent of this level and the flat index of its
+                ; opener, so the cursor lands on the label of the submenu
+                ; that the user leaves
 _OPTM_RUN_SM_L  MOVE    OPTM_LVL_PARENT, R8
                 MOVE    @R8, @R9                ; menu level := parent id
                 MOVE    OPTM_LVL_OPENER, R8
@@ -1081,13 +1062,9 @@ _OPTM_RUN_SM_L  MOVE    OPTM_LVL_PARENT, R8
 _OPTM_RUN_SM_1  MOVE    R8, @R9                 ; R8: submenu number
 
                 ; Calculate the menu item that will be selected: the first
-                ; line after the opener that is either selectable (nonzero
-                ; group id in the low byte) or that carries the submenu
-                ; marker. The marker stops the search because it is either
-                ; the label of a nested child submenu (a visible, selectable
-                ; line of the entered level) or the closer of the entered
-                ; region itself; the search can therefore never run into the
-                ; contents of a nested child or onto an invisible line
+                ; line after the opener that is selectable and visible, or the
+                ; first submenu marker (the label of a nested submenu or the
+                ; closer of this one), so we never land inside a nested one
 _OPTM_RUN_SM_2  ADD     1, R2                   ; next item
                 CMP     R0, R2                  ; error condition?
                 RBRA    _OPTM_RUN_SM_3, Z       ; yes
@@ -1273,11 +1250,9 @@ _OPTM_SET_1D    ADD     1, R5                   ; next menu group item
                 MOVE    R3, R9                  ; went wrong: go fatal
                 RBRA    _OPTM_CALL, 1
 
-                ; Transform the menu index from flat coordinates to
-                ; screen coordinates. If OPTM_RUN is not running (e.g. in the
-                ; invisible menu session of a keyboard shortcut, see
-                ; shortcuts.asm), then there is no menu on the screen: the
-                ; data update above is all there is to do.
+                ; Transform the menu index from flat coordinates to screen
+                ; coordinates. Without OPTM_RUN (e.g. in the invisible session
+                ; of a keyboard shortcut) there is nothing to draw.
 _OPTM_SET_S     MOVE    OPTM_STRUCT, R8
                 CMP     0, @R8
                 RBRA    _OPTM_SET_R, Z
@@ -1346,34 +1321,23 @@ _OPTM_SET_RR    DECRB
                 RET
 
 ; ----------------------------------------------------------------------------
-; OPTM_LIVE_TEXT
+; OPTM_LIVE_TEXT: Replace a fixed-width part of one menu item
 ;
-; Replace a fixed-width part of one menu item in the live OPTM_IR_ITEMS copy
-; and repaint only those characters when that item is currently visible.
-; This is intended for short real-time status updates. It does not clear or
-; redraw the menu, its frame, selection marker or attributes.
+; For short status texts that change while the menu is open. The characters
+; are changed in the copy of OPTM_ITEMS (OPTM_IR_ITEMS must point to a writable
+; copy, as in the Shell), so the next OPTM_SHOW shows them, too. They are also
+; painted at once if the item is visible at the current menu level and the
+; menu owns the screen (OPTM_FOREGROUND). Frame, marker and colors stay.
 ;
 ; Input:
 ;   R8:  flat menu item index, counting every OPTM_ITEMS line from zero
 ;   R9:  character offset from the beginning of that menu item
-;   R10: pointer to the fixed-width replacement string
-;   R11: exact number of characters to replace
+;   R10: pointer to the replacement: exactly R11 characters plus terminator,
+;        no \n; pad a shorter text with spaces to erase the old characters
+;   R11: number of characters to replace; they must be inside the item
 ; Output:
-;   None; all registers are preserved
-;
-; Contract:
-;   * OPTM_IR_ITEMS must point to a writable live copy, as it does in the M2M
-;     Shell while the options menu is open.
-;   * The destination range must already exist inside one menu item. It may not
-;     cross the literal backslash-n line separator or the final terminator.
-;   * The replacement string must contain exactly R11 characters followed by a
-;     terminator and may not contain a line separator. Pad shorter status text
-;     with spaces so old characters are always erased.
-;   * The backing copy is updated even when the item is hidden or the menu does
-;     not own the visible surface. A later OPTM_SHOW will therefore use the new
-;     text. Direct painting only happens while OPTM_FOREGROUND is set and the
-;     item belongs to the currently active menu level.
-;   * Invalid input is ignored. The routine never invokes the fatal callback.
+;   None; all registers are preserved. Invalid input is ignored, the routine
+;   never calls the fatal callback.
 ; ----------------------------------------------------------------------------
 
 OPTM_LIVE_TEXT  SYSCALL(enter, 1)
@@ -1397,8 +1361,8 @@ OPTM_LIVE_TEXT  SYSCALL(enter, 1)
                 CMP     0, R4
                 RBRA    _OPTM_LT_RET, Z
 
-                ; Find the beginning of flat menu item R0. Only a literal
-                ; backslash followed by lower-case n is a line separator.
+                ; Find the beginning of flat menu item R0 (the separator is
+                ; a backslash followed by a lower-case n)
                 MOVE    R0, R5
 _OPTM_LT_ITEM   CMP     0, R5
                 RBRA    _OPTM_LT_OFFSET, Z
@@ -1416,8 +1380,7 @@ _OPTM_LT_SCAN   CMP     0, @R4
 _OPTM_LT_NEXTC  ADD     1, R4
                 RBRA    _OPTM_LT_SCAN, 1
 
-                ; Move to the requested character offset without crossing the
-                ; end of this menu item.
+                ; Move to the character offset, but not beyond the item
 _OPTM_LT_OFFSET MOVE    R1, R5
 _OPTM_LT_OFFL   CMP     0, R5
                 RBRA    _OPTM_LT_DSTCHK, Z
@@ -1427,8 +1390,7 @@ _OPTM_LT_OFFL   CMP     0, R5
                 SUB     1, R5
                 RBRA    _OPTM_LT_OFFL, 1
 
-                ; Validate that the complete destination range stays inside
-                ; the selected menu item.
+                ; The whole destination range has to be inside the item
 _OPTM_LT_DSTCHK MOVE    R4, R6
                 MOVE    R3, R5
 _OPTM_LT_DSTL   RSUB    _OPTM_LT_ISEND, 1
@@ -1456,16 +1418,15 @@ _OPTM_LT_SRCN   ADD     1, R6
                 CMP     0, @R6                  ; exactly R3 characters?
                 RBRA    _OPTM_LT_RET, !Z
 
-                ; Update the backing text first so later full redraws remain
-                ; coherent with the directly painted characters.
+                ; Update the copy first, so that a later OPTM_SHOW shows the
+                ; same text as the one that we paint now
                 MOVE    R2, R8
                 MOVE    R4, R9
                 MOVE    R3, R10
                 SYSCALL(memcpy, 1)
 
-                ; A selection callback may temporarily show a browser or help
-                ; page while OPTM_RUN and its structure are still alive. Never
-                ; paint over such a foreground surface.
+                ; Paint only while OPTM_RUN runs and owns the screen, not
+                ; while a callback shows the file browser or a help page
                 MOVE    OPTM_FOREGROUND, R5
                 CMP     0, @R5
                 RBRA    _OPTM_LT_RET, Z
@@ -1474,8 +1435,8 @@ _OPTM_LT_SRCN   ADD     1, R6
                 RBRA    _OPTM_LT_RET, Z
 
                 ; Convert the flat item index to its position in the current
-                ; menu level. Read the structure directly so malformed live
-                ; update input can never enter the fatal menu error path.
+                ; menu level. We read the structure ourselves, because
+                ; _OPTM_R_F2M_O goes fatal on a wrong index.
                 MOVE    OPTM_STRUCT, R5
                 MOVE    @R5, R5
                 ADD     2, R5                  ; structure size word
@@ -1554,9 +1515,9 @@ _OPTM_CALL      MOVE    R7, @--SP               ; save R7 for usage & restore
                 MOVE    @SP++, R7               ; restore R7
                 RET
 
-; Call the selection callback while marking the menu as not owning the visible
-; surface. Selection callbacks may enter blocking browser or help loops which
-; continue to poll HANDLE_IO and therefore core-specific background handlers.
+; Call the selection callback. While it runs, the menu does not own the screen:
+; the callback may show the file browser or a help page, and HANDLE_IO goes on
+; running in there (see OPTM_LIVE_TEXT).
 _OPTM_CALL_SEL  MOVE    OPTM_FOREGROUND, R7
                 MOVE    0, @R7
                 MOVE    OPTM_CLBK_SEL, R7
@@ -1565,29 +1526,18 @@ _OPTM_CALL_SEL  MOVE    OPTM_FOREGROUND, R7
                 MOVE    1, @R7
                 RET
 
-; Create an array that represents the menu structure: The lower 15-bits (i.e.
-; bits 0..14) of each item in the array is a number and represents one menu
-; item. A zero represents that this item is located on the main menu level and
-; any integer value represents that this item is located in a certain submenu
-; region (counting from one, in the order in which the submenu openers appear
-; in OPTM_GROUPS). Submenus nest to arbitrary depth since M2M V2.1.0; the
-; opener of a nested submenu doubles as its label line in the parent submenu.
+; Create an array that represents the menu structure: bits 0..14 of each word
+; say where the menu item is: 0 = main menu, n = the n-th submenu (counted in
+; the order of the submenu openers in OPTM_GROUPS). Bit 15 is 1, if the item is
+; shown at the menu level OPTM_MENULEVEL. The opener of a submenu is its label
+; in the parent menu and is hidden inside of the submenu itself.
 ;
-; The highest bit (bit 15) is 1, when the entry is shown in the current menu
-; level indicated by OPTM_MENULEVEL, otherwise it is 0. The label/"headline"
-; of a submenu (= its opener line) is shown in the parent menu and hidden
-; within its own submenu; the contents and the closer line of a submenu are
-; only shown within the submenu itself.
-;
-; The actual algorithm is the pure function OPTM_STRUCT_BUILD, see
-; menu_struct.asm. This wrapper feeds it from the initialization record and
-; OPTM_MENULEVEL, stores the leave bookkeeping (parent region id and opener
-; index of the current level) in OPTM_LVL_PARENT/OPTM_LVL_OPENER for
-; _OPTM_RUN_SM_L, and goes fatal on unbalanced submenu brackets.
+; OPTM_STRUCT_BUILD (menu_struct.asm) does the work. This wrapper stores the
+; parent and the opener of the current level in OPTM_LVL_PARENT and
+; OPTM_LVL_OPENER for _OPTM_RUN_SM_L and goes fatal on unbalanced brackets.
 ;
 ; Input:
-;   R8: pointer to a memory region that is as large as all items together
-;       plus one extra word for the leading size information
+;   R8: pointer to a memory region of R9 + 1 words (the first is the size)
 ;   R9: amount of menu items
 ; Output:
 ;   R8: unchanged

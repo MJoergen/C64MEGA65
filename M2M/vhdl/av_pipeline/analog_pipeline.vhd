@@ -2,8 +2,9 @@
 -- MiSTer2MEGA65 Framework
 --
 -- Complete pipeline processing of analog audio and video output (VGA and 3.5 mm)
+-- Details: doc/developers/video.md, section "The analog path: VGA and 15 kHz"
 --
--- MiSTer2MEGA65 done by sy2002 and MJoergen in 2022 and licensed under GPL v3
+-- MiSTer2MEGA65 done by sy2002 and MJoergen in 2022 - 2026 and licensed under GPL v3
 ----------------------------------------------------------------------------------
 
 library ieee;

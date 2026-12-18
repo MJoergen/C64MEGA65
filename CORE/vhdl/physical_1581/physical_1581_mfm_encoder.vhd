@@ -1,52 +1,24 @@
 -------------------------------------------------------------------------------
--- physical_1581_mfm_encoder.vhd
+-- Commodore 64 for MEGA65
 --
--- DD-MFM byte encoder with CRC for the physical internal 1581 write path
--- (issue #244). Runs on the 50 MHz controller clock. The controller hands it
--- one byte per disk slot (one per 32 us in production); the encoder returns
--- the 16-bit channel word that physical_1581_writer serializes MSB first,
--- and keeps the running CRC-16 of the field being written.
+-- Internal 1581: MFM encoder of the write path. For each byte that the
+-- controller hands over (valid_i) it returns the 16-cell channel word one
+-- clock later, and it keeps the CRC of the field that is being written:
 --
--- Channel word of a plain byte d(7..0):
 --     word = c7 d7 c6 d6 ... c0 d0        (bit 15 = c7, leaves first)
---     c_i  = not d_(i+1) and not d_i,     with d_8 = p
--- where p is the last data bit of the previous byte, carried across EVERY
--- byte boundary (sync marks and CRC bytes included). A missing clock cell is
--- fatal on media and invisible in a simulation that does not decode the flux
--- independently, so the carry is not optional anywhere.
+--     c_i  = not d_(i+1) and not d_i      (d_8 = last data bit of the byte before)
 --
--- Sync marks (mark_i, see enc_mark_t in physical_1581_pkg):
---     ENC_MARK_A1  -> C_MFM_SYNC_A1 = 0x4489 (A1, clock c2 missing), p := '1'
---     ENC_MARK_C2  -> C_MFM_SYNC_C2 = 0x5224 (C2, clock c3 missing), p := '0'
---   byte_i is ignored for a mark; the CRC is fed the mark's byte value (A1
---   or C2) when crc_feed_i is set. "11" is reserved and encodes byte_i as a
---   plain byte (simulation reports an error).
+-- The last data bit is carried across every byte boundary, also across sync
+-- marks and CRC bytes. A missing clock cell ruins the disk, and a simulation
+-- does not notice it unless it decodes the flux on its own.
 --
--- CRC: an instance of physical_1581_crc (CRC-16/CCITT-FALSE, init 0xFFFF).
---   crc_reset_i presets it to 0xFFFF BEFORE this byte is fed (the first A1 of
---   a sync run in Write Sector; the first F5 of a run in Write Track), and
---   crc_feed_i includes the byte. crc_o is the running value; the controller
---   emits it as two plain bytes, high byte first, with crc_feed_i = '0'.
---   start_i clears the CRC to 0xFFFF and the carried bit p to '0' (session
---   start); it may coincide with a valid_i strobe, which then encodes with
---   p = '0'.
+-- mark_i writes a sync mark instead of byte_i: A1 = 0x4489 and C2 = 0x5224,
+-- each with one clock cell missing. The CRC is preset to 0xFFFF before the
+-- byte if crc_reset_i is set. The controller writes crc_o as two plain bytes,
+-- high byte first.
+-- Details: doc/developers/the-1581-book.md, section "The MFM encoder"
 --
--- Timing contract:
---   * word_o / word_valid_o are registered: word_valid_o is high for exactly
---     the one cycle after the clock edge that sampled valid_i, with word_o
---     valid in that cycle (latency 1).
---   * The CRC engine is serial (one bit per clock, one byte of buffering).
---     ready_o falls for C_ENC_CRC_BUSY = 10 cycles after a strobe that feeds
---     or presets the CRC; crc_o is final for every fed byte while
---     ready_o = '1'. A strobe that feeds or presets the CRC while ready_o is
---     '0' is a contract violation (simulation reports an error), and so is
---     start_i while ready_o is '0': the CRC entity's preset freezes but does
---     not cancel a byte that is still shifting (the shift resumes after the
---     preset), and its single buffer drops a byte that arrives in its load
---     cycle. ready_o is also low for C_ENC_CRC_BUSY cycles after rst_i. In
---     production the strobes are 1600 cycles apart.
---
--- C64MEGA65 project, GPLv3.
+-- done by sy2002 in 2026 and licensed under GPL v3
 -------------------------------------------------------------------------------
 library ieee;
 use ieee.std_logic_1164.all;
@@ -57,9 +29,9 @@ entity physical_1581_mfm_encoder is
   port (
     clk_i        : in  std_logic;                      -- 50 MHz controller clock
     rst_i        : in  std_logic;                      -- synchronous reset
-    start_i      : in  std_logic;                      -- session start: p := '0', CRC := 0xFFFF
+    start_i      : in  std_logic;                      -- p := '0', CRC := 0xFFFF; may come with valid_i
     byte_i       : in  std_logic_vector(7 downto 0);   -- data byte (ignored for a mark)
-    mark_i       : in  enc_mark_t;                     -- ENC_MARK_NONE / _A1 / _C2
+    mark_i       : in  enc_mark_t;                     -- ENC_MARK_NONE / _A1 / _C2, "11" is reserved
     crc_feed_i   : in  std_logic;                      -- include this byte in the CRC
     crc_reset_i  : in  std_logic;                      -- preset the CRC before feeding this byte
     valid_i      : in  std_logic;                      -- 1-cycle strobe: encode now
@@ -72,8 +44,11 @@ end entity physical_1581_mfm_encoder;
 
 architecture rtl of physical_1581_mfm_encoder is
 
-  -- Cycles the serial CRC needs from a feed until crc_value_o is final:
-  -- 1 load + 8 shifts + 1 output register.
+  -- The CRC is serial: 1 load + 8 shifts + 1 output register until crc_o is final. ready_o is
+  -- low that long after a strobe that feeds or presets the CRC, and after rst_i. A CRC strobe or
+  -- start_i while ready_o is low corrupts the CRC (the simulation reports it). In a session the
+  -- first strobes come a few clocks apart while the word FIFO of the writer fills, then one
+  -- every 1600 clocks (32 us).
   constant C_ENC_CRC_BUSY : natural := 10;
 
   signal p_r        : std_logic := '0';                -- carried previous data bit
@@ -180,9 +155,8 @@ begin
       end if;
 
       if rst_i = '1' then
-        -- A byte that was shifting when the reset came resumes after it (the
-        -- CRC entity's preset freezes but does not cancel a shift), so
-        -- ready_o stays low until that shift has certainly finished.
+        -- The preset of the CRC freezes a byte that is still shifting instead
+        -- of canceling it, so ready_o stays low until that shift is over.
         p_r      <= '0';
         wvalid_r <= '0';
         busy_cnt <= C_ENC_CRC_BUSY;

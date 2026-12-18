@@ -1,82 +1,27 @@
 -------------------------------------------------------------------------------
--- physical_1581_mfm_decoder.vhd
+-- Commodore 64 for MEGA65
 --
--- DD-only, MFM-only sector/ID decoder for the physical internal 1581 read path.
--- Instantiates the adapted read pipeline (gaps -> quantise -> gaps_to_bits ->
--- bits_to_bytes) and a CRC-16 engine, and runs a clean field FSM that recognizes
--- exactly three missing-clock A1 syncs followed by FE (ID), FB (normal data) or
--- F8 (deleted data). It exposes each decoded ID (C/H/R/N + stored/OK CRC) and
--- each decoded data field (streamed bytes + deleted flag + OK CRC). The operation
--- FSM above it does all matching, timing and sequencing.
+-- Internal 1581: MFM decoder, RDATA in, ID fields and data fields out. It wires
+-- the read chain and the CRC and runs the field state machine. The controller
+-- above it does all matching, timing and sequencing.
 --
--- Fresh project logic (C64MEGA65); the pipeline sub-stages and CRC it wires are
--- adapted from mega65-core @ a9158930 (Paul Gardner-Stephen / MEGA65).
+--   RDATA -> gaps -> quantise -> gaps_to_bits -> bits_to_bytes -> field FSM
+--                                                        crc <------'
 --
--- CRC coverage: reset at the first of the three A1 syncs, then A1,A1,A1 are fed
--- synthetically (bits_to_bytes signals A1 via sync_o, not a byte), then the mark
--- byte and every field/data byte and the two stored CRC bytes; residue 0 == good.
--- After a train of two (see below) the third A1 is fed just before the mark.
+-- A field starts with a train of three A1 sync marks and an address mark:
+-- FE = ID (C, H, R, N, CRC), FB = data, F8 = deleted data. The junk at a write
+-- splice can look like a sync mark, so we accept a train only if
+--   1. the four gaps of each A1 candidate add up to 14 half-cells (span),
+--   2. the candidates are exactly 5 gaps apart (spacing),
+--   3. a data mark comes right after an ID with a good CRC and after a zero
+--      run (record grammar). IDs need no zero run, F011 disks have none there.
+-- A full train with FE always starts a new ID, even inside a field. While the
+-- parser is idle, a train of two also counts if the first sync byte was weak.
+-- Details: doc/developers/the-1581-book.md, section "The decoder chain"
 --
--- SYNC-TRAIN QUALIFIER (issue #90 rounds 14/15): the adaptive quantiser remains
--- deliberately tolerant, but a field boundary is accepted only after three
--- non-overlapping missing-clock A1 candidates at their exact MFM spacing.
--- Consecutive A1 bytes produce candidates five quantised gaps apart. The
--- round-12 write-splice junk produced overlapping candidates two gaps apart,
--- so it cannot open a field. Unlike round 13's 00-preamble gate, this tests
--- the address-mark train itself and is formatter-independent: stock 1581
--- media have 12 x 00 before an ID, while the MEGA65 F011 formatter writes an
--- ID immediately after 4E gap bytes. Both still contain the same A1 train.
---
--- TOLERANCE FOR A WEAK FIRST SYNC BYTE (issue #257): one flux interval of the
--- first A1 that falls on the wrong side of a midpoint (peak shift of one weak
--- recording) removes the candidate of that byte, and the two that remain do
--- not make a train of three. While the parser is idle and tol_off_i is low,
--- the byte after a train of two (two candidates at the exact spacing, the
--- second A1 and the third) is accepted as the mark:
---   * FE always. Such an ID is reported only with a good CRC. With a bad one
---     it is not reported (no id_valid_o) and leaves the data arm and N as
---     they were, so a false mark of this kind can neither end a Read Address
---     with a CRC error nor disarm the data field of the ID before it. It
---     does occupy the parser for its six bytes and the CRC check: a data
---     mark of a train of three that is one of the six bytes after its FE is
---     ignored (dam_unarmed_o), and that data field is lost in this
---     revolution. That takes a false A1 A1 FE inside the zero run of a data
---     field with three to five zero bytes left between that FE and the sync
---     train (with fewer, the run in front of the train is too short for any
---     decoder); every format and every Write Sector writes those zero bytes
---     in the same pass as the sync train (unit bench, scenario 20).
---   * FB/F8 only after a CRC-valid ID and with the zero run ending
---     C_QUANT_SYNC_LAT + 1 .. C_QUANT_SYNC_LAT + C_QUANT_A1_SPACING gaps before
---     the first candidate of the pair. The window of a train of three (at
---     most C_QUANT_SYNC_LAT gaps), moved by the five gaps of the weak byte,
---     would start at C_QUANT_A1_SPACING; its lower bound is raised above
---     C_QUANT_SYNC_LAT because a pair that close to the zero run holds the
---     first two sync bytes of a train, and the byte after it is the third
---     sync byte (weak), never the mark.
--- The CRC receives the A1 of the weak byte before the mark, so the field is
--- checked exactly as after three. A train of two never re-anchors an open
--- field. A weak second or third sync byte is not tolerated: after a weak
--- second byte a byte completes between the two remaining candidates, after a
--- weak third byte the byte after the pair is the damaged A1, not the mark.
--- Diagnostic pulses: a1_candidate_o, a1_span_reject_o, a1_train_o,
--- mark_fe_o and mark_dam_o concern candidates and trains of three and are
--- the same with and without the tolerance. dam_unarmed_o pulses for a data
--- mark of a train of three that the grammar rejects; with the tolerance this
--- differs where the parser differs: the data mark after an ID recovered on a
--- pair is armed and does not pulse, and a data mark that arrives while an ID
--- opened on a pair is read pulses (the window above). tol_hit_o pulses once
--- per mark accepted on a train of two, including an ID on a pair that turns
--- out to have a bad CRC; locked_o rises with such a mark.
--- The tolerance exists only with the production values of the sync
--- generics; the historical columns of the A/B harness keep their behavior.
---
--- A timing-valid splice can nevertheless contain a complete A1-like train.
--- Therefore production also enforces the IBM/WD record grammar: a DAM is
--- decoded only after a CRC-valid ID field AND after the data-field lock-up run
--- of zero bytes. Both the stock 1581 ROM and the MEGA65 F011 formatter write
--- 12 x 00 immediately before a data A1 train. The gate is deliberately DAM-
--- only: F011 ID fields do not always have a zero preamble. A qualified FE
--- always re-anchors the parser even if splice junk had started a bogus field.
+-- Fresh project logic; the stages and the CRC it wires are adapted from
+-- mega65-core @ a9158930 (Paul Gardner-Stephen / MEGA65).
+-- done by sy2002 in 2026 and licensed under GPL v3
 -------------------------------------------------------------------------------
 library ieee;
 use ieee.std_logic_1164.all;
@@ -85,17 +30,13 @@ use work.physical_1581_pkg.all;
 
 entity physical_1581_mfm_decoder is
   generic (
-    -- Test-only knobs for the A/B margin harness (production keeps defaults):
-    -- G_SYNC_GATE false + G_QUANT_HUNT_ADAPT_ALL true restores the exact
-    -- round-12 behavior. G_SYNC_PREAMBLE_GATE true plus
-    -- G_QUANT_HUNT_ADAPT_ALL false selects the superseded round-13 rule for
-    -- the permanent A/B regression column. G_SYNC_SPAN_GATE false preserves
-    -- commit-3803152 spacing-only acquisition as another control column;
-    -- G_RECORD_SEQUENCE_GATE false preserves commit-0ab9f92 behavior (no
-    -- ID-before-DAM or DAM-only data-lock-up qualification).
-    -- G_QUANT_TOL_ACQ_SHR = 2 selects
-    -- the refuted tight-
-    -- acquisition variant (see the quantiser entity header).
+    -- Production uses the defaults. Other values are variants that we rejected,
+    -- kept for the A/B bench tb_physical_1581_quantise_ab:
+    --   G_SYNC_GATE false             every A1 candidate counts, no spacing
+    --   G_SYNC_PREAMBLE_GATE true     a train only after a zero run
+    --   G_SYNC_SPAN_GATE false        no span check
+    --   G_RECORD_SEQUENCE_GATE false  no record grammar
+    --   G_QUANT_*                     see physical_1581_mfm_quantise
     G_SYNC_GATE          : boolean := true;
     G_SYNC_PREAMBLE_GATE : boolean := false;
     G_SYNC_SPAN_GATE     : boolean := true;
@@ -108,9 +49,8 @@ entity physical_1581_mfm_decoder is
     rst_i             : in  std_logic;                    -- sync reset / invalidate
     f_rdata_i         : in  std_logic;                    -- pre-synchronized active-low flux
 
-    -- tolerance for a weak first sync byte (issue #257, see header): '1'
-    -- switches it off, the decoder then accepts a mark only after three sync
-    -- bytes and is identical to the decoder without the tolerance; quasi-static
+    -- '1' switches off the tolerance for a weak first sync byte (bit 0 of
+    -- RD_CTRL of the diagnostic device): then a mark needs three sync bytes
     tol_off_i         : in  std_logic := '0';
 
     -- decoded ID (address-mark) field
@@ -124,31 +64,28 @@ entity physical_1581_mfm_decoder is
 
     -- decoded data field
     data_start_o      : out std_logic := '0';             -- pulse when DAM recognized
-    data_deleted_o    : out std_logic := '0';             -- F8; valid at data_end_o (until the next data_end_o)
+    data_deleted_o    : out std_logic := '0';             -- F8; valid from data_end_o to the next one
     data_byte_o       : out unsigned(7 downto 0) := (others => '0');
     data_byte_valid_o : out std_logic := '0';             -- pulse per payload byte
     data_end_o        : out std_logic := '0';             -- pulse after data CRC checked
     data_crc_ok_o     : out std_logic := '0';             -- valid at data_end_o
 
     -- status / diagnostics
-    locked_o          : out std_logic := '0';             -- separator locked
+    locked_o          : out std_logic := '0';             -- a sync train is qualified
     gap_error_o       : out std_logic := '0';             -- pulse on invalid gap class
     runt_o            : out std_logic := '0';             -- pulse per merged RDATA runt gap
-    a1_candidate_o    : out std_logic := '0';             -- pulse per coarse L,M,L,M candidate
-    a1_span_reject_o  : out std_logic := '0';             -- pulse when candidate fails full-word span
-    a1_train_o        : out std_logic := '0';             -- pulse when a complete 3xA1 train qualifies
-    mark_fe_o         : out std_logic := '0';             -- pulse: qualified train followed by FE
-    mark_dam_o        : out std_logic := '0';             -- pulse: qualified train followed by FB/F8
-    dam_unarmed_o     : out std_logic := '0';             -- pulse: DAM ignored without valid ID/data lock-up
-    tol_hit_o         : out std_logic := '0';             -- pulse: a mark accepted on a train of two (weak first sync byte)
+    a1_candidate_o    : out std_logic := '0';             -- pulse per A1 candidate (classes L, M, L, M)
+    a1_span_reject_o  : out std_logic := '0';             -- pulse when a candidate fails the span check
+    a1_train_o        : out std_logic := '0';             -- pulse when a train of three qualifies
+    mark_fe_o         : out std_logic := '0';             -- pulse: train of three followed by FE
+    mark_dam_o        : out std_logic := '0';             -- pulse: train of three followed by FB/F8
+    dam_unarmed_o     : out std_logic := '0';             -- pulse: such a data mark rejected by the grammar
+    tol_hit_o         : out std_logic := '0';             -- pulse: a mark accepted on a train of two
     last_gap_o        : out unsigned(15 downto 0) := (others => '0');
-    -- read-only diagnostic tap (issue #90): the live CRC-16 running value. At an
-    -- id_valid_o / data_end_o pulse this is the CRC residue of the just-checked
-    -- field (x"0000" == good). Purely additive; does not affect decoding.
+    -- diagnostics: the running CRC; at id_valid_o and data_end_o the residue of
+    -- the field (0 = good)
     crc_value_o       : out unsigned(15 downto 0) := (others => '0');
-    -- read-only diagnostic tap (issue #90 round 12): the adaptive quantiser's
-    -- live half-cell estimate, Q8.4 (bits 11:4 integer cycles, 3:0 sixteenths).
-    -- Purely additive; does not affect decoding.
+    -- diagnostics: the half-cell estimate of the quantiser, Q8.4
     est_o             : out unsigned(11 downto 0) := to_unsigned(C_QUANT_EST_NOM_Q, 12)
   );
 end entity physical_1581_mfm_decoder;
@@ -188,16 +125,17 @@ architecture rtl of physical_1581_mfm_decoder is
   signal crc_stored_r : unsigned(15 downto 0) := (others => '0');
   signal deleted_r    : std_logic := '0';
   signal data_armed   : std_logic := '0';
-  -- Captured at the first A1 of a production train. This is separate from
-  -- sync qualification so F011 ID fields remain legal without a zero run.
+  -- Taken at the first A1 candidate of a train: a zero run (at least
+  -- C_QUANT_SYNC_RUN = 16 short gaps in a row, two bytes 00) ended at most
+  -- C_QUANT_SYNC_LAT = 6 gaps before it. Only a data mark needs it.
   signal data_preamble_ok : std_logic := '0';
-  -- Captured with it for a data mark on a train of two (weak first A1): the
-  -- zero run ended C_QUANT_SYNC_LAT + 1 .. C_QUANT_SYNC_LAT + C_QUANT_A1_SPACING
-  -- gaps before this candidate.
+  -- The same for a data mark on a train of two (weak first A1): the zero run
+  -- ended C_QUANT_SYNC_LAT + 1 .. C_QUANT_SYNC_LAT + C_QUANT_A1_SPACING gaps
+  -- before the first candidate of the pair (7 to 11).
   signal data_preamble2_ok : std_logic := '0';
 
-  -- The tolerance for a weak first sync byte exists in the production
-  -- configuration of the sync generics only (see header).
+  -- The tolerance for a weak first sync byte exists only with the production
+  -- values of the sync generics.
   constant C_TOL : boolean := G_SYNC_GATE and not G_SYNC_PREAMBLE_GATE and
                               G_SYNC_SPAN_GATE and G_RECORD_SEQUENCE_GATE;
   -- A mark accepted on a train of two: the CRC gets the A1 of the weak sync
@@ -210,19 +148,17 @@ architecture rtl of physical_1581_mfm_decoder is
   -- the data mark and N of the last ID stay as they were.
   signal tol_id : std_logic := '0';
 
-  -- Sync qualification state. The round-13 preamble counters remain only for
-  -- the test-selectable historical column; production uses sync_gap_age.
+  -- Sync qualification. short_run and run_age find the zero run in front of a
+  -- train (data_preamble_ok, data_preamble2_ok), sync_gap_age gives the
+  -- spacing of the A1 candidates.
   signal field_active : std_logic;
   signal short_run    : integer range 0 to 255 := 0;  -- consecutive short-class gaps
-  -- gaps since a >= C_QUANT_SYNC_RUN shorts run last ended; saturates at 15
-  -- (= gate closed; C_QUANT_SYNC_LAT < 15). Reset value = closed.
+  -- gaps since the last run of at least C_QUANT_SYNC_RUN short gaps ended;
+  -- saturates at 15, which means "no zero run" (C_QUANT_SYNC_LAT < 15)
   signal run_age      : integer range 0 to 15 := 15;
-  -- Quantised gaps since the previous A1 candidate, saturating above the
-  -- exact spacing. Reset value means "no preceding candidate".
+  -- gaps since the previous A1 candidate; 15 = none
   signal sync_gap_age : integer range 0 to 15 := 15;
-  -- Four accepted/rejected quantiser input gaps ending at the current A1
-  -- candidate. The class detector alone loses their aggregate timing; retain
-  -- it here so acquisition can verify the complete raw-word span.
+  -- raw lengths of the last four gaps, for the span check of an A1 candidate
   signal a1_gap_0, a1_gap_1, a1_gap_2, a1_gap_3 : integer range 0 to 65535 := 0;
   signal a1_span_ok : std_logic := '0';
 
@@ -259,10 +195,10 @@ begin
 
   est_o <= q_est;
 
-  -- A raw A1 candidate spans 14 half-cells from its first to last flux edge.
-  -- q_est is Q8.4; round to cycles before comparing. A broad whole-word
-  -- tolerance preserves endpoint jitter/peak shift while rejecting class-
-  -- valid junk whose four errors all lean in the same direction.
+  -- Span check: the four gaps of a real A1 candidate add up to 14 half-cells
+  -- (4 + 3 + 4 + 3). Peak shift moves single edges, but what one gap loses the
+  -- next one gains, so the sum stays. We accept 14 estimates +/- est/2, rounded
+  -- to cycles. Splice junk like 446 + 344 + 446 + 344 = 1580 fails.
   process (all)
     variable actual_v, expected_v, tol_v : integer;
   begin
@@ -291,12 +227,11 @@ begin
     port map (clk_i => clk_i, crc_byte_i => crc_byte, crc_feed_i => crc_feed,
               crc_reset_i => crc_reset, crc_ready_o => crc_ready, crc_value_o => crc_value);
 
-  -- read-only diagnostic tap: expose the running CRC value (see port comment)
+  -- diagnostics
   crc_value_o <= crc_value;
 
-  -- Production does not switch to in-field adaptation on a provisional A1:
-  -- only a complete train or an open field can do that. Historical A/B modes
-  -- retain their original first-A1 behavior.
+  -- Inside a field. Only the bench variants care: with the production generics
+  -- the quantiser ignores field_i.
   field_active <= '1' when state /= S_IDLE or
                     ((not G_SYNC_GATE or G_SYNC_PREAMBLE_GATE) and sync_cnt /= 0) or
                     (G_SYNC_GATE and not G_SYNC_PREAMBLE_GATE and sync_cnt = 3)
@@ -331,7 +266,7 @@ begin
         last_n    <= x"02";
         chk_cnt   <= 0;
         short_run <= 0;
-        run_age   <= 15;                -- gate closed until a preamble run
+        run_age   <= 15;                -- no zero run yet
         sync_gap_age <= 15;
         a1_gap_0 <= 0; a1_gap_1 <= 0; a1_gap_2 <= 0; a1_gap_3 <= 0;
         data_armed <= '0';
@@ -348,8 +283,8 @@ begin
           crc_mark_pend <= crc_mark_pend - 1;
         end if;
 
-        -- diagnostics + loss of lock on an out-of-spec gap; also the
-        -- preamble-run bookkeeping for the write-splice sync gate
+        -- Every gap: keep its raw length for the span check and count the runs
+        -- of short gaps (zero run). An invalid gap loses lock and drops a field.
         if q_valid = '1' then
           last_gap_o <= gap_len;
           a1_gap_3 <= a1_gap_2;
@@ -365,20 +300,20 @@ begin
             state       <= S_IDLE;
             sync_cnt    <= 0;
             short_run   <= 0;
-            run_age     <= 15;          -- loud loss of lock: close the gate
+            run_age     <= 15;          -- loss of lock: no zero run
             sync_gap_age <= 15;
             data_preamble_ok <= '0';
             data_preamble2_ok <= '0';
           elsif q_class = "00" then
             if short_run >= C_QUANT_SYNC_RUN - 1 then
-              run_age <= 0;             -- preamble run complete/continuing
+              run_age <= 0;             -- zero run complete or continuing
             elsif run_age < 15 then
               run_age <= run_age + 1;
             end if;
             if short_run < 255 then
               short_run <= short_run + 1;
             end if;
-          else                          -- medium/long: run over, gate ages
+          else                          -- medium/long: run over
             short_run <= 0;
             if run_age < 15 then
               run_age <= run_age + 1;
@@ -386,11 +321,12 @@ begin
           end if;
         end if;
 
-        -- Feed exactly three A1 bytes into the CRC. Production qualifies the
-        -- train by complete-candidate span and candidate spacing; a valid
-        -- wrong-spacing candidate becomes a new provisional first A1. The
-        -- two generic branches retain rounds 12 and 13 exactly for the
-        -- regression matrix.
+        -- A1 candidates. Every member of a train feeds one A1 into the CRC, the
+        -- first one also resets it. The first two branches are bench variants.
+        -- In production a candidate with a bad span ends any train, the first
+        -- candidate is provisional, one exactly 5 gaps later extends the train,
+        -- and any other one starts a new train.
+        -- Details: doc/developers/the-1581-book.md, section "Qualifying the sync mark"
         if gtb_sync = '1' then
           a1_candidate_o <= '1';
           if not G_SYNC_GATE then
@@ -423,9 +359,8 @@ begin
             end if;
           else
             if G_SYNC_SPAN_GATE and a1_span_ok = '0' then
-              -- The coarse L,M,L,M pattern was present, but not the complete
-              -- timing of raw 0x4489. Do not let it become the first member of
-              -- a train or preserve an earlier provisional candidate.
+              -- Right classes, wrong span: no sync mark, and the end of any
+              -- train in progress.
               sync_cnt <= 0;
               locked_o <= '0';
               sync_gap_age <= 15;
@@ -433,8 +368,8 @@ begin
               data_preamble_ok <= '0';
               data_preamble2_ok <= '0';
             elsif sync_cnt = 0 then
-              -- First candidate is provisional: prime the CRC, but do not
-              -- claim separator lock until the complete train is proven.
+              -- First candidate, provisional: prime the CRC, no lock yet.
+              -- Remember whether a zero run came before it.
               crc_reset <= '1'; crc_feed <= '1'; crc_byte <= MARK_A1;
               sync_cnt <= 1;
               locked_o <= '0';
@@ -484,10 +419,10 @@ begin
           end if;
         end if;
 
-        -- decoded byte events. In production, a qualified FE is an
-        -- unconditional record-boundary re-anchor: a legal MFM payload cannot
-        -- contain the missing-clock A1x3+FE sequence. This lets the real ID
-        -- terminate a bogus data parse opened by timing-valid splice residue.
+        -- Bytes. A full train with FE always starts a new ID, also inside a
+        -- field: legal data cannot contain three A1 with missing clocks, so a
+        -- real ID wins over a false field that swallowed it.
+        -- Details: doc/developers/the-1581-book.md, section "The record grammar"
         if byte_v = '1' then
           if sync_cnt = 3 and byte_d = MARK_FE then
             mark_fe_o <= '1';
@@ -549,7 +484,11 @@ begin
                     (byte_d = MARK_FE or
                      ((byte_d = MARK_FB or byte_d = MARK_F8) and
                       data_armed = '1' and data_preamble2_ok = '1')) then
-                -- train of two (weak first sync byte): this byte is the mark
+                -- Train of two (weak first sync byte): this byte is the mark,
+                -- and the CRC gets the missing A1 first. An ID on a pair is
+                -- reported only with a good CRC (S_ID_CHECK). A data mark needs
+                -- the arm and a zero run 7 to 11 gaps before the pair.
+                -- Details: doc/developers/the-1581-book.md, section "One weak sync byte"
                 crc_feed      <= '1';
                 crc_byte      <= MARK_A1;
                 crc_mark_pend <= 2;

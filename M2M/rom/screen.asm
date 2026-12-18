@@ -3,7 +3,7 @@
 ;
 ; Screen: Manage the OSM screen and print strings
 ;
-; done by sy2002 in 2023 and licensed under GPL v3
+; done by sy2002 in 2023 - 2026 and licensed under GPL v3
 ; ****************************************************************************
 
 ; ----------------------------------------------------------------------------
@@ -243,6 +243,9 @@ _SCR$CLRINNER2  MOVE    M2M$VRAM_DATA, @R0      ; VRAM: data
 ; Only the characters move. The line that becomes free is filled with 0
 ; (empty char) and the attributes of all lines stay as they are. The internal
 ; cursor is not changed. Uses the same geometry as SCR$CLRINNER.
+;
+; This routine reads the VRAM: QNICE writes the VRAMs of VGA and HDMI at once
+; but reads only the one of VGA. Both have the same content.
 ;
 ; Input:  R8: 1: move everything one line up, the last line becomes free
 ;            -1: move everything one line down, the first line becomes free
