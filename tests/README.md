@@ -10,11 +10,14 @@ The sections below are a log, newest version first. Some of them mention notes i
 Version WIP-V6-A33 - TBD
 ------------------------
 
-@TODO: WIP-V6-A33 has no new feature. It brings the new developer documentation in `doc/developers.md` and `doc/developers/` and short comments in all source files (issue #245). A tool compared the code of all files before and after: only comments changed, and the ROM of the Shell is byte-identical. One thing is visible: in the warning windows (issue #213) the text does not touch the frame and the separator any more. Everything of WIP-V6-A32 below still applies.
+@TODO: WIP-V6-A33 has one new feature, the help pages of issue #251 (see below). Apart from that it brings the new developer documentation in `doc/developers.md` and `doc/developers/` and short comments in all source files (issue #245). A tool compared the code of all files before and after: only comments changed, and the ROM of the Shell is byte-identical. One thing is visible: in the warning windows (issue #213) the text does not touch the frame and the separator any more. Everything of WIP-V6-A32 below still applies.
 
 * @TODO Vivado build: all four boards meet timing, and the synthesis log has no new critical warning and no new `does not have driver`. LUTs and flip-flops are about the same as in WIP-V6-A32.
 * @TODO Smoke test on R3/R3A and on R6: the core starts, the menu opens, a game from a `*.d64`, a `*.crt` and a hardware cartridge start, sound and picture are there on HDMI and VGA.
 * @TODO One look at a warning window, for example `Simulate 1750 REU 512KB`: the text does not touch the frame.
+* @TODO `About & Help`, on VGA and on HDMI: page through 1/7 to 7/7 with Cursor right and back with Cursor left. No text touches the frame. Only the title line of each page is yellow, from the left to the right inner edge, and the frame keeps its color. After Space the menu is back and has no yellow line that does not belong there.
+* @TODO Page 1 of the help shows the version of the build and the matching name of the config file.
+* @TODO Vivado: look at the slack of `qnice_clk`. The help text is twice as long as before and is read in half a cycle of that clock.
 
 Version WIP-V6-A32 - TBD
 ------------------------

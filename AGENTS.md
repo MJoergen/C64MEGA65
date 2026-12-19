@@ -471,8 +471,9 @@ the 1581 benches in `CORE/vhdl/test/tb_physical_1581_*/`, the regression in
 | You changed | Run |
 |---|---|
 | any `.asm` of the Shell, of the core or of the Monitor | `make_rom.sh`, `bankdepth_test.py`, `strrom_test.py`, plus the tests of the area (firmware.md, "How to test a change"). The whole firmware group (`suites.py <step> fw`) is cheap enough before a commit |
-| menu definition (`OPTM_*` in `config.vhd`, `C_MENU_*` in `mega65.vhd`) | `menu_test.py verify` and `run`, `tb_hdmi_raw_menu`; `warnings_test.py` if a warning window looks at the setting |
-| `strrom.asm`, `asm_strrom.sh`, the string ROM in `qnice_wrapper.vhd`, `IO$PUTS`, `LOG_STR`, `SCR$PRINTSTR` | `strrom_tool_test.py`, `strrom_sim_test.py` |
+| menu definition (`OPTM_*` in `config.vhd`, `C_MENU_*` in `mega65.vhd`) | `menu_test.py verify` and `run`, `tb_hdmi_raw_menu`, `help_test.py`; `warnings_test.py` if a warning window looks at the setting |
+| help pages (`HELP_*` in `config.vhd`, `_WHS_TITLE` in `whs.asm`) | `help_test.py` |
+| `strrom.asm`, `asm_strrom.sh`, the string ROM in `qnice_wrapper.vhd`, `IO$PUTS`, `LOG_STR`, `SCR$PRINTSTR` | `strrom_tool_test.py`, `strrom_sim_test.py`; for `SCR$PRINTSTR` also `help_test.py` |
 | FAT32 or SD card library of the Monitor, `M2M/QNICE/emulator/sd.c` | `M2M/QNICE/test_programs/fat32_chain.py`, `fat32_lba.py`, `fat32_multiwrite.py`, and the firmware group |
 | simulated cartridges (`crt_*.vhd`, `sw_cartridge_*.vhd`, `cartridge.vhd`) | `tb_crt_cacher`, `tb_crt_eject`, `tb_crt_parser`; for the Action Replay and for `cpu_data_in_proc`, `crt_we_o`, `crt_ar_ram` in `main.vhd`: `tb_actionreplay`, and the benches of the Expansion Port, which splice `cpu_data_in_proc` |
 | hardware cartridge port (`cart_*_proc`, `handle_hardware_expansion_proc`, `exp_port_we` in `main.vhd`; `dma_grace`, `cpu_deferred` in `fpga64_sid_iec.vhd`) | `tb_cartport`, `tb_cartsel`, `tb_idun`; `tb_cartquiet`, `tb_ef3reset` for anything in reset; `tb_vicdma`, `tb_recirq` for DMA; `tb_turbo`, `tb_recirq turbo` and `tb_vicdma` with `EXTRA="-gTURBO_MODE=2 -gTURBO_SPEED=2 -gCPU_LOOP=1"` for turbo; the three mutant runners once at the end |

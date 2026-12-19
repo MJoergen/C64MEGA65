@@ -42,6 +42,7 @@ SUITES = {
     "saving_text": (".", ["python3", "M2M/rom/tests/saving_text_test.py"], r"RESULT: PASS", 600),
     "hidden_redraw": (".", ["python3", "M2M/rom/tests/hidden_redraw_test.py"], r"RESULT: PASS", 600),
     "keyrepeat":   (".", ["python3", "M2M/rom/tests/keyrepeat_test.py"], r"^RESULT: PASS$", 600),
+    "help":        (".", ["python3", "M2M/rom/tests/help_test.py"], r"HELP TEST: OK", 600),
     "warnings":    (".", ["python3", "M2M/rom/tests/warnings_test.py"], r"^RESULT: PASS$", 1800),
     "config_file": (".", ["python3", "M2M/rom/tests/config_file_test.py"], r"^RESULT: PASS$", 600),
     "bankdepth":   (".", ["python3", "M2M/rom/tests/bankdepth_test.py"], r"BANKDEPTH TEST OK", 600),

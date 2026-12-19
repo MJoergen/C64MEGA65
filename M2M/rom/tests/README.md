@@ -94,6 +94,7 @@ Times are from an Apple M5 Max with the default number of jobs.
 | `cfm_test.py` | the register of the menu state (`M2M$CFM_ADDR`, `M2M$CFM_DATA`), the settings and their change detection | 10 s | GHDL |
 | `rosm_save_test.py` | the loop over the virtual drives in `ROSM_SAVE` | 10 s | emulator |
 | `config_file_test.py` | the invisible settings in the config file | 2 s | emulator |
+| `help_test.py` | the help pages behind `About & Help`: margins, title lines, the menu items, keys and file names they mention, other values of `CORE_VERSION`, the title color of `_WHS_TITLE` | 1 min | emulator, GHDL |
 | `warnings_test.py` | the warning windows in front of settings with side effects | 1.5 min | emulator |
 | `shortcuts_test.py` | the keyboard shortcuts F9 to F14 | 1 s | emulator |
 | `next_disk_test.py` | "Next disk": which image of the folder comes next | 1 s | emulator |

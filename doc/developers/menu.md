@@ -512,11 +512,27 @@ A line with `OPTM_G_HELP` opens a help page. The pages are strings in
 starts and how long it is. `WHS(0)` is the welcome screen (switched off in this
 core with `WELCOME_ACTIVE`), `WHS(1)` belongs to the first help line of the
 menu, `WHS(2)` to the second. This core has one help line, and `HELP_1` to
-`HELP_3` are the three pages of `WHS(1)`; a second help line needs a larger
+`HELP_7` are the seven pages of `WHS(1)`; a second help line needs a larger
 `WHS_RECORDS` and a record of its own. A help item can have up to
 `WHS_MAX_PAGES` pages, and <kbd>Cursor left</kbd> and <kbd>right</kbd> turn
 them. A page is at most 4094 characters, and like in `OPTM_ITEMS`, `\n` counts
 as two of them.
+
+Rules for the text of a page:
+
+* The text keeps one empty character away from the frame: a line has at most
+  42 characters including the space at its beginning, and the text uses the
+  lines 2 to 30.
+* The line of a page that contains `==` is its title. `_WHS_TITLE` in
+  `M2M/rom/whs.asm` shows it in the title color before `SCR$PRINTSTR` prints
+  the page. It finds the lines of a page by the rules of `SCR$PRINTSTR`, so a
+  change of how that routine breaks lines needs the same change there. A page
+  without such a line has no title (the welcome screen).
+* The first page shows the version and the name of the config file. Both are
+  built from `CORE_VERSION`. Never write them into a page as fixed text.
+* The pages mention menu items, default shortcut keys and file names. Run
+  `M2M/rom/tests/help_test.py` after a change of a page, of the menu or of
+  `_WHS_TITLE`.
 
 ## How to add a menu item
 
