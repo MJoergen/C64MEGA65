@@ -358,6 +358,12 @@ link do the job.
   the record. For the version in development, add a section
   `Version X.Y - TBD` at the top with `@TODO` bullets; when it ships, `TBD`
   becomes the date. `M2M/video_filters/README.md` follows the same rule.
+* The section of the next release (now `Version 6 - TBD`) is the test list
+  for that release, in the short style of Version 5.2. It stays the first
+  section of `tests/README.md`, and the sections of the alphas follow below
+  it. A change that users can notice gets one or two lines there (what to do,
+  what to see), in the same branch as the change, instead of a test plan of
+  its own. The section of an alpha says in a few lines what changed.
 
 ## 5. Build and tools
 
