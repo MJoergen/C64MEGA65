@@ -58,7 +58,7 @@ can be checked in the "About & Help" menu of the core.
 | WIP-V6-A30    | 12/11/26 | d738a0e | Bi-directional joystick ports on R4 to R6: the C64 pulls the lines of both ports low like a real C64, for SNES pad adapters ("Trap Them"), keypads and similar devices; the 1 ms filter of the joystick lines is gone on all boards (issue #98)
 | WIP-V6-A31    | 12/14/26 | abfd636 | WIP-V6-A30 merged with WIP-V6-A24X4 (genuine REUs, issue #259; Kung Fu Flash 2, issue #233; Idun); fixes: simulated Action Replay, `LOAD` with its fastloader and the Restore key (issue #69); RAM under the CPU port gets the VIC-II's byte like a real C64 (issue #272); a held cursor up/down key moves much faster in the menu and accelerates in the file browser (issue #273)
 | WIP-V6-A32    | 12/17/26 | 4d164e8 | Warnings before you switch on a setting that can break software: simulated REU (alone and together with a cartridge), RR-Net, JiffyDOS, second SID at DE00/DF00, HDMI Raw, IEC hardware port; each one can be switched off for good. A setting that resets the C64 waits until a drive has saved its disk image (issue #213)
-| WIP-V6-A33    | 12/19/26 | 993729c | New developer documentation, short comments in all sources (issue #245); seven new help pages behind "About & Help" (issue #251); warning windows: the text keeps away from the frame (issue #213)
+| WIP-V6-A33    | 12/19/26 | 9197df5 | New developer documentation, short comments in all sources (issue #245); seven new help pages behind "About & Help" (issue #251); warning windows: the text keeps away from the frame (issue #213)
 
 ## Version 5.2
 
