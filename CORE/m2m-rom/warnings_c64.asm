@@ -167,6 +167,7 @@ _WRNP_WAIT      CMP     0, R3
                 RBRA    _WRNP_GO, Z
                 RSUB    VD_ANY_DIRTY, 1
                 RBRA    _WRNP_GO, !C
+                MOVE    WRN_WAIT, R8
                 RSUB    WARN$WAIT, 1
                 RBRA    _WRNP_CANCEL, !C
                 MOVE    1, R5

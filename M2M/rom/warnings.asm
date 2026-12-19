@@ -24,6 +24,7 @@
 ;
 ; WARN$WAIT is a window of its own: a core can ignore a reset while a virtual
 ; drive holds unsaved data, so it waits until everything is on the SD card.
+; HANDLE_MOUNTING (shell.asm) uses it, too, before it loads a CRT/ROM.
 ; All windows call HANDLE_IO while they wait, so the drives keep working.
 ; Details: doc/developers/menu.md, section "Warning windows"
 ;
@@ -223,10 +224,11 @@ _WARNA_LEAVE    RSUB    _WARN_KEYS_DONE, 1
 ; WARN$WAIT: Wait until no virtual drive holds unsaved data
 ;
 ; Shows a window that explains why the user has to wait. It closes by itself.
-; Call it if a setting needs a reset of the core and VD_ANY_DIRTY (vdrives.asm)
+; Call it if something needs a reset of the core and VD_ANY_DIRTY (vdrives.asm)
 ; reports unsaved data.
 ;
-; Input:  None
+; Input:  R8: text of the window: WRN_WAIT (a setting resets the core) or
+;             WRN_WAIT_LOAD (loading a file resets the core)
 ; Output: Carry=1: Everything is saved. This stays true until HANDLE_IO is
 ;                  called the next time
 ;         Carry=0: The user left the window
@@ -237,8 +239,7 @@ _WARNA_LEAVE    RSUB    _WARN_KEYS_DONE, 1
 WARN$WAIT       SYSCALL(enter, 1)
                 RSUB    _WARN_KEYS_INIT, 1
                 RSUB    WARN$OPEN, 1
-                MOVE    WRN_WAIT, R8
-                RSUB    SCR$PRINTSTR, 1
+                RSUB    SCR$PRINTSTR, 1         ; R8: text of the window
                 RSUB    SCR$OSM_M_ON, 1
 
 _WARNW_LOOP     RSUB    HANDLE_IO, 1            ; saves the data
@@ -398,4 +399,13 @@ WRN_WAIT        .ASCII_P "\n Please wait\n\n"
                 .ASCII_P " changed as soon as it is done.\n\n"
                 .ASCII_P " Space, Run/Stop or Enter: Go back without\n"
                 .ASCII_W " changing anything."
+WRN_WAIT_LOAD   .ASCII_P "\n Please wait\n\n"
+                .ASCII_P " Loading this file resets the C64, but a\n"
+                .ASCII_P " drive is still saving its disk image to\n"
+                .ASCII_P " the SD card. A reset is only possible\n"
+                .ASCII_P " when everything is saved.\n\n"
+                .ASCII_P " This takes a few seconds. The file is\n"
+                .ASCII_P " loaded as soon as it is done.\n\n"
+                .ASCII_P " Space, Run/Stop or Enter: Go back without\n"
+                .ASCII_W " loading the file."
 ;STRROM_END
