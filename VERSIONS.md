@@ -90,7 +90,7 @@ Version 6 - MONTH DAY, 2026
   parallel to simulated cartridges (`*.crt`). Example uses for this feature
   include Snappy ROM's built-in Turbo Macro Pro assembler, a better user
   experience for C64 OS while using an IDE64 hardware cartridge and for games
-  like A Pig's Quest and Mech Warrior Ultra.
+  like A Pig's Quest and Metal Warrior Ultra.
   (GitHub issues https://github.com/MJoergen/C64MEGA65/issues/136 and
    https://github.com/MJoergen/C64MEGA65/issues/198)
 
@@ -265,7 +265,7 @@ Version 6 - MONTH DAY, 2026
   - Final Cartridge III and Daniel Mantione's Final Cartridge III 101%
     (GitHub issue https://github.com/MJoergen/C64MEGA65/issues/207)
 
-  - Magic Desk 2 format that is for example being used by SNK-Vs-Capcom Strong
+  - Magic Desk 2 format that is for example being used by SNK-Vs-Capcom Stronger
     Edition (GitHub issue https://github.com/MJoergen/C64MEGA65/issues/203)
 
   - Improved Ocean Type 1 compatibility, so that for example Wonderboy works
