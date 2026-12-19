@@ -41,6 +41,9 @@ entity main is
     cart_soft_reset_i      : in    std_logic;
     cart_soft_reset_o      : out   std_logic;  -- gated by prevent_reset
 
+    -- A virtual drive holds unsaved data: the reset manager ignores a short press of the reset button
+    prevent_reset_o        : out   std_logic;
+
     -- Pull high to pause the core
     pause_i                : in    std_logic;
 
@@ -1000,6 +1003,7 @@ begin
   -- since we can have more than one cache that might be dirty, we convert the std_logic_vector of length G_VDNUM
   -- into an unsigned and check for zero
   prevent_reset     <= '0' when unsigned(cache_dirty) = 0 else '1';
+  prevent_reset_o   <= prevent_reset;
   -- the mode-change reset re-initializes the simulated cartridge like any OSM-driven soft reset
   cart_soft_reset   <= (cart_soft_reset_i or mode_reset) and not prevent_reset;
   cart_soft_reset_o <= cart_soft_reset;

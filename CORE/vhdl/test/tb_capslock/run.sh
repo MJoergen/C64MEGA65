@@ -209,12 +209,12 @@ open(out, "w").write("\n".join(ctx + lines[s:e + 1] + [f"architecture shell of {
 PYEOF
 }
 
-# diags <lib> <file>: analyze file (Xilinx library clauses removed) and print its normalized
-# diagnostics (file names and positions stripped), one per line, sorted
+# diags <lib> <file>: analyze file (unisim clauses removed, xpm from the stub library in $BUILD/xpm)
+# and print its normalized diagnostics (file names and positions stripped), one per line, sorted
 diags() {
    local lib=$1 f=$2
-   grep -v -i -E "^\s*(library|use)\s+(xpm|unisim)\b" "$f" > "$lib/$(basename "$f").nox.vhd"
-   "$GHDL" -a $GF --workdir="$lib" "$lib/$(basename "$f").nox.vhd" 2>&1 |
+   grep -v -i -E "^\s*(library|use)\s+unisim\b" "$f" > "$lib/$(basename "$f").nox.vhd"
+   "$GHDL" -a $GF -P"$BUILD/xpm" --workdir="$lib" "$lib/$(basename "$f").nox.vhd" 2>&1 |
       sed -E 's/^[^:]*:[0-9]+:[0-9]+:[ ]*//' | sort
 }
 
@@ -263,9 +263,12 @@ if want wiring; then
    # each with the packages of its own revision (video_modes_pkg.vhd, for example, has a 4-bit CLK_SEL
    # since issue #184). The libraries hold the same keyboard chain, m2m_keyb and cdc_stable, so the
    # missing sub-entities give the same "not found" diagnostics on both sides and everything else is
-   # checked: signal and port names, types, the port maps of m2m_keyb and cdc_stable
+   # checked: signal and port names, types, the port maps of m2m_keyb, cdc_stable and of the XPM
+   # macros (against the stub library CORE/vhdl/test/common/stubs/xpm_vcomponents.vhd)
    D="$BUILD/diff"
-   mkdir -p "$D/pkg_base"
+   mkdir -p "$D/pkg_base" "$BUILD/xpm"
+   "$GHDL" -a $GF --work=xpm --workdir="$BUILD/xpm" "$REPO/CORE/vhdl/test/common/stubs/xpm_vcomponents.vhd" \
+      > "$BUILD/xpm/analyze.log" 2>&1 || { sed 's/^/    /' "$BUILD/xpm/analyze.log" | head; note_fail diff_xpm; }
    PKGS_BASE=""
    for p in $PKGS; do
       rel=${p#"$REPO/"}
