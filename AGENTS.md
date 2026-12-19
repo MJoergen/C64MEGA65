@@ -345,8 +345,7 @@ link do the job.
 * Pull requests target `develop`. `master` is the latest release. Feature work
   goes on a branch of its own (for example `dev-<topic>`), which may be broken.
 * Alpha builds are named `WIP-V6-A<n>` in `CORE_VERSION` (`config.vhd`); each
-  gets a row in `doc/inofficial.md` (`make_release.py` refuses without it) and
-  a section in `tests/README.md`.
+  gets a row in `doc/inofficial.md` (`make_release.py` refuses without it).
 * `VERSIONS.md` and `doc/inofficial.md` are terse change lists: one to four
   lines per entry in `VERSIONS.md`, one phrase with the issue number per change
   in `doc/inofficial.md`. How-to and background go into `FAQ.md`, a chapter or
@@ -359,11 +358,10 @@ link do the job.
   `Version X.Y - TBD` at the top with `@TODO` bullets; when it ships, `TBD`
   becomes the date. `M2M/video_filters/README.md` follows the same rule.
 * The section of the next release (now `Version 6 - TBD`) is the test list
-  for that release, in the short style of Version 5.2. It stays the first
-  section of `tests/README.md`, and the sections of the alphas follow below
-  it. A change that users can notice gets one or two lines there (what to do,
-  what to see), in the same branch as the change, instead of a test plan of
-  its own. The section of an alpha says in a few lines what changed.
+  for that release, in the short style of Version 5.2. A change that users
+  can notice gets one or two lines there (what to do, what to see), in the
+  same branch as the change, instead of a test plan of its own. An alpha has
+  no section in `tests/README.md`: `doc/inofficial.md` says what it changed.
 
 ## 5. Build and tools
 

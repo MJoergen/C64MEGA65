@@ -608,8 +608,8 @@ describes how to use the others. The BASIC programs are built with `petcat`
 (`PETCAT=... tests/input-devices/build.sh`), the assembler parts with cc65. The
 same programs on a real C64 or in VICE's `x64sc` give the reference.
 `tests/README.md` grows at the top: add a section for a new version, and leave
-the sections of versions that have shipped as they are. The section of the next
-release stays the first one, so the section of a new alpha goes right below it.
+the sections of versions that have shipped as they are. An alpha gets no
+section: what it needs tested goes into the section of the next release.
 
 ## Writing a new bench
 
