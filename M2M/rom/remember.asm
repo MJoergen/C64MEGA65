@@ -858,8 +858,8 @@ _RMBA_CTX       MOVE    R7, R8
                 MOVE    R1, @R0
                 MOVE    RMB_PRESEL, R0
                 MOVE    R1, @R0
-                MOVE    HM_PRESELECT, R0        ; not used: the write cache
-                MOVE    R1, @R0                 ; of the drive was dirty
+                MOVE    HM_PRESELECT, R0        ; not used, e.g. the write
+                MOVE    R1, @R0                 ; cache of the drive is dirty
                 MOVE    R7, R8
                 RSUB    _RMB_DONE, 1
                 RBRA    _RMBA_EMPTY, !C
@@ -1119,7 +1119,8 @@ _RMB_SWITCH     SYSCALL(enter, 1)
                 RBRA    _RMB_RET_C, 1
 
 ; Is a slot filled? A drive: a disk image is mounted. A CRT/ROM: it is loaded
-; and its parser accepted it (after a parser error the status stays "OK").
+; and its parser accepted it (after a parser error, CRTROM_MAN_LDF and the CSR
+; status say "loaded" all the same).
 ; Input: R8: slot; Output: Carry=1: yes; all registers stay unchanged
 _RMB_FILLED     SYSCALL(enter, 1)
                 XOR     R7, R7                  ; R7: result
