@@ -7,8 +7,9 @@ Readable views of a run directory of qsys_tb.vhd.
     runtext.py bits RUN          changes of the 512 menu bits (control_m in regs.log):
                                  time, bits switched on, bits switched off (bit = flat
                                  menu index, names from config.vhd OPTM_ITEMS)
-    runtext.py cfg RUN           block writes of the SD card model (sdwrites.log) compared
-                                 with the config file on the card (sd/card_full.cfg.bin)
+    runtext.py cfg RUN [CARD]    block writes of the SD card model (sdwrites.log) compared
+                                 with the config file on the card (sd/CARD.cfg.bin, default
+                                 card_full; sd/CARD.cfg.lba says where the file starts)
     runtext.py peaks RUN         per dump: highest register bank level and lowest stack
                                  pointer, with the routines (needs spy.log of nvc)
 
@@ -71,8 +72,23 @@ def bits(run):
         prev = v
 
 
-def cfg(run):
-    ref = open(os.path.join(sim.SD, "card_full.cfg.bin"), "rb").read()
+def card_cfg(card):
+    """The config file on a card (sd/CARD.cfg.bin) and its first block (sd/CARD.cfg.lba, None
+    if the card has no such file: then every written block counts as the first one)."""
+    ref = open(os.path.join(sim.SD, card + ".cfg.bin"), "rb").read()
+    p = os.path.join(sim.SD, card + ".cfg.lba")
+    return ref, (int(open(p).read()) if os.path.exists(p) else None)
+
+
+def block_offset(lba, first):
+    """Offset in the config file of a written block, or None for a block outside of it."""
+    if first is None:
+        return 0
+    return (int(lba) - first) * 512
+
+
+def cfg(run, card="card_full"):
+    ref, first = card_cfg(card)
     names = menu_items()
     path = os.path.join(run, "sdwrites.log")
     if not os.path.exists(path):
@@ -81,12 +97,19 @@ def cfg(run):
     for l in open(path):
         lba, hx = l.split()
         data = bytes.fromhex(hx)
-        diffs = [i for i in range(min(len(ref), 512)) if data[i] != ref[i]]
-        print("write block %s: first bytes %s ..." % (lba, data[:16].hex()))
+        o = block_offset(lba, first)
+        if o is None or not 0 <= o < len(ref):
+            print("write block %s: not a block of the config file" % lba)
+            continue
+        n = min(len(ref) - o, 512)
+        diffs = [o + i for i in range(n) if data[i] != ref[o + i]]
+        print("write block %s (config file bytes %d..%d): first bytes %s ..." % (lba, o, o + n - 1,
+                                                                                data[:16].hex()))
         print("  positions that differ from the config file on the card: %s" %
-              ", ".join("%d %s: %d -> %d" % (i, names[i].strip() if i < len(names) else "", ref[i], data[i])
+              ", ".join("%d %s: %d -> %d" % (i, names[i].strip() if i < len(names) else "", ref[i], data[i - o])
                         for i in diffs))
-        print("  bytes behind the config file (%d..511) all zero: %s" % (len(ref), not any(data[len(ref):])))
+        if n < 512:
+            print("  bytes behind the config file (%d..511 of the block) all zero: %s" % (n, not any(data[n:])))
 
 
 def peaks(run):
@@ -105,4 +128,4 @@ def peaks(run):
 
 
 if __name__ == "__main__":
-    {"uart": uart, "bits": bits, "cfg": cfg, "peaks": peaks}[sys.argv[1]](sys.argv[2])
+    {"uart": uart, "bits": bits, "cfg": cfg, "peaks": peaks}[sys.argv[1]](*sys.argv[2:])

@@ -15,9 +15,10 @@ M2M/QNICE/vhdl while the run is still going). Prints:
     write of the same block: the positions that differ, and whether the bytes
     behind the config file are zero.
 
---card is the config file that the card image holds (default
-sd/card_full.cfg.bin of the work folder; make_sd2.py writes it). The names of
-the menu lines come from the repository of the work folder, as in runtext.py.
+--card is the name of the card (default card_full): the config file that it
+holds is sd/CARD.cfg.bin of the work folder and its first block sd/CARD.cfg.lba
+(make_sd2.py writes both). The names of the menu lines come from the repository
+of the work folder, as in runtext.py.
 
 done by sy2002 in 2026 and licensed under GPL v3
 """
@@ -33,7 +34,7 @@ import runtext          # noqa: E402
 
 def main():
     args = sys.argv[1:]
-    card = os.path.join(runtext.sim.SD, "card_full.cfg.bin")
+    card = "card_full"
     if "--card" in args:
         i = args.index("--card")
         card = args[i + 1]
@@ -70,8 +71,7 @@ def main():
         print("%12s  set at the end: %s" % ("", [i for i in range(512) if (prev >> i) & 1]))
 
     print("== SD card writes")
-    ref = open(card, "rb").read()
-    n = len(ref)
+    ref, first = runtext.card_cfg(card)
     wtimes = [l.split()[0] for l in open(os.path.join(run, "sd.log")) if re.match(r"\d+ write ", l)]
     path = os.path.join(run, "sdwrites.log")
     last = {}
@@ -79,13 +79,21 @@ def main():
         lba, hx = l.split()
         data = bytes.fromhex(hx)
         t = wtimes[k] if k < len(wtimes) else "?"
-        before = last.get(lba, ref)
-        fmt = lambda old: ", ".join("%s %d>%d" % (name(i), old[i], data[i]) for i in range(n) if data[i] != old[i]) or "-"
+        o = runtext.block_offset(lba, first)
         print("%s us  write block %s   [%s]" % (t, lba, step(float(t)) if t != "?" else "?"))
-        print("    against the config file on the card: %s" % fmt(ref))
+        if not 0 <= o < len(ref):
+            print("    not a block of the config file")
+            continue
+        n = min(len(ref) - o, 512)
+        before = last.get(lba, ref[o:o + n])
+        fmt = lambda old: ", ".join("%s %d>%d" % (name(o + i), old[i], data[i]) for i in range(n)
+                                    if data[i] != old[i]) or "-"
+        print("    config file bytes %d..%d" % (o, o + n - 1))
+        print("    against the config file on the card: %s" % fmt(ref[o:o + n]))
         print("    against the previous write of this block: %s" % fmt(before))
-        print("    bytes %d..511 all zero: %s" % (n, not any(data[n:])))
-        last[lba] = data
+        if n < 512:
+            print("    bytes %d..511 of the block all zero: %s" % (n, not any(data[n:])))
+        last[lba] = data[:n]
 
 
 if __name__ == "__main__":

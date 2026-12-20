@@ -14,7 +14,7 @@ Builds sd/card_full.blk, the card of most scenarios:
     /c64/TOOBIG.CRT               4 MB: larger than the cartridge pool
 
     python3 make_sd2.py [--no-f9] [--bad] [--jd] [--on NAME] [--off NAME] [--flag N]
-                        [--name NAME]
+                        [--d64 PATH] [--rec N PATH] [--name NAME]
         --no-f9:     keep the factory default of F9
         --bad:       also /c64/BAD.D64 (1000 bytes: a .d64 of the wrong size); writes
                      sd/card_bad.blk instead of sd/card_full.blk
@@ -27,7 +27,15 @@ Builds sd/card_full.blk, the card of most scenarios:
                      item off and its neighbor on)
         --flag N:    the invisible setting N (OPTM_FLAG_* of config.vhd, byte
                      OPTM_SIZE + N of the config file) is 1; repeatable
+        --d64 PATH:  also a D64 of the real size at PATH (folders are made); its
+                     first sector holds "IMAGE " and its name; repeatable
+        --rec N PATH: the record N of the remembered files (issue #32) in the config
+                     file is PATH (0: drive 8, 1: drive 9, 2: .crt); repeatable
         --name NAME: write sd/card_NAME.blk and sd/card_NAME.cfg.bin
+
+The first block of the config file on the card goes into sd/card_NAME.cfg.lba
+(the file is contiguous), so that runtext.py and evalsteps.py find the offset
+of every block of a config file that is larger than one block.
 
 done by sy2002 in 2026 and licensed under GPL v3
 """
@@ -69,10 +77,15 @@ def main():
     for n in values("--flag"):
         assert optm_size + int(n) < size, "no invisible setting %s" % n
         sel.add(optm_size + int(n))
-    cfg = bytes(1 if i in sel else 0 for i in range(size))
+    cfg = bytearray(1 if i in sel else 0 for i in range(size))
+    recs = [sys.argv[i + 1:i + 3] for i, a in enumerate(sys.argv[:-2]) if a == "--rec"]
+    for n, path in recs:
+        o = make_sd.record_offset(text, int(n))
+        cfg[o:o + len(path)] = path.encode("latin-1")
+    cfg = bytes(cfg)
     img = Fat32()
     img.add_dir("/c64")
-    img.add_file("/c64/c64mega65-%s.cfg" % version, cfg)
+    cfg_node = img.add_file("/c64/c64mega65-%s.cfg" % version, cfg)
     for n in ("DISK1", "DISK2", "DISK3"):
         img.add_file("/c64/%s.D64" % n, d64(n))
     if "--bad" in sys.argv:
@@ -82,6 +95,8 @@ def main():
     img.add_file("/c64/TEST.PRG", bytes([0x01, 0x08]) + bytes(range(1, 65)))
     img.add_file("/c64/GOOD.CRT", make_sd.good_crt())
     img.add_file("/c64/TOOBIG.CRT", size=4 * 1024 * 1024)
+    for p in values("--d64"):
+        img.add_file(p, d64(p.rpartition("/")[2]))
     out = make_sd.SD
     os.makedirs(out, exist_ok=True)
     name = "card_bad" if "--bad" in sys.argv else "card_full"
@@ -90,6 +105,9 @@ def main():
     n = img.write_blk(os.path.join(out, name + ".blk"))
     with open(os.path.join(out, name + ".cfg.bin"), "wb") as f:
         f.write(cfg)
+    lay = img.layout
+    with open(os.path.join(out, name + ".cfg.lba"), "w") as f:
+        f.write("%d\n" % (lay["data_start"] + (cfg_node.cluster - 2) * img.spc))
     print(name + ".blk: %d blocks; config file c64mega65-%s.cfg, %d bytes, selected lines %s" %
           (n, version, size, sorted(sel)))
 

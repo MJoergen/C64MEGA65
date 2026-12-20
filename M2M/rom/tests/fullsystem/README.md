@@ -71,9 +71,10 @@ see what it waited for), `sd.log`, `spy.log`, `run_info.txt` and more.
 ```text
 python3 runtext.py uart <run>        UART output as text
 python3 runtext.py bits <run>        changes of the 512 menu bits, with names
+python3 runtext.py cfg <run> [card]  config file writes against sd/<card>.cfg.bin
 python3 runtext.py peaks <run>       per dump: deepest bank, lowest SP
 python3 osmtext.py --summary <run>   every menu screen as one line
-python3 evalsteps.py <run>           menu bits and config file writes per step
+python3 evalsteps.py <run> [--card C] menu bits and config file writes per step
 python3 mapstack.py <run>            call chains at the peaks of the banks
 python3 steps.py <run>               key repeat: the steps while a key is held
 python3 compare.py <run A> <run B>   two runs of one scenario
@@ -81,3 +82,38 @@ python3 compare.py <run A> <run B>   two runs of one scenario
 
 `r2` and `r4` measure the stack depth of the Shell. `blkapply.py` writes what a
 run saved onto its card, for a scenario that goes on (`wl_box2` after `wa_reu`).
+
+The config file has three blocks on the card: the bytes of the menu lines and the
+invisible settings, then the records of the remembered files (issue #32).
+`make_sd2.py` writes `sd/<card>.cfg.bin` (the file) and `sd/<card>.cfg.lba` (its
+first block), and `runtext.py cfg` and `evalsteps.py` use them to show which bytes
+of the file a written block holds.
+
+## Remembered files
+
+The scenarios `rmb_*` show the remembered files of issue #32 with the real
+`HANDLE_MOUNTING`: the restore at the start (one invisible menu session with one
+`SC$PRESS_IN` per file), its window when a file is missing, and the save of a
+mount. Their cards come from `make_sd_rmb.py`, and `rmbcheck.py` judges a run:
+
+```bash
+python3 make_sd_rmb.py                       # card_rmb1 .. card_rmb4
+python3 sim.py run rmb_ok NEW --sim nvc --sd card_rmb1
+python3 rmbcheck.py rmb_ok $QSYS_WORK/runs/rmb_ok/NEW_nvc
+```
+
+| Scenario | Card | What it shows |
+|---|---|---|
+| `rmb_ok` | `card_rmb1` | the restore loads `GOOD.CRT`, then mounts `Test Disk.d64` of a nested folder (drive 8 has "Unmount on reset" on, so it comes behind the `.crt`); no window although the REU is on; "Next disk" right after it mounts the next image of that folder and saves the new record |
+| `rmb_stop` | `card_rmb1` | Run/Stop held from the reset on: one line on the UART, nothing restored |
+| `rmb_miss` | `card_rmb2` | the window of a missing file; "Try again" shows it again; "Forget this file" saves an empty record, the switch stays on |
+| `rmb_notnow` | `card_rmb2` | the same window; "Not now": nothing is saved |
+| `rmb_user` | `card_rmb3` | a mount in the file browser (into `/c64/games/sub`), Help: the save writes the record |
+| `rmb_reboot` | `card_rmb3b` | the card of `rmb_user` with its writes (`make_sd_rmb.py --reboot <run of rmb_user>`): the restore mounts the image |
+| `rmb_long` | `card_rmb4` | a mount of an image whose path has 271 characters: after the mount, the window that it cannot be remembered |
+
+The model of the virtual drives keeps a mount during a reset of the C64, which
+`vdrives.vhd` drops, and a reset does not unmount anything there: the order of
+the restore shows up in `uart.log` only. `rmb_ok` and `rmb_user` mount a whole
+D64 and take a simulated second more than the others.
+
