@@ -93,12 +93,13 @@ Times are from an Apple M5 Max with the default number of jobs.
 | `summary_test.py` | the `%s` summaries of the C64 menu (`Model:`, `Kernal:`, `Volume:`) | 1 s | emulator |
 | `cfm_test.py` | the register of the menu state (`M2M$CFM_ADDR`, `M2M$CFM_DATA`), the settings and their change detection | 10 s | GHDL |
 | `rosm_save_test.py` | the loop over the virtual drives in `ROSM_SAVE` | 10 s | emulator |
-| `config_file_test.py` | the invisible settings in the config file | 2 s | emulator |
+| `config_file_test.py` | the invisible settings and the records of the remembered files in the config file | 16 s | emulator |
 | `help_test.py` | the help pages behind `About & Help`: margins, title lines, the menu items, keys and file names they mention, other values of `CORE_VERSION`, the title color of `_WHS_TITLE` | 1 min | emulator, GHDL |
 | `warnings_test.py` | the warning windows in front of settings with side effects | 1.5 min | emulator |
 | `shortcuts_test.py` | the keyboard shortcuts F9 to F14 | 1 s | emulator |
 | `next_disk_test.py` | "Next disk": which image of the folder comes next | 1 s | emulator |
-| `mount_reject_test.py` | a file that the core rejects changes neither the drive nor its menu line; `HM_KEYREAD` | 2 s | emulator |
+| `mount_reject_test.py` | a file that the core rejects changes neither the drive nor its menu line; `HM_KEYREAD`; the hooks of the remembered files | 2 s | emulator |
+| `remember_path_test.py` | the path of the active folder of the remembered files: the real file browser, "Next disk" and the records that they produce, round trip through the FAT32 library | 12 s | emulator |
 | `saving_text_test.py` | the menu line of a drive while it shows `<Saving>` | 10 s | emulator |
 | `hidden_redraw_test.py` | no redraw of the menu in an invisible shortcut session | 1 s | emulator |
 | `crt_unload_test.py` | unloading a `.crt` with Space | 30 s | emulator |
