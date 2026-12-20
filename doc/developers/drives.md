@@ -775,9 +775,9 @@ OPEN 15,8,15:INPUT#15,A,B$,C,D:PRINT A;B$;C;D
 * The wait before a `.prg` or a `.crt` is loaded covers what the drives have
   handed to the Shell. A track that a drive still keeps to itself (LED green) is
   lost at the reset, as with every reset. And the C64 runs while the Shell
-  copies a `.crt`, which takes seconds for a large file: a track that a drive
-  hands in during the copy is not taken any more, and the reset at the end of
-  the load throws it away.
+  copies a `.crt`, which takes seconds for a large file: the Shell does not
+  take a track that a drive hands in during the copy, and the reset at the end
+  of the load throws it away.
 * Two drives, with the fixed numbers 8 and 9 (`C_VDNUM`).
 * No parallel cable (`PARPORT => 0`, so no DolphinDOS) and no fast serial bus of
   the C128 (`iec_fclk_i` of the 1581 is tied to 1).
