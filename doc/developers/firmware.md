@@ -411,8 +411,12 @@ string is an ordinary string. The same is true for the emulator testbeds.
 
 The sizes are constants at the end of `CORE/m2m-rom/m2m-rom.asm`. The heap and
 the stacks share the RAM from `HEAP` to `0xFEE0`: every word that you give to
-the menu heap is taken from the file browser. When the menu opens for the
-first time after the start, the serial log shows the numbers (`LOG_HEAP1`,
+the menu heap is taken from the file browser. The same is true for the variables
+of the Shell in front of `HEAP`. The remembered files take 1035 words of them,
+1024 for the path of the folder and the three records (see
+[The on-screen menu](menu.md), section "Remembered files"), in every release
+build and also with all three switches off. When the menu opens for the first
+time after the start, the serial log shows the numbers (`LOG_HEAP1`,
 `LOG_HEAP2`): "Free menu heap space", "Free OPTM heap space", "Free space in
 QNICE ROM" and the sizes of heap and stacks.
 
@@ -455,7 +459,12 @@ lot of it: `OPTM_SHOW` and `OPTM_RUN` each reserve one word per menu line on
 the stack, and the menu has 339 lines. The deepest chain that we know is a CRT
 or PRG load from the visible menu, because the menu is redrawn while `OPTM_RUN`
 is on the stack. In the full-system simulation of the Shell (see [Testing
-without hardware](testing.md)) it uses about 720 of the 768 words.
+without hardware](testing.md)) the scenario `r2` takes the stack pointer down
+to `0xF905`. The general stack begins right below the stack of the file
+browser, at `0xFBDE` (`0xFEE0`, minus the two words that `START_SHELL` pushes,
+minus `B_STACK_SIZE`), so this is 729 of the 768 words. The restore of the
+remembered files goes less deep: with a path of 255 characters its lowest
+point is `0xFA10`, in `f32_cd`.
 
 The 768 words are only a number for the log: `STACK_SIZE` reserves nothing. The
 real limit is the end of the file browser heap at `HEAP` + 29173, today 828
@@ -691,7 +700,7 @@ code that uses the window or the menu registers replace them with variables.
 ## How to test a change
 
 Everything below runs without hardware, most of it in seconds. The whole
-firmware group takes a few minutes, so run it before a commit.
+firmware group takes about a quarter of an hour, so run it before a commit.
 
 | You changed | Run |
 |---|---|
