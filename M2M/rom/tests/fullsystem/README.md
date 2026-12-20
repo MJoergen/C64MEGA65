@@ -116,4 +116,3 @@ The model of the virtual drives keeps a mount during a reset of the C64, which
 `vdrives.vhd` drops, and a reset does not unmount anything there: the order of
 the restore shows up in `uart.log` only. `rmb_ok` and `rmb_user` mount a whole
 D64 and take a simulated second more than the others.
-

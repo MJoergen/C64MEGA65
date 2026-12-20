@@ -764,10 +764,10 @@ the window opened, or that is still held then, does not answer it:
 once and drops what it finds. At the start of the core and after a long load the
 last scan of the keyboard is old, and a held key would otherwise answer the
 window at once. A held <kbd>Cursor up</kbd> or <kbd>Cursor down</kbd> even
-repeats, so this window waits until both keys are up before it scans; only a new
+repeats, so this window waits until both keys are up before it scans. Only a new
 press moves the highlight. The small windows of `_RMB_TELL` scan at once: they
-wait for <kbd>Space</kbd>, which does not repeat. Each file that
-fails gets its own window, in the order of the restore.
+wait for <kbd>Space</kbd>, which does not repeat. Each file that fails gets its
+own window, in the order of the restore.
 
 ### The firmware in RAM
 
