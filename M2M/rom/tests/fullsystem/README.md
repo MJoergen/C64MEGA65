@@ -148,6 +148,8 @@ python3 stackcheck.py $QSYS_WORK/runs/lfn_key/NEW_nvc
 | `lfn_dir` | `card_lfn` | the file browser changes into a folder whose name has 255 characters and mounts a disk image from it: the deepest chain of the stack of the file browser |
 
 The spy (`G_SPY`) finds the stack of the file browser by the jump of the stack
-pointer in `SELECT_FILE`: `sim.py` takes its lower end from the listing
-(`VAR$STACK_START` - `B_STACK_SIZE`), and `bsp_min` in `spy.log` is the lowest
-stack pointer of the browser.
+pointer in `SELECT_FILE`: `sim.py` takes its lowest word from the listing
+(`VAR$STACK_START` - 2 - `B_STACK_SIZE`), and `bsp_min` in `spy.log` is the
+lowest stack pointer of the browser. A run folder of an older `qsys_tb.vhd`
+does not count: its `sp_min` misses the first part of the run or the browser.
+`stackcheck.py` rejects it; run the scenario again.

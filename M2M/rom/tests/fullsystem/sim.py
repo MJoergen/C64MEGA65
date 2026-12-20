@@ -431,7 +431,7 @@ def simulate(scenario, variant, cfg="default", sim="ghdl", timeout=36000, sd=Non
             addr = int(label_address(lis, m.group(1)), 16) + int(m.group(2) or 0)
             watch.append("-gG_WATCH%d=%d" % (k + 1, addr))
         # the spy tells the stack of the file browser from the main stack below it
-        bstack_lo = int(label_address(lis, "VAR$STACK_START"), 16) - equ_value(lis, "B_STACK_SIZE")
+        bstack_lo = int(label_address(lis, "VAR$STACK_START"), 16) - 2 - equ_value(lis, "B_STACK_SIZE")
         watch.append("-gG_BSTACK_LO=%d" % bstack_lo)
         cmd = [NVC] + NVC_OPTS + ["--ieee-warnings=off-at-0", "--work=work:" + lib,
                                   "-a", "--relaxed"] + files + ["-e", "-gG_SPY=true"] + watch + generics + ["qsys_tb", "-r", "qsys_tb"]

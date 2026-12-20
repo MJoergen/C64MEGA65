@@ -76,7 +76,8 @@
 --    events.log   what the script did, and timeouts
 --    sd.log       commands of the SD card model (sdcard_model_arch.vhd)
 --    spy.log      only with G_SPY: at each dump the stack pointer and the register
---                 bank of the CPU: lowest and highest value since the dump before;
+--                 bank of the CPU: lowest and highest value since the dump before
+--                 (sp_min from the first stack pointer in the RAM after a reset on);
 --                 bsp_min is the lowest stack pointer of the file browser on its own
 --                 stack (from the switch to that stack until the switch back)
 ----------------------------------------------------------------------------------
@@ -100,8 +101,8 @@ generic (
    G_WATCH1    : natural := 65535;          -- with G_SPY: count how often the program counter reaches..
    G_WATCH2    : natural := 65535;          -- ..these two addresses (65535: no address)
                                             -- (VHDL-2008 external names: not with GHDL 5.1.1)
-   G_BSTACK_LO : natural := 16#FBE0#        -- with G_SPY: lowest word of the stack of the file browser
-                                            -- (VAR$STACK_START - B_STACK_SIZE: sim.py reads the listing)
+   G_BSTACK_LO : natural := 16#FADE#        -- with G_SPY: lowest word of the stack of the file browser
+                                            -- (VAR$STACK_START - 2 - B_STACK_SIZE: sim.py reads the listing)
 );
 end entity qsys_tb;
 
@@ -830,7 +831,8 @@ begin
          file     mdf     : text;
          -- the file browser runs on its own stack above C_BSTACK_LO (SELECT_FILE switches SP):
          -- main_sp is the last stack pointer of the main stack below it
-         constant C_BSTACK_LO : natural := G_BSTACK_LO;
+         -- SP from C_BSTACK_LO up is taken as the browser's: the empty main stack has SP = G_BSTACK_LO
+         constant C_BSTACK_LO : natural := G_BSTACK_LO + 2;
          variable main_sp : natural := 0;
          -- the browser runs on its stack from the moment SELECT_FILE moves SP up from the main stack
          -- into it until SP is back at the main stack pointer that it left; bsp_min is its lowest SP
@@ -840,6 +842,7 @@ begin
          variable b_saved : natural := 0;
          variable bsp_min : natural := 65535;
          variable pc_bsp  : natural := 0;
+         variable sp_ram  : boolean := false;          -- SP was in the RAM since the reset
 
          procedure stack_dump(sp_from : natural) is
          begin
@@ -865,6 +868,9 @@ begin
             if ram_ce = '1' and ram_we = '1' then
                shadow(to_integer(unsigned(ram_adr))) := to_integer(unsigned(ram_din));
             end if;
+         end if;
+         if rising_edge(clk) and rst = '1' then
+            sp_ram := false;                   -- after the reset, SP is 0 until the firmware sets it
          end if;
          if rising_edge(clk) and rst = '0' then
             if not opened then
@@ -918,7 +924,10 @@ begin
             end if;
             spv := to_integer(unsigned(cpu_sp));
             rb  := to_integer(unsigned(cpu_sr(15 downto 8)));
-            if spv < sp_min and spv >= 32768 then   -- in the RAM: not the value of the reset
+            if spv >= 32768 then
+               sp_ram := true;
+            end if;
+            if sp_ram and spv < sp_min then     -- a stack that runs below the RAM shows up as well
                sp_min := spv;
                pc_sp  := v;
             end if;

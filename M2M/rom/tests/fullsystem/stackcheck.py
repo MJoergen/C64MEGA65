@@ -5,11 +5,13 @@ Checks the stacks of a run against the memory layout of its firmware
 
     stackcheck.py RUN_DIR [RUN_DIR ...]
 
-RUN_DIR is a run folder of sim.py with the CPU spy (nvc). Three checks per run:
+RUN_DIR is a run folder of sim.py with the CPU spy (nvc) of this bench: a run
+of an older qsys_tb.vhd (no bsp_min, or sp_min 0000 from the reset in the
+first checkpoint) is rejected, run it again. Three checks per run:
 
     general stack  the lowest stack pointer (sp_min of spy.log, which covers
                    the whole run) is not below the end of the heap of the file
-                   browser, HEAP + MENU_HEAP_SIZE + HEAP_SIZE
+                   browser, HEAP + MENU_HEAP_SIZE + HEAP_SIZE, nor below the RAM
     browser stack  the lowest stack pointer of the file browser (bsp_min) is
                    not below the end of its own stack, VAR$STACK_START - 2 -
                    B_STACK_SIZE, where the general stack begins
@@ -44,14 +46,16 @@ def check_run(run):
     v = listing_values(os.path.join(os.path.dirname(rom), "m2m-rom.lis"))
     heap_end = v["HEAP"] + v["MENU_HEAP_SIZE"] + v["HEAP_SIZE"]
     bstack_end = v["VAR$STACK_START"] - 2 - v["B_STACK_SIZE"]
-    sp = bsp = 0xFFFF
-    for line in open(os.path.join(run, "spy.log")):
-        kv = dict(x.split("=") for x in line.split()[2:])
-        if 0x8000 <= int(kv["sp_min"], 16) < sp:
-            sp = int(kv["sp_min"], 16)
-        bsp = min(bsp, int(kv.get("bsp_min", "FFFF"), 16))
-    fails = 0
     name = os.path.relpath(run, os.path.dirname(os.path.dirname(run)))
+    sp = bsp = 0xFFFF
+    lines = [dict(x.split("=") for x in line.split()[2:]) for line in open(os.path.join(run, "spy.log"))]
+    if not lines or any("bsp_min" not in kv for kv in lines) or lines[0]["sp_min"] == "0000":
+        print("FAIL %s: spy.log is missing or comes from an older qsys_tb.vhd: run the scenario again" % name)
+        return 1
+    for kv in lines:
+        sp = min(sp, int(kv["sp_min"], 16))
+        bsp = min(bsp, int(kv["bsp_min"], 16))
+    fails = 0
     text = "".join(chr(int(p[1], 16)) for p in (l.split() for l in open(os.path.join(run, "uart.log")))
                    if len(p) > 1)
     starts = text.count("MiSTer2MEGA65 Firmware and Shell")
@@ -60,7 +64,7 @@ def check_run(run):
     fails += not ok
     print("%s %s: the Shell started %d times, the script reset it %d times" % ("PASS" if ok else "FAIL", name,
                                                                                 starts, resets))
-    ok = sp >= heap_end
+    ok = heap_end <= sp < 0xFFFF
     fails += not ok
     print("%s %s: general stack down to 0x%04X, the file browser heap ends at 0x%04X: %d words between them"
           % ("PASS" if ok else "FAIL", name, sp, heap_end, sp - heap_end))

@@ -68,13 +68,15 @@ DIRBROWSE_VARS = os.path.join(ROM, "dirbrowse_vars.asm")
 REMEMBER_VARS = os.path.join(ROM, "remember_vars.asm")
 
 MAXLEN = 255                        # characters of a path (RMB_PATH_SIZE - 1)
+# the stack of the file browser as START_SHELL reserves it
+B_STACK_SIZE = int(re.search(r"^B_STACK_SIZE\s+\.EQU\s+(\d+)",
+                             open(os.path.join(W.COREDIR, "m2m-rom.asm")).read(), re.M).group(1))
 F, D = ND.F, ND.D
 
-# Names around the limit, built from nested folders of about 60 characters
-# (a single folder name of 250 characters overflows the stack of the file
-# browser, B_STACK_SIZE): "/c64/L1/L2/L3" has 187 characters, L4 makes a
-# folder of exactly 255, L4B one of 256; in L3 the files F67 and F68 make
-# records of exactly 255 and 256 characters.
+# Names around the limit, built from nested folders of about 60 characters:
+# "/c64/L1/L2/L3" has 187 characters, L4 makes a folder of exactly 255, L4B
+# one of 256; in L3 the files F67 and F68 make records of exactly 255 and 256
+# characters.
 def _name(stem, n, ext=""):
     s = stem + " " + "x" * n
     return s[:n - len(ext)] + ext
@@ -475,7 +477,7 @@ TESTBED = r"""
 
 HEAP_SIZE       .EQU    0x2800
 TB_HEAP         .EQU    0xB800                  ; fixed: the same lists in every build
-B_STACK_SIZE    .EQU    768
+B_STACK_SIZE    .EQU    {bstack}
 OP_END          .EQU    0
 OP_DIRSTART     .EQU    1
 OP_BROWSE       .EQU    2
@@ -1080,7 +1082,7 @@ def run(code, cards, work, name):
             qsysdef=work.pq, mondef=W.MONDEF, msysdef=work.pm, globals=work.gl,
             strings=STRINGS, sel=code["sel"], rmb=code["rmb"], vdnx=finish_vdnx(code["vdnx"]),
             dirbrowse=DIRBROWSE, dirbrowse_vars=DIRBROWSE_VARS, remember_vars=REMEMBER_VARS,
-            ops=o, strs=s)
+            ops=o, strs=s, bstack=B_STACK_SIZE)
         folder = os.path.join(work.dir, "%s_%s" % (name, cname))
         os.makedirs(folder, exist_ok=True)
         open(os.path.join(folder, "tb.asm"), "w").write(src)
