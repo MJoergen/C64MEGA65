@@ -1,0 +1,50 @@
+# Scenario wq_shortcut (issue #275), SD card sd/card_simcrt.blk (config file: Simulate cartridge,
+# so that F10 is no setting that resets the C64, see wp_crt), board R6: the keyboard shortcuts
+# Load PRG (F12 = Shift+F11) and Load CRT (F10 = Shift+F9) while drive 8 holds unsaved data (the
+# script sets and clears VD_CACHE_DIRTY with vddirty). The menu stays invisible.
+#   A  F12: file browser over the C64; Down, Return on TEST.PRG: "Please wait"; Space: back, the
+#      on-screen display is off again, nothing loaded
+#   B  F10: file browser; Down, Return on GOOD.CRT: "Please wait"; drive 8 saved: the window
+#      closes by itself, GOOD.CRT is loaded, the on-screen display is off
+# Keys: 0002 down, 0010 return, 0020 space, 2800 Shift+F11 = F12, 2400 Shift+F9 = F10. Every
+# key: hold it 3 ms, then wait until neither the UART nor the video RAM was active for 20 ms.
+set sd_int 1
+reset
+wait_uart 1500 MHz
+wait_quiet 20000 300
+mark A1: drive 8 dirty; F12: file browser; Down, Return on TEST.PRG: Please wait
+vddirty 0 1
+wait_ms 30
+wait_quiet 20000 500
+press 2800 3
+wait_uart 1500 Items in current directory
+wait_quiet 20000 300
+press 0002 3
+wait_quiet 20000 500
+dump a1_browser
+press 0010 3
+wait_quiet 20000 500
+dump a1_wait
+mark A2: Space: back, the on-screen display is off
+press 0020 3
+wait_osm 0 500
+wait_quiet 20000 500
+dump a2_back
+wait_ms 400
+mark B1: F10: file browser; Down, Return on GOOD.CRT: Please wait
+press 2400 3
+wait_uart 1500 Items in current directory
+wait_quiet 20000 300
+press 0002 3
+wait_quiet 20000 500
+dump b1_browser
+press 0010 3
+wait_quiet 20000 500
+dump b1_wait
+mark B2: drive 8 saved: the window closes by itself, GOOD.CRT is loaded, the display is off
+vddirty 0 0
+wait_uart 3000 Parsing CRT/ROM image: OK
+wait_osm 0 1000
+wait_ms 400
+dump b2_loaded
+end

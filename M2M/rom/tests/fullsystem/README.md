@@ -38,7 +38,7 @@ Without a word about the card it is `card_full`, except for `main`, `probe0`,
 `gen_e1.py`). `make_sd2.py` builds `card_full`, with `--bad` `card_bad`, with
 `--name jd --jd` `card_jd`, with `--name reu --on C64_OSM_SIM_REU` `card_reu`,
 and `card_reucrt` is that plus `--on C64_OSM_SIM_CRT --off C64_OSM_EXP_PORT_HW`
-(name `reucrt`). `make_sd.py` builds `card_files` and `card_empty`,
+(name `reucrt`); `card_simcrt` is the same without the REU (name `simcrt`). `make_sd.py` builds `card_files` and `card_empty`,
 `make_sd_long.py N` builds `card_longN`. Build the cards again when the menu or
 `CORE_VERSION` changes.
 
