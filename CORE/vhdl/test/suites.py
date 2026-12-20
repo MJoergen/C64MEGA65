@@ -55,6 +55,7 @@ SUITES = {
     "tb_ntsc_w3":  (".", ["bash", "CORE/vhdl/test/tb_ntsc/run_w3.sh"], r"^RESULT: PASS", 1800),
     "tb_vic_timing": (".", ["bash", "CORE/vhdl/test/tb_vic_timing/run.sh"], r"^RESULT: PASS", 3600),
     "tb_drive_led":  (".", ["bash", "CORE/vhdl/test/tb_drive_led/run.sh", "all"], r"^RESULT: PASS", 1800),
+    "tb_reset_manager": (".", ["bash", "CORE/vhdl/test/tb_reset_manager/run.sh", "all"], r"^RESULT: PASS", 600),
     "tb_stereo_mix": (".", ["bash", "CORE/vhdl/test/tb_stereo_mix/run.sh", "all"], r"^RESULT: PASS", 1800),
     "tb_crt_cacher": (".", ["bash", "CORE/vhdl/test/tb_crt_cacher/run.sh"], r"^RESULT: PASS", 3600),
     "tb_crt_eject":  (".", ["bash", "CORE/vhdl/test/tb_crt_eject/run.sh"], r"^RESULT: PASS", 3600),

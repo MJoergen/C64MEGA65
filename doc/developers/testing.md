@@ -425,6 +425,7 @@ long. `quick`, `all` and so on are arguments of the runner.
 | `tb_turbo/run.sh` | the turbo modes on the real core, the trace with the turbo off, the Smart detector | 2 to 4 min |
 | `tb_ntsc/run.sh`, `run_w1.sh`, `run_w3.sh` | raster of PAL and NTSC and the clock dividers; the clocks and `hr_core_speed`; the reset of a PAL/NTSC switch | seconds |
 | `tb_capslock/run.sh` | Caps Lock turbo: keyboard chain, decoder, wiring | 15 to 30 s |
+| `tb_reset_manager/run.sh [quick\|all]` | the reset button: short and long press, a short press ignored while a drive holds unsaved data, the power-on reset, the wiring of `prevent_reset` | 3 to 20 s |
 
 **Video and HDMI**
 
