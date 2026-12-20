@@ -3660,6 +3660,11 @@ def flags_check(cfg):
                 "not found"], 0, 0
     size, count = int(size.group(1)), int(count.group(1))
     total = size + count + int(rmb_files.group(1)) * int(rmb_size.group(1))
+    # the records of the remembered files: remember_c64.asm has three slots,
+    # and a record holds a path of up to 255 characters and its zero byte
+    if (int(rmb_files.group(1)), int(rmb_size.group(1))) != (3, 256):
+        errors.append("config.vhd: RMB_FILES = %s and RMB_PATH_SIZE = %s, the remembered files need 3 and 256"
+                      % (rmb_files.group(1), rmb_size.group(1)))
     if sorted(v for _, v in flags) != list(range(count)):
         errors.append("config.vhd: the %d flags OPTM_FLAG_* are not numbered 0..%d without a gap: %s"
                       % (count, count - 1, ", ".join("%s=%d" % f for f in flags)))
@@ -4760,7 +4765,13 @@ MUTANTS += [
      "constant OPTM_FLAGS              : natural := 7;", "constant OPTM_FLAGS              : natural := 6;",
      "verify"),
     ("make_config.sh  auto makes a file of the size OPTM_SIZE", "M2M/tools/make_config.sh",
-     "SIZE=$((OPTM_SIZE + OPTM_FLAGS))", "SIZE=$OPTM_SIZE", "verify"),
+     "SIZE=$((OPTM_SIZE + OPTM_FLAGS + RMB_FILES * RMB_PATH_SIZE))", "SIZE=$OPTM_SIZE", "verify"),
+    ("make_config.sh  auto makes a file without the records (issue #32)", "M2M/tools/make_config.sh",
+     "SIZE=$((OPTM_SIZE + OPTM_FLAGS + RMB_FILES * RMB_PATH_SIZE))", "SIZE=$((OPTM_SIZE + OPTM_FLAGS))",
+     "verify"),
+    ("config.vhd  RMB_PATH_SIZE 255 (issue #32)", _CFG,
+     "constant RMB_PATH_SIZE           : natural := 256;", "constant RMB_PATH_SIZE           : natural := 255;",
+     "verify"),
     ("mega65.vhd  C_MENU_RRNET_OFF on the first On item", _MEGA,
      "constant C_MENU_RRNET_OFF     : natural := 197;", "constant C_MENU_RRNET_OFF     : natural := 198;",
      "verify"),
