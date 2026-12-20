@@ -472,13 +472,13 @@ and only the user makes the core forget a file:
 | "Forget this file" in the window of the restore | empty |
 | the user switches the switch on or off while the slot is empty | empty |
 | the user switches the switch off while the slot is filled | stays |
-| a reset unmounts the drive ("Unmount on reset"), a `.prg` is loaded, a long press of the reset button, power-off | stays |
+| a reset unmounts the drive ("Unmount on reset", also the reset of a `.prg` load), a long press of the reset button, power-off | stays |
 | <kbd>Space</kbd> does nothing, because a drive holds unsaved data | stays |
 | "Not now" in the window of the restore, <kbd>Run/Stop</kbd> at the start, the device of the slot is not there | stays |
 
 Why a reset does not make the core forget: "Unmount on reset" is on by default,
-so with the factory settings every reset ejects the disks, and loading a `.prg`
-ejects them in any case (issue
+so with the factory settings every reset ejects the disks, also the reset of
+loading a `.prg` (issue
 [#275](https://github.com/MJoergen/C64MEGA65/issues/275)). If that counted,
 "Remember" would be of no use for most people. It also keeps the code simple.
 The Shell learns that the hardware unmounted a drive only when it reads
@@ -687,7 +687,11 @@ starts in `/c64`.
 **No warning windows.** While `RMB_AUTO` is set, `WARN_PRE` returns at once.
 Otherwise a REU together with a `.crt` would show `WARN_REU_CRT`. The restore
 does not tick any box and does not set `WARN_REU_CRT_OK`. A file that the user
-picks with "Select another file" is a manual load and warns as usual.
+picks with "Select another file" is a manual load and warns as usual. The window
+"Please wait" in front of a `.crt` stays (see [Warning
+windows](#warning-windows)): if a drive holds unsaved data when the restore
+loads the `.crt`, `HANDLE_MOUNTING` waits for it as for a manual load, because
+`main.vhd` would drop the reset of the `.crt` otherwise.
 
 **The emergency exit.** If <kbd>Run/Stop</kbd> is held down when `RMB$RESTORE`
 begins (bit `M2M$KEY_RUNSTOP` of `M2M$KEYBOARD`, low active), nothing is
@@ -748,9 +752,12 @@ the core (`RMB_SLOT_TEXT`).
 `RMB_R_EMPTY` covers what the checks cannot see. One case is a `.crt` that the
 parser rejects. There `HANDLE_MOUNTING` first shows its own message and opens
 the file browser, as after a manual load of such a file. When the user leaves
-the browser and the slot is still empty, the window follows. The other case is
-a mount while somebody holds the reset button: `vdrives.vhd` ignores the strobe,
-and the drive stays empty.
+the browser and the slot is still empty, the window follows. It also follows
+when the user leaves the window "Please wait" in front of the `.crt`, and when
+`HANDLE_MOUNTING` notices a new SD card right before it loads the `.crt` (see
+the traps below) and the user leaves the file browser of the new card. The last
+case is a mount while somebody holds the reset button: `vdrives.vhd` ignores the
+strobe, and the drive stays empty.
 
 "Try again" runs the same attempt once more. "Select another file" opens the
 file browser of the menu line, as a manual mount or load; if the slot is still
@@ -799,6 +806,11 @@ and `ROSM_SAVE` leaves the records in the file as they are.
 * No `HANDLE_IO` in `_RMB_AUTO` between the mount of the card and
   `SC$PRESS_IN`. `HANDLE_IO` notices a change of the SD card (`SD_CHANGED`), and
   then `HANDLE_MOUNTING` would mount the card again and lose the folder.
+  Before a `.crt`, `HANDLE_MOUNTING` calls `HANDLE_IO` itself and maybe
+  `WARN$WAIT` (the wait for the drives), but only after `_HM_PRESEL` has used up
+  the preselected name. If that call notices a new card, `HANDLE_MOUNTING`
+  mounts it and opens the file browser, and nothing stops with a fatal error.
+  Keep this order.
 * `f32_cd` with a path puts a copy of the path, a directory handle and a
   directory entry on the general stack. So the restore changes the folder in
   `_RMB_AUTO`, at the depth of its session, and not inside `HANDLE_MOUNTING`,
@@ -864,7 +876,8 @@ window each way once.
 * A record does not say on which SD card the file is. The restore looks on the
   card that is active at the start, and that is the card of the config file.
 * If a `.crt` passes the size check, but its parser fails during the restore,
-  `HANDLE_MOUNTING` opens its file browser inside the automatic attempt. A file
+  or if `HANDLE_MOUNTING` notices a new SD card right before it loads the
+  `.crt`, it opens its file browser inside the automatic attempt. A file
   that the user picks there is loaded while `RMB_AUTO` is still set, so
   `WARN_PRE` shows no warning window for it.
 
@@ -921,10 +934,11 @@ the file is picked, with a text of its own (`WRN_WAIT_LOAD`), and
 browses, so a drive can get new data to save until the moment the file is
 chosen. Leaving the window ends the load as <kbd>Run/Stop</kbd> in the file
 browser does: nothing is loaded, and the user is back in the menu, or in the
-running program after a keyboard shortcut. A `.crt` that is loaded while "Use
-hardware slot" is selected can show the window twice, because the switch to
-"Simulate cartridge" resets the C64 before the file browser opens (`_WRNP_CRT`
-in `WARN_PRE`).
+running program after a keyboard shortcut, or, in the restore at the start, in
+the window of the restore ([Remembered files](#remembered-files)). A `.crt` that
+is loaded while "Use hardware slot" is selected can show the window twice,
+because the switch to "Simulate cartridge" resets the C64 before the file
+browser opens (`_WRNP_CRT` in `WARN_PRE`).
 
 The machinery is in `M2M/rom/warnings.asm` (the window, the keys, the box) and
 the decision and the texts in `CORE/m2m-rom/warnings_c64.asm`: `WARN_PRE`,
