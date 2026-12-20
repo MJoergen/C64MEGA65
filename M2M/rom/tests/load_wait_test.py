@@ -34,7 +34,19 @@ cases without unsaved data before a CRT/ROM (F2) and all cases of disk images
 (F8) are also compared with the base firmware: the same trace, apart from the
 one new call of HANDLE_IO before a CRT/ROM. The expected texts of the windows
 come from the specification of the fix (WRN_WAIT_LOAD) and from the base
-commit (WRN_WAIT). Then the MUTANTS must each make a comparison fail.
+commit (WRN_WAIT). After every case the testbed scans the keyboard once more
+and reads a key, as the menu does next: a key that was pressed in the window
+must not reach it.
+
+The testbeds stub PREP_LOAD_IMAGE and HANDLE_CRTROM_M, and for a .crt the
+reset comes while HANDLE_CRTROM_M polls the parser. So a static check runs on
+the preprocessed release firmware with the call graph of bankdepth_test.py:
+nothing that HANDLE_MOUNTING can reach from the end of the wait up to and
+including LOAD_IMAGE calls HANDLE_IO. The two exits of that stretch, back to
+the menu and back to the file browser, load nothing and are not followed.
+
+Then the MUTANTS (on the code of the testbeds) and the STATIC_MUTANTS (on the
+preprocessed firmware) must each make a comparison or the check fail.
 
 Usage:  python3 load_wait_test.py [--keep] [--no-mutants] [-v]
         --keep        keep the work folder with the testbeds and the traces
@@ -221,6 +233,7 @@ CASES_RELEASE = [
     case(newk=SP, dirty=D0(0, 5), note="F4 Space pressed in the file browser, not read"),
     case(keys=[(3, LT), (4, 0), (5, KEY["F13"]), (6, 0)], dirty=D0(0, 8), note="F4 other keys"),
     case(keys=[(5, SP)], dirty=D0(0, 5), note="F4 Space in the call that saves the data"),
+    case(keys=[(3, SP | RS)], dirty=D0(0, NEVER), note="F4 Space and Run/Stop at once: Run/Stop is void"),
     # F4: leave with Space, Run/Stop, Return
     case(keys=[(3, SP)], dirty=D0(0, NEVER), note="F4 Space, nothing loaded"),
     case(id=1, script=["GOOD.CRT"], ldf=(0, 1), keys=[(2, RS)], dirty=D1(0, NEVER),
@@ -481,6 +494,12 @@ _TST_1          MOVE    @R0++, R1
                 RSUB    PRHEX, 1
                 RBRA    _TST_1, 1
 _TST_2          SYSCALL(crlf, 1)
+                MOVE    S_AFTER, R8             ; what the menu reads next:
+                SYSCALL(puts, 1)                ; one scan, one key
+                RSUB    KEYB$SCAN, 1
+                RSUB    KEYB$GETKEY, 1
+                RSUB    PRHEX, 1
+                SYSCALL(crlf, 1)
                 MOVE    TB_SLOTLIST, R0         ; the slots of the drives and
                 XOR     R2, R2                  ; of the CRT/ROMs
 _TST_3          MOVE    @R0++, R8
@@ -1125,6 +1144,7 @@ S_SP            .ASCII_W " SP"
 S_BANK          .ASCII_W " BANK"
 S_IOCOUNT       .ASCII_W "IOCOUNT"
 S_STATE         .ASCII_W "STATE"
+S_AFTER         .ASCII_W "AFTER"
 S_SLOT          .ASCII_W "SLOT"
 S_BLANK         .ASCII_W " "
 S_HUNK          .ASCII_W " UNKNOWN"
@@ -1519,6 +1539,8 @@ class Model:
         self.emit("IOCOUNT %04X" % self.io)
         self.emit("STATE " + " ".join("%04X" % v for v in self.ldf + self.mnt + [self.sd, self.dev, self.pressed,
                                                                                   self.newk, self.keyread]))
+        self.scan()                                           # what the menu reads next
+        self.emit("AFTER %04X" % self.getkey())
         for i, k in enumerate([(0, 0), (0, 1), (1, 0), (1, 1)]):
             name, flag = self.slots[k]
             self.emit("SLOT %04X %s %04X" % (i, name, flag))
@@ -1638,6 +1660,100 @@ def static_checks(code, errors):
         errors.append("WRN_WAIT_LOAD is not in the string ROM part of warnings.asm")
 
 
+# ---------------------------------------------------------------------------
+# Static check: no HANDLE_IO from the end of the wait to the reset
+# ---------------------------------------------------------------------------
+# Routines that the check has to reach, or it does not look where the reset
+# happens: the status "loading" of a .prg (LOAD_IMAGE), the poll of the parser
+# of a .crt (HANDLE_CRTROM_M), and what lies in between
+MUST_REACH = ("FRAME_FULLSCR", "SCR$OSM_M_ON", "LOAD_IMAGE", "PREP_LOAD_IMAGE", "HANDLE_CRTROM_M",
+              "CRTROM_CSR_R", "CRTROM_CSR_W", "SCR$PRINTSTR")
+
+
+def preprocessed():
+    """the release firmware after the C preprocessor, as bankdepth_test.py
+    reads it"""
+    sys.path.insert(0, HERE)
+    import bankdepth_test
+    pp, _ = bankdepth_test.preprocess(REPO)
+    return pp
+
+
+def no_io_after_wait(pp):
+    """(errors, number of reachable routines): HANDLE_IO must not be reachable
+    from the instructions of HANDLE_MOUNTING behind its call of WARN$WAIT up to
+    and including its call of LOAD_IMAGE. Branches to labels of
+    HANDLE_MOUNTING leave this stretch (the user left the window, a new SD
+    card) and are not followed: they load nothing."""
+    sys.path.insert(0, HERE)
+    import bankdepth_test as bd
+    items, labels, equs, _ = bd.parse(pp)
+    for n in ("HANDLE_MOUNTING", "LOAD_IMAGE", "HANDLE_IO"):
+        if n not in labels:
+            return ["%s not found in the preprocessed firmware" % n], 0
+    hm, li = labels["HANDLE_MOUNTING"], labels["LOAD_IMAGE"]
+    calls = lambda name: [i for i in range(hm, li)                                 # noqa: E731
+                          if items[i].mnem == "RSUB" and items[i].ops[:1] == [name]]
+    waits, loads = calls("WARN$WAIT"), calls("LOAD_IMAGE")
+    if len(waits) != 1 or len(loads) != 1 or loads[0] < waits[0]:
+        return ["HANDLE_MOUNTING: expected one call of WARN$WAIT and one of LOAD_IMAGE behind it, found %d and %d"
+                % (len(waits), len(loads))], 0
+    local = {n for n, i in labels.items() if hm <= i < li}
+    an = bd.Analyzer(items, labels, equs)
+    parent, todo = {}, []
+    for i in range(waits[0] + 1, loads[0] + 1):
+        it = items[i]
+        if it.mnem in ("RSUB", "ASUB", "RBRA", "ABRA") and it.ops and it.ops[0] in labels and \
+                it.ops[0] not in local:
+            k = an.summary(an.collapse(it.ops[0])).key
+            if k not in parent:
+                parent[k] = (None, it)
+                todo.append(k)
+    while todo:
+        k = todo.pop()
+        for it, ck, _, _ in an.memo[k].calls:
+            if ck not in parent:
+                parent[ck] = (k, it)
+                todo.append(ck)
+    names = {k[0] for k in parent}
+    errors = []
+    for k in parent:
+        for it, why in an.memo[k].cut:
+            errors.append("the call graph is not complete: %s, %s (%s)" % (k[0], why, it.where()))
+    for n in MUST_REACH:
+        if n not in names:
+            errors.append("the check does not reach %s: the code changed, check what it covers" % n)
+    for k in parent:
+        if k[0] == "HANDLE_IO":
+            chain, c = [], k
+            while c is not None:
+                up, it = parent[c]
+                chain.append("%s (%s)" % (c[0], it.where()))
+                c = up
+            errors.append("HANDLE_IO is reachable between the end of the wait and the reset: "
+                          + " < ".join(chain))
+    return errors, len(names)
+
+
+def insert_before(label, line):
+    """static mutant: the preprocessed firmware with line inserted before the
+    instruction of label (the preprocessor leaves single blanks)"""
+    def mutate(pp):
+        rx = re.compile(r"^%s (.*)$" % re.escape(label), re.M)
+        if len(rx.findall(pp)) != 1:
+            return None
+        return rx.sub(lambda m: "%s %s\n %s" % (label, line, m.group(1)), pp)
+    return mutate
+
+
+STATIC_MUTANTS = [
+    ("crt_parser_poll_calls_handle_io", insert_before("_HNDLCRTROM_1", "RSUB HANDLE_IO, 1")),
+    ("prep_load_image_calls_handle_io", insert_before("PREP_LOAD_IMAGE", "RSUB HANDLE_IO, 1")),
+    ("frame_fullscr_calls_handle_io", insert_before("FRAME_FULLSCR", "RSUB HANDLE_IO, 1")),
+    ("copy_loop_calls_handle_io", insert_before("_LI_FREAD_NXTB", "RSUB HANDLE_IO, 1")),
+]
+
+
 def window_texts(code):
     """the texts of the windows in the source of today"""
     return {"WRN_WAIT_LOAD": asm_string(code["warn"], "WRN_WAIT_LOAD"),
@@ -1722,6 +1838,10 @@ MUTANTS = [
     ("keys_init_keeps_new_keys", replace("warn", ("_WARN_KEYS_INIT INCRB" + I + "MOVE    KEYB_NEWKEYS, R0" + I
                                                   + "MOVE    0, @R0", "_WARN_KEYS_INIT INCRB"))),
     ("title_not_colored", replace("warn", ("MOVE    M2M$SA_COL_TTLE, R11", "MOVE    M2M$SA_COL_STD, R11"))),
+    ("leave_keys_not_done", replace("warn", ("RBRA    _WARNW_LOOP, !C\n\n" + " " * 16 + "RSUB    _WARN_KEYS_DONE, 1",
+                                             "RBRA    _WARNW_LOOP, !C\n"))),
+    ("saved_keys_not_done", replace("warn", ("_WARNW_DONE     RSUB    _WARN_KEYS_DONE, 1",
+                                             "_WARNW_DONE     MOVE    R0, R0"))),
     ("text_changed", replace("warn", ('" Loading this file resets the C64, but a\\n"',
                                       '" Loading this file resets the C64 but a\\n"'))),
 ]
@@ -1761,6 +1881,13 @@ def main():
         fails += len(errors)
         if not errors:
             print("PASS: static checks of WRN_WAIT_LOAD (text of the specification, layout, string ROM)")
+        pp = preprocessed()
+        errors, nreach = no_io_after_wait(pp)
+        for e in errors:
+            print("FAIL: " + e)
+        fails += len(errors)
+        if not errors:
+            print("PASS: no HANDLE_IO from the end of the wait to the reset (%d routines reachable)" % nreach)
 
         # the base firmware through the same testbeds (model of today not used)
         bcode = real_code(BASE)
@@ -1805,6 +1932,18 @@ def main():
                     print("PASS: mutant %-28s caught (%s)" % (name, res[0][:100]))
                 else:
                     print("FAIL: mutant %s not caught" % name)
+                    fails += 1
+            for name, mutate in STATIC_MUTANTS:
+                mpp = mutate(pp)
+                if mpp is None:
+                    print("FAIL: static mutant %s: its pattern is not found exactly once: adapt the mutant" % name)
+                    fails += 1
+                    continue
+                res = [e for e in no_io_after_wait(mpp)[0] if e.startswith("HANDLE_IO is reachable")]
+                if res:
+                    print("PASS: mutant %-28s caught (%s)" % (name, res[0][:100]))
+                else:
+                    print("FAIL: static mutant %s not caught" % name)
                     fails += 1
     finally:
         if keep:
