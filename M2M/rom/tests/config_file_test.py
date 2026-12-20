@@ -218,6 +218,39 @@ _TSR_1          MOVE    @R1++, @R8++
                 SYSCALL(leave, 1)
                 RET
 
+; RMB$INIT on RAM that holds old content (a long press of the reset button
+; restarts the Shell without clearing the RAM): fill all variables of
+; remember_vars.asm with the pattern, then print the small ones, the first word
+; of the path of the folder and the first word of each record
+TB_INITCHK      SYSCALL(enter, 1)
+                MOVE    RMB_DIRTY, R0
+                MOVE    TB_RMB_END, R1
+_TIC_1          MOVE    {pattern}, @R0++
+                CMP     R0, R1
+                RBRA    _TIC_1, !Z
+                RSUB    RMB$INIT, 1
+                MOVE    S_I, R8
+                SYSCALL(puts, 1)
+                MOVE    RMB_DIRTY, R0
+_TIC_2          MOVE    @R0++, R8
+                RSUB    PRHEX, 1
+                CMP     RMB_FOLDER, R0
+                RBRA    _TIC_2, !Z
+                MOVE    RMB_FOLDER, R8
+                MOVE    @R8, R8
+                RSUB    PRHEX, 1
+                XOR     R6, R6
+_TIC_3          MOVE    R6, R8
+                RSUB    _RMB_REC, 1
+                MOVE    @R8, R8
+                RSUB    PRHEX, 1
+                ADD     1, R6
+                CMP     RMB_FILES, R6
+                RBRA    _TIC_3, !Z
+                SYSCALL(crlf, 1)
+                SYSCALL(leave, 1)
+                RET
+
 TB_DIRTY        RSUB    RMB$DIRTY, 1
                 MOVE    R8, @--SP
                 MOVE    S_D0, R8
@@ -366,6 +399,7 @@ S_R             .ASCII_W "\n@R"
 S_D0            .ASCII_W "\n@D 0\n"
 S_D1            .ASCII_W "\n@D 1\n"
 S_LATER         .ASCII_W "\n@L\n"
+S_I             .ASCII_W "\n@I"
 TB_PATHS
 {paths}
 S_BLANK         .ASCII_W " "
@@ -383,6 +417,7 @@ CONFIG_FILE     .BLOCK  FAT32$FDH_STRUCT_SIZE
 OLD_SETTINGS    .BLOCK  M2M$CFM_BANKS
 TB_VDIRTY       .BLOCK  1
 {rmbvars}
+TB_RMB_END      .BLOCK  1
 """
 
 
@@ -407,6 +442,17 @@ def real_code():
 def rmb_vars():
     text = W.read(os.path.join(W.ROM, "remember_vars.asm"))
     return "\n".join(l for l in text.split("\n") if re.match(r"^RMB_\w+\s+\.BLOCK", l))
+
+
+def rmb_small(nrec):
+    """(name, size) of the variables of remember_vars.asm in front of the path
+    of the folder: after RMB$INIT all of them are 0, but RMB_FLD_ST is 2"""
+    out = []
+    for name, size in re.findall(r"^(RMB_\w+)\s+\.BLOCK\s+(\w+)", rmb_vars(), re.M):
+        if name == "RMB_FOLDER":
+            return out
+        out.append((name, nrec if size == "RMB_FILES" else int(size)))
+    W.fail_setup("remember_vars.asm: no RMB_FOLDER")
 
 
 MUTANTS = [
@@ -450,6 +496,10 @@ MUTANTS = [
     ("write_255_bytes", "rmb", "MOVE    RMB_PATH_SIZE, R4       ; R4: bytes to write", "MOVE    255, R4"),
     ("dirty_ignores_switch", "rmb", "RSUB    _RMB_SWITCH, 1\n                RBRA    _RMBD_2, !C", ""),
     ("saved_keeps_dirty", "rmb", "_RMBSV_1        MOVE    0, @R0++", "_RMBSV_1        ADD     1, R0"),
+    ("init_one_word_short", "rmb", "MOVE    RMB_FILES, R2\n                ADD     8, R2",
+     "MOVE    RMB_FILES, R2\n                ADD     7, R2"),
+    ("init_folder_exact", "rmb", "MOVE    RMB_FLD_ST, R0\n                MOVE    RMB_ST_UNKNOWN, @R0", ""),
+    ("init_keeps_folder", "rmb", "MOVE    RMB_FOLDER, R0\n                MOVE    R1, @R0", ""),
     ("init_keeps_records", "rmb", "MOVE    R2, R8\n                RSUB    _RMB_REC, 1\n                MOVE    R1, @R8",
      "MOVE    R2, R8\n                RSUB    _RMB_REC, 1"),
     ("save_ignores_records", "save", "RSUB    RMB$DIRTY, 1            ; or a remembered file (#32)",
@@ -470,6 +520,7 @@ class Model:
         self.n, self.nf = n, nflags
         self.stdsel, self.mount, self.crtrom = stdsel, mount, crtrom
         self.nrec, self.recsize, self.sw = nrec, recsize, switches
+        self.small = rmb_small(nrec)
         self.bits = [0] * 512
         self.old = [0] * 512
         self.recs = [[] for _ in range(nrec)]
@@ -563,6 +614,13 @@ class Model:
             self.out.append("@D %d" % (1 if self.rec_dirty() else 0))
         elif op[0] == "vdirty":
             self.vdirty = op[1]
+        elif op[0] == "initchk":                # RMB$INIT after a long reset
+            vals = []
+            for name, size in self.small:
+                vals += [2 if name == "RMB_FLD_ST" else 0] * size
+            self.out.append("@I" + "".join(" %04X" % v for v in vals + [0] + [0] * self.nrec))
+            self.recs = [[] for _ in range(self.nrec)]
+            self.dirty = [0] * self.nrec
         return file
 
 
@@ -591,6 +649,8 @@ def asm_steps(ops, paths):
             out.append("                RSUB    TB_DIRTY, 1")
         elif op[0] == "vdirty":
             out += ["                MOVE    TB_VDIRTY, R0", "                MOVE    %d, @R0" % op[1]]
+        elif op[0] == "initchk":
+            out.append("                RSUB    TB_INITCHK, 1")
     return "\n".join(out)
 
 
@@ -714,6 +774,8 @@ def main():
                 ("start", True), ("rem",), ("vdirty", 1), ("save",), ("rec", 0, P3), ("dirty",), ("save",),
                 ("set", F(3), 1), ("save",), ("vdirty", 0), ("save",), ("start", True), ("recs",),
                 ("rem",), ("set", sw[1], 0), ("rec", 1, P1), ("vdirty", 1), ("save",)]),
+            ("records: RMB$INIT on RAM with old content", True, loaded_r, [
+                ("start", True), ("recs",), ("rec", 0, P3), ("initchk",), ("recs",), ("dirty",)]),
             ("records: all switches and records", True, made, [
                 ("start", True), ("rem",)] + [op for k in range(8) for op in (
                     ("set", sw[0], k & 1), ("set", sw[1], (k >> 1) & 1), ("set", sw[2], (k >> 2) & 1),
