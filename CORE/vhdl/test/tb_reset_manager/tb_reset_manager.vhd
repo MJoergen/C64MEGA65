@@ -577,6 +577,22 @@ begin
          expect_ref("input rises one edge before the press edge", e, x);
          expect("input rises one edge before the press edge", DCORE, e - 2, x + 5, '1');
 
+         -- Simulation only: an input of 'X' or 'U' at the last edge before the press is not '0', so the
+         -- press is held back (the code asks for core_reset_held = '0')
+         for i in 0 to 1 loop
+            e := next_press;
+            x := rise(e + 300);
+            if i = 0 then
+               run(((e - 1, 'h', 'X'), (e, 'h', '0'), (e, 'b', '0'), (e + 300, 'b', '1')));
+            else
+               run(((e - 1, 'h', 'U'), (e, 'h', '0'), (e, 'b', '0'), (e + 300, 'b', '1')));
+            end if;
+            upto(x + 5);
+            expect_ref("metavalue at the decision", e, x);
+            expect("metavalue at the decision", DCORE, e - 2, x + 5, '1');
+            expect("metavalue at the decision", DM2M, e - 2, x + 5, '1');
+         end loop;
+
          -- Corner: bounces before the press. The input changes while the raw button is already low, but
          -- before the debounced press: the value at the debounced press counts.
          e := next_press;

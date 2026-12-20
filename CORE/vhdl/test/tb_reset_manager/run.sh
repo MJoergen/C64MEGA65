@@ -15,14 +15,14 @@
 #   wiring   i_main2sys and i_reset_manager copied out of framework.vhd and simulated, and a text check
 #            of the path from main.vhd through mega65.vhd and the four board tops (wiring.py); seven
 #            mutants of the files
-#   mutants  16 broken copies of the reset manager, each must fail; for each it also lists the directed
+#   mutants  17 broken copies of the reset manager, each must fail; for each it also lists the directed
 #            tests that fail without the model checker
 #   quick    one run of each part, without the mutants
 #   all      everything (default)
 #
 # Ends with "RESULT: PASS" (exit status 0) or "RESULT: FAIL ..." (exit status 1).
 # Requirements: GHDL 5.1.1 (/usr/local/bin/ghdl or $GHDL), python3, a clone with history (git).
-# Runtime about 1 min (quick: 10 s).
+# Runtime about 20 s (quick: 3 s).
 #
 # done by sy2002 in 2026 and licensed under GPL v3
 # --------------------------------------------------------------------------------------------------
@@ -250,7 +250,7 @@ if want mutants; then
    SAMPLE="core_reset_held   <= hold_core_reset_i;"
    TRIGM2M="reset_m2m_n_o     <= '0';  -- the framework only resets if the trigger time is reached"
    TRIGCORE="               reset_core_n_o    <= '0';  -- and the core with it, also when the press left it alone so far"
-   for m in nohold inverted always_held notlatched follow presssample tailsample tailend raw early late \
+   for m in nohold inverted always_held notlatched follow metavalue presssample tailsample tailend raw early late \
             notrigger m2mgated m2mlive pressed_init held_init; do
       M="$BUILD/mut_$m"
       mkdir -p "$M"
@@ -261,6 +261,7 @@ if want mutants; then
          notlatched)   mutate "$RM" "$M/rm.vhd" "$HELD" "if hold_core_reset_i = '0' then" ;;
          follow)       mutate "$RM" "$M/rm.vhd" "$HELD" \
                           "reset_core_n_o <= hold_core_reset_i; if hold_core_reset_i = '0' then" ;;
+         metavalue)    mutate "$RM" "$M/rm.vhd" "$HELD" "if core_reset_held /= '1' then" ;;
          presssample)  mutate "$RM" "$M/rm.vhd" "reset_pressed        <= '1';" \
                           "reset_pressed        <= '1'; core_reset_held <= hold_core_reset_i;" ;;
          tailsample)   mutate "$RM" "$M/rm.vhd" "reset_duration <= reset_duration - 1;" \

@@ -218,6 +218,22 @@ diags() {
       sed -E 's/^[^:]*:[0-9]+:[0-9]+:[ ]*//' | sort
 }
 
+# xpm_insts <file>: the instances of XPM macros as "label macro", one per line, sorted. The stub library
+# declares the macros, so a deleted instance gives no diagnostic: xpm_missing compares these lists.
+xpm_insts() {
+   sed 's/--.*//' "$1" | sed -n -E 's/^[[:space:]]*([A-Za-z0-9_]+)[[:space:]]*:[[:space:]]*(xpm_[A-Za-z0-9_]+)([^A-Za-z0-9_].*)?$/\1 \2/p' | sort
+}
+
+# xpm_missing <base file> <new file>: prints the XPM instances of the base that the new file lacks; a new
+# instance is fine. Returns 1 if one is missing.
+xpm_missing() {
+   local miss
+   miss=$(comm -23 <(xpm_insts "$1") <(xpm_insts "$2"))
+   [ -z "$miss" ] && return 0
+   echo "$miss" | sed 's/^/    XPM instance of the base commit missing: /'
+   return 1
+}
+
 if want wiring; then
    echo "=== wiring: board top files, framework.vhd, mega65.vhd"
    L="$BUILD/wiring"
@@ -295,6 +311,11 @@ if want wiring; then
             sed 's/^/    /' "$D/$n.diff" | head -10
             note_fail "diff_$n"
          fi
+         if xpm_missing "$D/base_$n/$n.vhd" "$REPO/$f"; then
+            echo "  $f: the $(xpm_insts "$D/base_$n/$n.vhd" | wc -l | tr -d ' ') XPM instances of $BASE are all there"
+         else
+            note_fail "xpm_$n"
+         fi
       done
       # mutant: a wrong formal in the m2m_keyb port map of framework.vhd must show up
       M="$BUILD/diff_mut"
@@ -311,6 +332,30 @@ if want wiring; then
       else
          note_fail diff_mutant_pattern
       fi
+      # mutants: a deleted XPM instance of framework.vhd must show up
+      for lbl in i_sys2main i_main2qnice; do
+         M="$BUILD/xpm_mut_$lbl"
+         mkdir -p "$M"
+         if python3 - "$REPO/M2M/vhdl/framework.vhd" "$M/framework.vhd" "$lbl" <<'PYEOF'
+import re, sys
+src, dst, lbl = sys.argv[1:4]
+lines = open(src).read().splitlines(keepends=True)
+s = [i for i, l in enumerate(lines) if re.match(rf"\s*{lbl}\s*:\s*xpm_", l)]
+e = [i for i, l in enumerate(lines) if re.match(rf"\s*\)\s*;\s*--\s*{lbl}\s*$", l)]
+if len(s) != 1 or len(e) != 1 or e[0] < s[0]:
+    print(f"    instance {lbl} not found"); sys.exit(1)
+open(dst, "w").write("".join(lines[:s[0]] + lines[e[0] + 1:]))
+PYEOF
+         then
+            if xpm_missing "$D/base_framework/framework.vhd" "$M/framework.vhd" > "$M/out.txt"; then
+               note_fail "xpm_mutant_${lbl}_not_detected"
+            else
+               echo "  mutant 'instance $lbl deleted' rejected: $(head -1 "$M/out.txt" | sed 's/^ *//')"
+            fi
+         else
+            note_fail "xpm_mutant_${lbl}_pattern"
+         fi
+      done
    else
       note_fail diff_lib
    fi

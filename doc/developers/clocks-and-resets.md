@@ -315,8 +315,9 @@ button for 20 ms and then:
   (`M2M_RST_TRIGGER`),
 * keeps both low for another 50 ms after the release (`RST_DURATION`).
 
-A long press therefore always starts as a short one. While the long press is
-active, `mega65.vhd` turns the power LED blue.
+A long press therefore always starts as a short one, unless a drive holds
+unsaved data (below). While the long press is active, `mega65.vhd` turns the
+power LED blue.
 
 A short press reaches the C64 as `reset_soft_i` (through a two flip-flop
 synchronizer in `framework.vhd` and the board top). It also resets the
@@ -660,16 +661,16 @@ not depend on the reset (see
 
 ## Who resets what
 
-| | Short press | Long press | Shell | Cartridge /RESET (R5, R6) | PAL/NTSC switch | `.crt` start | `.prg` load | Power-on |
+| | Short press (1) | Long press | Shell | Cartridge /RESET (R5, R6) | PAL/NTSC switch | `.crt` start | `.prg` load | Power-on |
 |---|---|---|---|---|---|---|---|---|
-| C64 (`reset_core_n`) | yes (1) | yes | yes (1) | yes (1) | yes (2) | yes (1) | yes | yes |
+| C64 (`reset_core_n`) | yes | yes | yes (1) | yes (1) | yes (2) | yes (1) | yes | yes |
 | Cartridge hidden (`$8000` mask) | - | yes | - | - | - | - | yes | - (3) |
 | Simulated cartridge | starts again | ends | starts again | keeps its state | starts again | starts the new one | not started, stays loaded | - |
 | /RESET to a hardware cartridge (4) | yes | yes | yes | - | yes | - | yes | yes |
 | Simulated drives | reset (5) | unmounted | reset (5) | reset (5) | reset (5) | reset (5) | unmounted | reset |
 | REU, keyboard adapter, /RESET of the IEC port (6) | yes | yes | yes | yes | yes | yes | yes | yes |
 | GEOS real-time clock | - | yes | - | - | - | - | yes | yes |
-| HyperRAM, SDRAM, ascal | yes (1) | yes | - | - | - | - | - | yes |
+| HyperRAM, SDRAM, ascal | yes | yes | - | - | - | - | - | yes |
 | QNICE, Shell, menu | - | restart | - | - | - | - | - | start |
 | HDMI output clock, audio | - | yes | - | - | - | - | - | yes |
 
