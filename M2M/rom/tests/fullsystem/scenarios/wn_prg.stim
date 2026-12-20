@@ -1,0 +1,57 @@
+# Scenario wn_prg (issue #275), SD card sd/card_full.blk, board R6: a .prg is selected while drive 8
+# holds unsaved data. The firmware saves the image inside the window "Please wait" (the script sets
+# VD_CACHE_FLUSH_ST with vdreg), the window closes by itself and the .prg is loaded. win.log shows
+# the write of the dirty flag 0 (end of the write-back) before the status "loading" of the PRG
+# device (0x0104).
+#   A  F11: mount DISK1.D64 on drive 8
+#   B  drive 8 dirty; Help, Down: PRG line; Return: file browser; Down, Return on TEST.PRG:
+#      "Please wait"
+#   C  flush start: the image is saved inside the window, the window closes, TEST.PRG is loaded
+# Keys: 0001 up, 0002 down, 0004 left, 0008 right, 0010 return, 0020 space,
+# 0040 run/stop, 0080 help, 0800 F11. Every key: hold it 3 ms, then wait until neither the UART
+# nor the video RAM was active for 20 ms.
+set sd_int 1
+reset
+wait_uart 1500 MHz
+wait_quiet 20000 300
+mark A1: F11: file browser; Down, Return on DISK1.D64: mounted
+press 0800 3
+wait_uart 1500 Items in current directory
+wait_quiet 20000 300
+press 0002 3
+wait_quiet 20000 500
+press 0010 3
+wait_uart 3000 Mounted disk image for drive #
+wait_osm 0 3000
+wait_ms 400
+dump a1_mounted
+mark B1: drive 8 dirty; Help, Down: PRG line
+vddirty 0 1
+wait_ms 30
+wait_quiet 20000 500
+press 0080 3
+wait_osm 1 300
+wait_quiet 20000 500
+press 0002 3
+wait_quiet 20000 500
+dump b1_cursor
+mark B2: Return: file browser; Down: TEST.PRG
+press 0010 3
+wait_uart 1500 Items in current directory
+wait_quiet 20000 300
+press 0002 3
+wait_quiet 20000 500
+dump b2_browser
+mark B3: Return on TEST.PRG: Please wait
+press 0010 3
+wait_quiet 20000 500
+dump b3_wait
+mark C1: flush start: the image is saved inside the window, then TEST.PRG is loaded
+vdreg 0 14 1
+wait_uart 20000 Successfully loaded CRT/ROM image
+wait_quiet 20000 1000
+dump c1_loaded
+mark C2: model: flushing 0, flush start 0
+vdreg 0 13 0
+vdreg 0 14 0
+end

@@ -1,0 +1,73 @@
+# Scenario wp_crt (issue #275), SD card sd/card_simcrt.blk (config file: Simulate cartridge; with
+# "Use hardware slot" the CRT line is a setting that resets the C64 and shows the window of
+# WARN_PRE first), board R6: a .crt is selected while drive 8 holds unsaved data (the script sets
+# and clears VD_CACHE_DIRTY with vddirty). The card: make_sd2.py --name simcrt --on
+# C64_OSM_SIM_CRT --off C64_OSM_EXP_PORT_HW.
+#   A  Help, 5 x Down: CRT line; Return: file browser; Down, Return on GOOD.CRT: "Please wait";
+#      Run/Stop: back to the menu, nothing loaded
+#   B  Return on the CRT line (the file browser opens on GOOD.CRT, where it was, and logs no
+#      directory), Return on GOOD.CRT: "Please wait"; Return: back to the menu
+#   C  the same, "Please wait"; drive 8 saved: the window closes by itself, GOOD.CRT is loaded
+#      and parsed
+# Keys: 0001 up, 0002 down, 0004 left, 0008 right, 0010 return, 0020 space,
+# 0040 run/stop, 0080 help. Every key: hold it 3 ms, then wait until neither the UART nor the
+# video RAM was active for 20 ms.
+set sd_int 1
+reset
+wait_uart 1500 MHz
+wait_quiet 20000 300
+mark A1: drive 8 dirty; Help, 5 x Down: CRT line
+vddirty 0 1
+wait_ms 30
+wait_quiet 20000 500
+press 0080 3
+wait_osm 1 300
+wait_quiet 20000 500
+press 0002 3
+wait_quiet 20000 500
+press 0002 3
+wait_quiet 20000 500
+press 0002 3
+wait_quiet 20000 500
+press 0002 3
+wait_quiet 20000 500
+press 0002 3
+wait_quiet 20000 500
+dump a1_cursor
+mark A2: Return: file browser; Down, Return on GOOD.CRT: Please wait
+press 0010 3
+wait_uart 1500 Items in current directory
+wait_quiet 20000 300
+press 0002 3
+wait_quiet 20000 500
+dump a2_browser
+press 0010 3
+wait_quiet 20000 500
+dump a2_wait
+mark A3: Run/Stop: back to the menu
+press 0040 3
+wait_quiet 20000 500
+dump a3_back
+mark B1: Return on the CRT line, Return on GOOD.CRT: Please wait; Return: back
+press 0010 3
+wait_quiet 20000 1500
+dump b1_browser
+press 0010 3
+wait_quiet 20000 500
+dump b1_wait
+press 0010 3
+wait_quiet 20000 500
+dump b1_back
+mark C1: Return on the CRT line, Return on GOOD.CRT: Please wait
+press 0010 3
+wait_quiet 20000 1500
+dump c1_browser
+press 0010 3
+wait_quiet 20000 500
+dump c1_wait
+mark C2: drive 8 saved: the window closes by itself, GOOD.CRT is loaded
+vddirty 0 0
+wait_uart 3000 Parsing CRT/ROM image: OK
+wait_quiet 20000 1000
+dump c2_loaded
+end

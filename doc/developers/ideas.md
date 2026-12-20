@@ -678,8 +678,7 @@ The sources of a reset behave differently:
 | /RESET of a cartridge (R5, R6) | dropped |
 | A menu setting that resets the C64 | the Shell waits in the window "Please wait" ([Warning windows](menu.md#warning-windows)) |
 | Switch between PAL and NTSC | waits and comes when the data is saved (`mode_change_reset_proc`) |
-| End of loading a `.crt` (`sw_cartridge_wrapper.vhd`) | dropped; usually the data is saved while the user is in the file browser |
-| Loading a `.prg` (`prg_loader.vhd`) | goes through, because it is a hard reset, and the Shell does not wait: the unsaved data is lost and every disk image is unmounted |
+| Loading a `.crt` or a `.prg` | the Shell waits in the window "Please wait" before it loads the file, so the soft reset at the end of a `.crt` load is not dropped and the hard reset of a `.prg` load finds nothing unsaved |
 | Long press of the reset button | goes through and restarts the Shell; a write-back in progress stops and leaves the image file partly new and partly old |
 
 A reset during the copy of a written track (`HANDLE_DRV_WR`) is not held back
@@ -693,14 +692,13 @@ that. `FLUSH_CACHE` then writes through the file handle of the drive
 The config file has such a guard (`ROSM_INTEGRITY`). The disk images have none.
 
 What we would do: remember a dropped soft reset and carry it out when the data
-is saved, as `mode_change_reset_proc` does. That also covers the reset after a
-`.crt`. Let the Shell wait before it loads a `.prg` or switches the card, as
-the warning windows wait before a setting that resets the C64. Give a hard
-reset a short grace period in which a running write-back may finish, so that
-the long press stays the emergency exit but tears less often. Find out whether
-the reset of the HyperRAM side can hurt a write-back, and protect
-`HANDLE_DRV_WR` like the write-back. A write-back that can never tear would
-need a second file, and the Shell cannot create files.
+is saved, as `mode_change_reset_proc` does. Let the Shell wait before it
+switches the card, as it waits before a setting that resets the C64 and before
+it loads a file. Give a hard reset a short grace period in which a running
+write-back may finish, so that the long press stays the emergency exit but
+tears less often. Protect `HANDLE_DRV_WR` like the write-back. A write-back
+that can never tear would need a second file, and the Shell cannot create
+files.
 [A shorter write-back](#a-shorter-write-back) at least shortens the time at
 risk.
 

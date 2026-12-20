@@ -49,16 +49,17 @@ is possible on one drive at a time: there is only one mechanism.
 
 Both drives mount D64 images (the drive is a 1541) and D81 images (a 1581). With
 the switch "Unmount on reset" off (default: on), the image stays mounted when
-the C64 is reset by a short press of the reset button or by a menu setting
+the C64 is reset by a short press of the reset button, by a menu setting or by
+loading a `.prg`
 ([issue #81](https://github.com/MJoergen/C64MEGA65/issues/81),
-[issue #93](https://github.com/MJoergen/C64MEGA65/issues/93)). A hard reset (a
-long press, or loading a `.prg`) unmounts both drives in any case.
+[issue #93](https://github.com/MJoergen/C64MEGA65/issues/93)). A long press of
+the reset button unmounts both drives in any case.
 
 A drive does not write to the SD card right away. Writes go into a copy of the
 image in RAM, and the Shell writes the image back a few seconds later. Until
 then the drive LED is yellow, the menu line shows `<Saving>`, and a soft reset
-of the C64 is ignored; a hard reset is not, and the unsaved data is lost (see
-[Drive modes and resets](#drive-modes-and-resets)).
+of the C64 is ignored; a long press of the reset button is not, and the unsaved
+data is lost (see [Drive modes and resets](#drive-modes-and-resets)).
 
 ## The IEC bus
 
@@ -282,7 +283,14 @@ While a drive holds unsaved data:
 * Before a menu setting that resets the C64 (Kernal, Expansion Port, REU,
   RR-Net, a `.crt` while the hardware slot is selected), the Shell waits in a
   window "Please wait" until the data is saved (`WARN_PRE` in
-  `warnings_c64.asm`). Loading a `.prg` does not wait.
+  `warnings_c64.asm`).
+* The Shell waits in the same way before it loads a `.prg` or a `.crt`, right
+  after the user has picked the file (`_HM_SDMOUNTED3` in `HANDLE_MOUNTING`).
+  Both loads reset the C64: the hard reset of the PRG loader would throw the
+  unsaved data of a drive away that unmounts on reset, and the soft reset at
+  the end of a `.crt` load would be dropped. A drive gets unsaved data only
+  while `HANDLE_IO` serves it, and between the end of the wait and the reset
+  nobody calls `HANDLE_IO`.
 * The drive LED is yellow and the menu line of the drive shows `<Saving>`
   (`OPTM_S_SAVING`).
 * The Shell does not unmount or replace the image (branch `_HM_MOUNTED` of
@@ -426,8 +434,9 @@ So "Always" and "Internal 1581" run without an image. This is the MiSTer option
 What a reset does to the image: `vdrives.vhd` gets the reset of the C64
 (`reset_core_i`), a flag for a hard reset (`reset_hard_core_i`) and the switches
 "Unmount on reset" (`unmount_on_reset_i`). A reset unmounts drive `i` if its
-switch is on or if the reset is a hard reset. A drive that keeps its image keeps
-its dirty flag and the state of its write-back, too.
+switch is on or if `reset_hard_core_i` is set, which the long press of the reset
+button and the start of the clocks do. A drive that keeps its image keeps its
+dirty flag and the state of its write-back, too.
 
 There is a trap with "Always": the drive keeps running unmounted and remembers
 its disk from the last `img_mounted` strobe, so after a reset that unmounted the
@@ -436,17 +445,27 @@ image it would serve a ghost disk out of a stale mount buffer. Therefore
 few cycles after the reset ends (`rst_unmount_pulse`).
 
 A soft reset is ignored while a drive holds unsaved data, so "Unmount on reset"
-never throws that data away. A hard reset does. There are two of them: the long
-press of the reset button, and loading a `.prg` (from the menu or by its
-keyboard shortcut). The PRG loader resets the C64 before it copies the program,
-and `main_reset_from_prgloader` is part of `reset_hard_i` in `mega65.vhd`; the
-Shell does not wait for unsaved data before it.
-
-A hard reset gets through `prevent_reset`, unmounts both drives whatever
-"Unmount on reset" says, and clears the dirty flags and the write-back state in
+never throws that data away. The long press of the reset button does. This hard
+reset gets through `prevent_reset`, unmounts both drives whatever "Unmount on
+reset" says, and clears the dirty flags and the write-back state in
 `vdrives.vhd`. The unsaved data is lost, and a write-back that had begun leaves
 a file that is partly new and partly old. The user avoids this by waiting until
-the drive LED is green or off. More: [Clocks and resets](clocks-and-resets.md).
+the drive LED is green or off.
+
+Loading a `.prg` (from the menu or by its keyboard shortcut) is a hard reset as
+well: the PRG loader resets the C64 before it copies the program, and
+`main_reset_from_prgloader` is part of `reset_hard_i` in `mega65.vhd`, so that
+no cartridge starts. For the drives it is an ordinary reset. `main.vhd` has
+the input `drive_hard_reset_i` for the hard resets that unmount, `mega65.vhd`
+connects only the long press and the start of the clocks to it, and
+`drive_hard_reset_proc` passes `hard_reset_n` on to `reset_hard_core_i` only
+for a hard reset that this input took part in. So after a PRG load "Unmount on
+reset" decides, as after a soft reset
+([issue #275](https://github.com/MJoergen/C64MEGA65/issues/275)). The data of
+a drive that unmounts is not lost either, because the Shell loads the file
+only when the drives have saved their data (see
+[Following a SAVE: the write-back cache](#following-a-save-the-write-back-cache)).
+More: [Clocks and resets](clocks-and-resets.md).
 
 ## Switching a drive to the internal 1581
 
@@ -637,6 +656,12 @@ without the DOS routine that switches the LED on
   instance and the gate fails.
 * **`HANDLE_IO` must keep running.** Shell code that loops for a long time
   without calling it starves the drives.
+* **But not while a `.prg` or a `.crt` is loaded.** A drive gets unsaved data
+  only through `HANDLE_IO`. So nothing may call it between the wait in
+  `HANDLE_MOUNTING` (`_HM_SDMOUNTED3`) and the reset of the load: not
+  `LOAD_IMAGE`, not `PREP_LOAD_IMAGE`, and not the loop in `HANDLE_CRTROM_M`
+  that waits for the parser. Otherwise `main.vhd` drops the reset of a `.crt`
+  again, and the reset of a `.prg` loses data. `load_wait_test.py` checks it.
 * **One set of mount registers.** `img_size`, `img_type` and `img_readonly` are
   shared by all drives. Never strobe two drives at once with different values.
 * **The write-back trusts the file handle.** Anything that changes
@@ -650,7 +675,7 @@ without the DOS routine that switches the LED on
 | `CORE/vhdl/config.vhd` | menu lines of the drives, "Drive Settings", `VD_ANTI_THRASHING_DELAY`, `VD_ITERATION_SIZE`, `OPTM_S_SAVING` |
 | `CORE/vhdl/globals.vhd` | `C_VDNUM`, `C_VD_DEVICE`, `C_VD_BUFFER`, the devices `C_DEV_C64_*`, `C_HMAP_VD0`, `C_HMAP_VD1`, the auto-load ROMs `C_CRTROMS_AUTO` |
 | `CORE/vhdl/mega65.vhd` | `c64_drive_mode`, `c64_drive_unmount`, `c64_clock_speed`; `core_specific_devices` (QNICE devices); the HyperRAM arbiter; `i_mount_buf_wrapper`, `i_mount_buf_wrapper2` |
-| `CORE/vhdl/main.vhd` | `iec_drv_reset_gen`, `iec_drive_inst`, `vdrives_inst`, `iec_sd_order_gen`, `phys_1581_oh_gen`, `phys_switch_seq_proc`, `iec_drive_ce_proc`, `prevent_reset`, `drive_led_o`, `drive_err_led_gen`, `img_drive_busy`, `handle_hardware_iec_proc`, `iec_srq_sync_proc` |
+| `CORE/vhdl/main.vhd` | `iec_drv_reset_gen`, `iec_drive_inst`, `vdrives_inst`, `drive_hard_reset_proc`, `iec_sd_order_gen`, `phys_1581_oh_gen`, `phys_switch_seq_proc`, `iec_drive_ce_proc`, `prevent_reset`, `drive_led_o`, `drive_err_led_gen`, `img_drive_busy`, `handle_hardware_iec_proc`, `iec_srq_sync_proc` |
 | `CORE/vhdl/mount_buf_wrapper.vhd` | QNICE window into the image of one drive in HyperRAM |
 | `CORE/vhdl/c1581_error_led.vhd` | error blink of a 1581 |
 | `M2M/vhdl/vdrives.vhd` | MiSTer's mount protocol for QNICE, dirty flag and write-back timer, unmount on reset |
@@ -658,7 +683,7 @@ without the DOS routine that switches the LED on
 | `CORE/C64_MiSTerMEGA65/rtl/iec_drive/iec_drive.sv` | both engines per drive, `dtype`, `physical_mode`, ROM address bit 15 |
 | same folder, `c1541_*.sv` | the 1541: `c1541_drv.sv` (disk change, head position, LED), `c1541_gcr.sv` (GCR, track buffer), `c1541_track.sv` (track requests) |
 | same folder, `c1581_*.sv`, `fdc1772.v` | the 1581: `c1581_drv.sv`, the WD1772 with `image_spt`, `sd_lba_comb`, `label3` |
-| `M2M/rom/shell.asm` | `HANDLE_MOUNTING`, `LOAD_IMAGE`, `HANDLE_IO`, `HANDLE_DRV_RD`, `HANDLE_DRV_WR`, `FLUSH_CACHE` |
+| `M2M/rom/shell.asm` | `HANDLE_MOUNTING` (also the wait before a `.prg` or `.crt` is loaded), `LOAD_IMAGE`, `HANDLE_IO`, `HANDLE_DRV_RD`, `HANDLE_DRV_WR`, `FLUSH_CACHE` |
 | `M2M/rom/vdrives.asm` | `VD_INIT`, `VD_STROBE_IM`, `VD_MOUNTED`, `VD_NEXT_DISK`, register access `VD_CAD_*`, `VD_DRV_*` |
 | `M2M/rom/options.asm` | `OPTM_CB_SEL` (calls `HANDLE_MOUNTING`), `OPTM_CB_SHOW` (`<Saving>`), `_OPTM_GK_MNT` (menu lines after a reset unmounted a drive) |
 | `CORE/m2m-rom/warnings_c64.asm` | `WARN_PRE`: waits for unsaved data before a setting resets the C64; the IEC warning (`_WRNT_IEC_*`) |
@@ -675,6 +700,8 @@ There is no bench that simulates a whole drive together with `vdrives.vhd`.
 | the image path of `fdc1772.v` | `tb_fdc1772_image_golden.sv` in `CORE/C64_MiSTerMEGA65/rtl/iec_drive/`: a register-level transcript of mount, seek, Write Sector, Read Sector and steps, compared with `tb_fdc1772_image_golden.txt`; how to run it is in its header. `mutants_fdc1772.py` next to it, once at the end |
 | the physical parts of `fdc1772.v`, `physical_1581/` | the benches of [The 1581 Book](the-1581-book.md) |
 | mounting, `<Saving>`, "Next disk", shortcuts | `M2M/rom/tests/`: `mount_reject_test.py`, `saving_text_test.py`, `next_disk_test.py`, `shortcuts_test.py`, plus `make_rom.sh` and `bankdepth_test.py` |
+| the wait for the drives before a `.prg` or a `.crt` is loaded | `M2M/rom/tests/load_wait_test.py` |
+| "Unmount on reset", the hard reset flag of `vdrives.vhd`, the reset processes of `main.vhd` | `CORE/vhdl/test/tb_drive_reset/run.sh` (30 seconds, needs nvc), once its `mutants.py` |
 | JiffyDOS ROMs, the boot check | `M2M/rom/tests/jiffy_test.py` |
 | the IEC warning window, drive modes in the menu | `M2M/rom/tests/warnings_test.py`, `menu_test.py verify` and `run` |
 | `main.vhd` in general | one cheap bench that compiles `main.vhd` (for example `tb_drive_led`) |
@@ -715,7 +742,7 @@ OPEN 15,8,15:INPUT#15,A,B$,C,D:PRINT A;B$;C;D
 | The LED stays yellow | the write-back starts two seconds after the last write, so a program that writes all the time postpones it. `VD_CACHE_FLUSH_ST`, `VD_CACHE_FLUSHING`. A D81 takes longer: the whole image goes back |
 | The core stops with `Write disk: ...` | the FAT32 library failed (`ERR_FATAL_FZERO`, `ERR_FATAL_SEEK`, `ERR_FATAL_WRITE`, `ERR_FATAL_FLUSH`): SD card, file system, or the handle in `HNDL_VD_FILES` |
 | The data is in another file | the file handle of the drive changed while the image stayed mounted (`mount_reject_test.py` covers one such path) |
-| The data is gone after a reset | a hard reset while the LED was yellow (long press, a `.prg` loaded), or power off; see [Drive modes and resets](#drive-modes-and-resets) |
+| The data is gone after a reset | a long press of the reset button while the LED was yellow, or power off; see [Drive modes and resets](#drive-modes-and-resets) |
 | A D81 has holes without an error | the image path of the WD1772 emulation; `tb_fdc1772_image_golden.sv` pins its behavior for Write Sector |
 
 ## Known limits
@@ -730,11 +757,10 @@ OPEN 15,8,15:INPUT#15,A,B$,C,D:PRINT A;B$;C;D
   TODO: fake"): the low-level format of a D81 writes nothing to the tracks.
 * The Shell cannot create files. For an empty disk the user copies an empty D64
   or D81 onto the SD card.
-* The write-back rewrites the whole image in place. A hard reset or a power-off
-  in the middle leaves a file that is partly new and partly old.
+* The write-back rewrites the whole image in place. A long press of the reset
+  button or a power-off in the middle leaves a file that is partly new and
+  partly old.
 * A soft reset while a drive holds unsaved data is dropped, not postponed.
-* Loading a `.prg` is a hard reset and loses unsaved data. Wait until the drive
-  LED is green or off.
 * A short press of the reset button resets the HyperRAM side of the mount
   buffers under the running Shell. While a drive holds unsaved data, the reset
   manager ignores the press, but at the moment the drive LED turns yellow the
@@ -746,6 +772,12 @@ OPEN 15,8,15:INPUT#15,A,B$,C,D:PRINT A;B$;C;D
   acknowledge turns the LED yellow) is not held back. `vdrives.vhd` ignores the
   register writes of the Shell during the reset, so with "Unmount on reset" off
   the kept image can end up with a half-copied track.
+* The wait before a `.prg` or a `.crt` is loaded covers what the drives have
+  handed to the Shell. A track that a drive still keeps to itself (LED green) is
+  lost at the reset, as with every reset. And the C64 runs while the Shell
+  copies a `.crt`, which takes seconds for a large file: the Shell does not
+  take a track that a drive hands in during the copy, and the reset at the end
+  of the load throws it away.
 * Two drives, with the fixed numbers 8 and 9 (`C_VDNUM`).
 * No parallel cable (`PARPORT => 0`, so no DolphinDOS) and no fast serial bus of
   the C128 (`iec_fclk_i` of the 1581 is tied to 1).

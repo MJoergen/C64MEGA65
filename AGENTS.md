@@ -119,11 +119,12 @@ obvious from the code.
 1. **Resets in `main.vhd`.** Never use `reset_soft_i` or `reset_hard_i`
    directly; use `reset_core_n`, which knows about unsaved disk data. The
    exceptions are `hard_reset_proc`, `handle_cartridge_triggered_resets_proc`
-   and the GEOS clock. `hard_reset_n` has its three users and no more. A new
-   source of `reset_soft_i` or `reset_hard_i` holds it for at least 32 ticks. A
-   new reset that must not get lost while a drive saves waits for
-   `prevent_reset = '0'` itself. Chapter: clocks-and-resets.md, "Rules for
-   changes".
+   and the GEOS clock. `drive_hard_reset_i` is read by `drive_hard_reset_proc`
+   only. `hard_reset_n` has its three users and no more
+   (`drive_hard_reset_proc` is part of the third, the drives). A new source of
+   `reset_soft_i` or `reset_hard_i` holds it for at least 32 ticks. A new reset
+   that must not get lost while a drive saves waits for `prevent_reset = '0'`
+   itself. Chapter: clocks-and-resets.md, "Rules for changes".
 2. **The /RESET pin of the Expansion Port** is driven from `reset_core_int_n`,
    never from `reset_core_n`: on R5 and R6 the core would hold itself in reset
    for ever. Chapter: expansion-port.md, "Reset in both directions".
@@ -214,17 +215,21 @@ obvious from the code.
     the general stack, which nothing checks. Chapter: firmware.md, "Memory: what
     can run full".
 21. **`HANDLE_IO` must keep running.** Shell code that loops for a long time
-    without calling it starves the virtual drives. Chapter: drives.md, "Things
-    that break easily".
+    without calling it starves the virtual drives. The one exception: no call
+    of it between the wait in `HANDLE_MOUNTING` and the reset of a `.prg` or
+    `.crt` load (`LOAD_IMAGE`, `PREP_LOAD_IMAGE`, `HANDLE_CRTROM_M`), or a drive
+    gets unsaved data again and the reset is dropped or loses it. Chapter:
+    drives.md, "Things that break easily".
 22. **Benches cut code out of the sources.** The benches of the Expansion Port
     build their unit from named processes of `main.vhd` and
     `fpga64_sid_iec.vhd` and tie everything else to a default. A new signal
     between the core and the port goes into the lists of their generators, or
     they test a port that does not exist. The generators find a piece by its
     first and last line, so renaming a process or an end line like
-    `); -- cartridge_inst` breaks them. `tb_turbo` and `tb_ntsc` keep copies of
-    blocks of `main.vhd` and fail when the code differs. Chapter: testing.md,
-    "Benches cut out of main.vhd".
+    `); -- cartridge_inst` breaks them. `tb_drive_reset` cuts the reset
+    processes, `iec_drv_reset_gen` and `vdrives_inst` in the same way.
+    `tb_turbo` and `tb_ntsc` keep copies of blocks of `main.vhd` and fail when
+    the code differs. Chapter: testing.md, "Benches cut out of main.vhd".
 23. **Some comments are code.** Leave these as they are: tool directives
     (`synthesis translate_off`, attributes, `pragma`), the `;STRROM_*` markers,
     the "DO NOT TOUCH" banners, markers like `-- [turbo_smart_iec_detector begin]`
@@ -417,8 +422,9 @@ M2M/QNICE/emulator/qnice -b 0x8000 \
 
 **Simulators.** The VHDL benches use GHDL 5.1 (`GHDL`, default
 `/usr/local/bin/ghdl`) and nvc 1.21 (`NVC`) where speed matters: `tb_vic_timing`,
-`tb_turbo` and `tb_cpuport` need nvc, `tb_hdmi_raw`, `tb_actionreplay` and the
-full-system simulation of the Shell use it when it is there. The WD1772 benches
+`tb_turbo`, `tb_cpuport` and `tb_drive_reset` need nvc, `tb_hdmi_raw`,
+`tb_actionreplay` and the full-system simulation of the Shell use it when it is
+there. The WD1772 benches
 in `rtl/iec_drive/` run with Icarus Verilog. Some benches need more: `tb_rrnet`
 and `tb_sw_cartridge_wrapper` the clone of `MJoergen/65c02` next to the
 repository and cc65 (the second also the xpm library of
@@ -426,7 +432,8 @@ repository and cc65 (the second also the xpm library of
 `tb_ef3reset` the EasyFlash 3 sources (`EF3_SRC`). Many benches take a base
 commit or a reference text from git (`tb_cartquiet`, `tb_idun`, `tb_turbo`,
 `tb_paddles`, `tb_joyports`, `tb_amiga_mouse`, `tb_hdmi_raw_menu`,
-`tb_hdmi_raw_clock`, the `wiring` parts) and need a clone with history.
+`tb_hdmi_raw_clock`, `tb_reset_manager`, `tb_drive_reset`, `load_wait_test.py`,
+the `wiring` parts) and need a clone with history.
 
 **What needs Vivado or hardware.** GHDL is VHDL only and cannot elaborate the
 mixed-language design. `ghdl -a --std=08 -frelaxed` of one file checks its
@@ -460,8 +467,8 @@ as long):
 
 | Tier | Time | Suites | Rule |
 |---|---|---|---|
-| 1 | up to 2 min | `make_rom.sh`, `bankdepth_test.py`, every test in `M2M/rom/tests/` except the two in tier 2; `M2M/QNICE/test_programs/fat32_*.py`; `tb_capslock`, `tb_reset_manager`, `tb_stereo_mix`, `tb_shortcuts`, `tb_drive_led`, `tb_crt_eject`, `tb_crt_cacher`, `tb_hdmi_raw_menu`, `tb_hdmi_raw_clock` with `old_modes_diff.sh` and `mmcm_tables.py check`, `tb_hdmi_raw_wiring`, `tb_hdmi_genlock quick`, `tb_hdmi_raw quick`, `tb_ntsc` (`run.sh`, `run_w1.sh`, `run_w2.sh`, `run_w3.sh`), `tb_vic_timing`, `tb_cartport`, `tb_cartsel`, `tb_idun` (`default`), `tb_cartquiet`, `tb_recirq` (`default`), `tb_ef3reset`, `tb_joyflip`, `tb_joyports --quick --no-mutants`, the `make sim` benches (`tb_crt_parser`, `tb_rrnet*`, `tb_wrapper_*`); 1581: `tb_physical_1581_mfm_decoder`, the CRC and encoder benches, `tb_physical_1581_diag`, `tb_fdc1772_physical.sv +only26` | run freely when the scope matches |
-| 2 | 2 to 20 min | `browser_scroll_test.py` (6 min), `menu_test.py mutate` (18 min); `tb_turbo` (3 min), `tb_paddles` (3 min), `tb_vicdma` (2 min, again with `EXTRA=-gNTSC=1`), the other modes of `tb_recirq` (`controls`, `release`, `turbo`, `variants`, `a24x2`), `tb_idun all`, `tb_joyports --quick` and complete, `tb_amiga_mouse all` (13 min), `tb_cpuport quick` (10 min) and `all`, `tb_actionreplay` (`quick` 6 min, `all` 15 min, `negative`) and its `replay/` (3 min per log), the mutant runners `tb_cartport/mutants.py`, `tb_cartquiet/mutants.py`, `tb_cartsel/mutants.py` (1, 6 and 15 min); 1581: single jobs of `regression_1581`, the quantiser, inputs and writer benches, `tb_physical_1581_diag/mutants.py` (10 min), `run_tb_rdahead_ctl.sh` (13 min), `tb_fdc1772_physical.sv +only25` (11 min), `tb_fdc1772_image_golden.sv`, the genuine-ROM proofs `run_proofs.py`, `run_write_proofs.py`, `run_257_proofs.py` in `rom_emu_1581/` | only when the change is in the scope of the suite |
+| 1 | up to 2 min | `make_rom.sh`, `bankdepth_test.py`, every test in `M2M/rom/tests/` except the two in tier 2; `M2M/QNICE/test_programs/fat32_*.py`; `tb_capslock`, `tb_reset_manager`, `tb_drive_reset`, `tb_stereo_mix`, `tb_shortcuts`, `tb_drive_led`, `tb_crt_eject`, `tb_crt_cacher`, `tb_hdmi_raw_menu`, `tb_hdmi_raw_clock` with `old_modes_diff.sh` and `mmcm_tables.py check`, `tb_hdmi_raw_wiring`, `tb_hdmi_genlock quick`, `tb_hdmi_raw quick`, `tb_ntsc` (`run.sh`, `run_w1.sh`, `run_w2.sh`, `run_w3.sh`), `tb_vic_timing`, `tb_cartport`, `tb_cartsel`, `tb_idun` (`default`), `tb_cartquiet`, `tb_recirq` (`default`), `tb_ef3reset`, `tb_joyflip`, `tb_joyports --quick --no-mutants`, the `make sim` benches (`tb_crt_parser`, `tb_rrnet*`, `tb_wrapper_*`); 1581: `tb_physical_1581_mfm_decoder`, the CRC and encoder benches, `tb_physical_1581_diag`, `tb_fdc1772_physical.sv +only26` | run freely when the scope matches |
+| 2 | 2 to 20 min | `browser_scroll_test.py` (6 min), `menu_test.py mutate` (18 min); `tb_turbo` (3 min), `tb_paddles` (3 min), `tb_vicdma` (2 min, again with `EXTRA=-gNTSC=1`), the other modes of `tb_recirq` (`controls`, `release`, `turbo`, `variants`, `a24x2`), `tb_idun all`, `tb_joyports --quick` and complete, `tb_amiga_mouse all` (13 min), `tb_cpuport quick` (10 min) and `all`, `tb_actionreplay` (`quick` 6 min, `all` 15 min, `negative`) and its `replay/` (3 min per log), the mutant runners `tb_cartport/mutants.py`, `tb_cartquiet/mutants.py`, `tb_cartsel/mutants.py` (1, 6 and 15 min), `tb_drive_reset/mutants.py` (4 min); 1581: single jobs of `regression_1581`, the quantiser, inputs and writer benches, `tb_physical_1581_diag/mutants.py` (10 min), `run_tb_rdahead_ctl.sh` (13 min), `tb_fdc1772_physical.sv +only25` (11 min), `tb_fdc1772_image_golden.sv`, the genuine-ROM proofs `run_proofs.py`, `run_write_proofs.py`, `run_257_proofs.py` in `rom_emu_1581/` | only when the change is in the scope of the suite |
 | 3 | more than 20 min | `tb_vic_timing/mutants.py` (25 min), `tb_hdmi_genlock all` (40 min), `tb_hdmi_raw full` (40 min), `tb_hdmi_raw_wiring mutants`, the full-system simulation in `M2M/rom/tests/fullsystem/` (a simulated second takes about seven minutes); 1581: the whole regression `regression_1581` (about 7.5 core hours), `run_tb_media_contract.sh` (40 min), `run_tb_write.sh` and the long controller benches (10 to 45 min each), `run_flux_benches.sh` (20 to 25 min), `tb_physical_1581_codec/mutants_mfm_decoder.py` (70 min), `mutants_fdc1772.py` (47 min), `tb_fdc1772_physical.sv` complete (17 min, with `+long` more than an hour), `rom_emu_1581/ready_matrix/run_matrix.sh` (1.2 core hours) | once, at the end of a change to the subject of the suite; iterate with the quick set or single jobs; tell the user before you start one |
 
 Where they are: the benches in `CORE/vhdl/test/<name>/` (`run.sh`, or
@@ -483,6 +490,8 @@ the 1581 benches in `CORE/vhdl/test/tb_physical_1581_*/`, the regression in
 | hardware cartridge port (`cart_*_proc`, `handle_hardware_expansion_proc`, `exp_port_we` in `main.vhd`; `dma_grace`, `cpu_deferred` in `fpga64_sid_iec.vhd`) | `tb_cartport`, `tb_cartsel`, `tb_idun`; `tb_cartquiet`, `tb_ef3reset` for anything in reset; `tb_vicdma`, `tb_recirq` for DMA; `tb_turbo`, `tb_recirq turbo` and `tb_vicdma` with `EXTRA="-gTURBO_MODE=2 -gTURBO_SPEED=2 -gCPU_LOOP=1"` for turbo; the three mutant runners once at the end |
 | clocks, NTSC, mode-change reset (`clk.vhd`, `video_modes_pkg.vhd`, `hr_core_speed`, `mode_change_reset_proc`) | `tb_ntsc`: `run.sh` (raster, dividers), `run_w1.sh` (clocks, `hr_core_speed`), `run_w2.sh` (mode records, display windows, crop, menu), `run_w3.sh` (mode-change reset) |
 | reset button and its rails (`reset_manager.vhd`, `i_main2sys` and `i_reset_manager` in `framework.vhd`, `prevent_reset_o` of `main.vhd`) | `tb_reset_manager`; `tb_capslock` (`wiring`) for new ports of `framework` or `MEGA65_Core` |
+| resets of `main.vhd` and what they do to the disk images (`hard_reset_proc`, `drive_hard_reset_proc`, `combined_reset_proc`, `prevent_reset`, `vdrives_inst`, the resets of `vdrives.vhd`) | `tb_drive_reset` and once its `mutants.py`, `tb_ntsc/run_w3.sh` |
+| loading a `.prg` or a `.crt` in the Shell (`HANDLE_MOUNTING`, `LOAD_IMAGE`, `PREP_LOAD_IMAGE`, `HANDLE_CRTROM_M` and what they call, `WARN$WAIT`) | `load_wait_test.py`, `mount_reject_test.py`, `crt_unload_test.py`, `warnings_test.py` |
 | VIC-II | `tb_vic_timing` (`run.sh diff` with the new file for an upstream version), `tb_ntsc` |
 | RAM writes and the CPU port (`ramDout`, `lastVicDi`, `cpu_6510.vhd`) | `tb_cpuport`, `tb_turbo` |
 | HDMI pipeline, genlock, raw modes, display windows | `tb_hdmi_raw_menu`, `tb_hdmi_raw_clock`, `tb_hdmi_raw_wiring`, `tb_hdmi_genlock`, `tb_hdmi_raw` (complete sets only for the genlock or the scaler), `tb_ntsc/run_w2.sh`, `old_modes_diff.sh` |

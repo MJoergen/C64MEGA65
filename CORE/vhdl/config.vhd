@@ -553,7 +553,7 @@ constant OPTM_ITEMS        : string :=
    " Disk Image: Always\n"      &  -- drive answers on the IEC bus even without a mounted image ("no disk in drive")
    " Internal 1581\n"           &  -- MEGA65's built-in physical drive backs this IEC device (only on one drive at a time)
    " Off\n"                     &  -- IEC device fully off, e.g. to use this device number on the hardware IEC port
-   " Unmount on reset\n"        &  -- on = unmount the disk image on a soft core reset
+   " Unmount on reset\n"        &  -- on = unmount the disk image on a soft core reset and on a PRG load
    "\n"                         &
    " Drive 9\n"                 &
    "\n"                         &
@@ -927,9 +927,9 @@ constant OPTM_G_RTC_GEOS      : integer := 29;  -- GEOS Real-Time-Clock; off by 
 -- 30 is unused: it belonged to the VIC-II model submenu, which was removed again because we stick
 -- to the hardcoded old-HMOS variant (GitHub issue #120)
 constant OPTM_G_DRV8_MODE     : integer := 31;  -- drive 8 mode: Disk Image (If mounted/Always), Internal 1581, Off (issue #93)
-constant OPTM_G_DRV8_UNMOUNT  : integer := 32;  -- drive 8: unmount the disk image on a soft core reset
+constant OPTM_G_DRV8_UNMOUNT  : integer := 32;  -- drive 8: unmount the disk image on a soft core reset and on a PRG load
 constant OPTM_G_DRV9_MODE     : integer := 33;  -- drive 9 mode; "Off" is the factory default here (issue #93)
-constant OPTM_G_DRV9_UNMOUNT  : integer := 34;  -- drive 9: unmount the disk image on a soft core reset
+constant OPTM_G_DRV9_UNMOUNT  : integer := 34;  -- drive 9: unmount the disk image on a soft core reset and on a PRG load
 constant OPTM_G_SIM_RRNET     : integer := 35;  -- simulated RR-Net: Off, MK2, MK3 with standard ROM, MK3 with custom ROM
 constant OPTM_G_STEREO_MIX    : integer := 36;  -- stereo crossfeed (#247): MiSTer's "Stereo Mix" blends; decoded in mega65.vhd, applied in main.vhd
 constant OPTM_G_SC_F9         : integer := 37;  -- Keyboard Shortcuts (#142): action of F9, a radio group of 11 actions

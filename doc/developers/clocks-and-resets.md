@@ -453,12 +453,17 @@ what this window is good for.
 
 `hard_reset_n` has three users:
 
-* `cpu_data_in_proc`: hides the cartridge from the Kernal, see
+* `cpu_data_in_proc`: hides the cartridge from the Kernal, and
+  `handle_cold_start_proc` notes the end of the first window for it, see
   [The CBM80 trick](#the-cbm80-trick),
 * `cartridge_inst` (its `rst_i`): a simulated cartridge goes back to the neutral
   state ([Simulated cartridges](simulated-cartridges.md)),
-* `vdrives_inst` (its `reset_hard_core_i`): every simulated drive unmounts its
-  disk image, also a drive whose menu setting "Unmount on reset" is off.
+* `vdrives_inst` (its `reset_hard_core_i`, through `drive_hard_reset_proc`):
+  every simulated drive unmounts its disk image, also a drive whose menu
+  setting "Unmount on reset" is off. The hard reset of the PRG loader is the
+  exception: `drive_hard_reset_proc` keeps it away from this input, so for the
+  drives it is an ordinary reset (see
+  [Loading a .crt or a .prg](#loading-a-crt-or-a-prg)).
 
 One more consumer listens to `reset_hard_i` itself: the GEOS real-time clock
 (`rtcf83_inst`) is reset only by a hard reset.
@@ -525,18 +530,19 @@ while a drive holds unsaved data, so that it does not reset the HyperRAM side,
 from which the Shell writes the disk images back (see
 [The reset button: short and long press](#the-reset-button-short-and-long-press)).
 Holding the button longer does not help either, unless it becomes a long press
-(next paragraph). The user has to wait until the drive LED is green and press
-again.
-The Shell knows the rule: before a menu setting resets the C64, the warning
-windows wait until the drives have saved their data
-([The on-screen menu](menu.md)).
+(see below). The user has to wait until the drive LED is green and press again.
 
-Two resets still get through. A hard reset is the emergency exit and
-overrides `prevent_reset`, at the risk of a damaged disk image. Loading a
-`.prg` is a hard reset as well, and the Shell does not wait for the write-back
-before it. On a hard reset `vdrives.vhd` clears the dirty flags, so the data
-that was not saved yet is lost. And the reset of a PAL/NTSC switch is delayed
-until the data is saved instead of being dropped (see
+The Shell knows the rule: before a menu setting resets the C64, and before it
+loads a `.crt` or a `.prg`, a window waits until the drives have saved their
+data ([The on-screen menu](menu.md), section "Warning windows").
+
+Two resets still get through. The long press of the reset button is the
+emergency exit: a hard reset overrides `prevent_reset`, and `vdrives.vhd`
+clears the dirty flags of the drives that it unmounts, so the data that was not
+saved yet is lost and the disk image can be damaged. Loading a `.prg` is a hard
+reset as well, and that is why the Shell waits for the drives before it loads
+the file. And the reset of a PAL/NTSC switch is delayed until the data is saved
+instead of being dropped (see
 [Switching between PAL and NTSC](#switching-between-pal-and-ntsc)).
 
 ## Cartridges and /RESET
@@ -563,11 +569,24 @@ up.
 
 Loading a `.prg` is a hard reset: `prg_loader.vhd` raises `core_reset_o`, which
 `mega65.vhd` ORs into `reset_hard_i`. So a cartridge does not start (a
-simulated one stays loaded and starts again with the next soft reset), every
-disk image is unmounted, also with "Unmount on reset" off, and data that a
-drive has not saved yet is lost. Details of both:
+simulated one stays loaded and starts again with the next soft reset). For the
+drives this hard reset is an ordinary reset, and "Unmount on reset" decides
+([issue #275](https://github.com/MJoergen/C64MEGA65/issues/275)): `main.vhd`
+has the input `drive_hard_reset_i` for the hard resets that unmount every disk
+image, `mega65.vhd` connects the long press and the start of the clocks to it,
+but not the PRG loader, and `drive_hard_reset_proc` gives `hard_reset_n` to
+`vdrives_inst` only for a hard reset in which this input took part.
+
+Neither load goes together with unsaved disk data: `main.vhd` would drop the
+soft reset of the `.crt`, and the hard reset of the `.prg` would throw away the
+data of a drive that it unmounts. So the Shell waits until the drives have
+saved their data, right after the user has picked the file
+(`HANDLE_MOUNTING` in `M2M/rom/shell.asm`). From there to the reset no code of
+the Shell may call `HANDLE_IO`, or a drive could report unsaved data again.
+Details of both:
 [Simulated cartridges](simulated-cartridges.md), sections "Resets" and
-"Loading a .prg file".
+"Loading a .prg file", and [Disk drives](drives.md), section "Drive modes and
+resets".
 
 ## Switching between PAL and NTSC
 
@@ -661,13 +680,13 @@ not depend on the reset (see
 
 ## Who resets what
 
-| | Short press (1) | Long press | Shell | Cartridge /RESET (R5, R6) | PAL/NTSC switch | `.crt` start | `.prg` load | Power-on |
+| | Short press (1) | Long press | Shell | Cartridge /RESET (R5, R6) | PAL/NTSC switch | `.crt` start (7) | `.prg` load (7) | Power-on |
 |---|---|---|---|---|---|---|---|---|
 | C64 (`reset_core_n`) | yes | yes | yes (1) | yes (1) | yes (2) | yes (1) | yes | yes |
 | Cartridge hidden (`$8000` mask) | - | yes | - | - | - | - | yes | - (3) |
 | Simulated cartridge | starts again | ends | starts again | keeps its state | starts again | starts the new one | not started, stays loaded | - |
 | /RESET to a hardware cartridge (4) | yes | yes | yes | - | yes | - | yes | yes |
-| Simulated drives | reset (5) | unmounted | reset (5) | reset (5) | reset (5) | reset (5) | unmounted | reset |
+| Simulated drives | reset (5) | unmounted | reset (5) | reset (5) | reset (5) | reset (5) | reset (5) | reset |
 | REU, keyboard adapter, /RESET of the IEC port (6) | yes | yes | yes | yes | yes | yes | yes | yes |
 | GEOS real-time clock | - | yes | - | - | - | - | yes | yes |
 | HyperRAM, SDRAM, ascal | yes | yes | - | - | - | - | - | yes |
@@ -678,7 +697,8 @@ not depend on the reset (see
 is saved. (3) The first start after power-on must start a cartridge
 (`cold_start_done`). (4) Only in "Use hardware slot" mode. (5) A drive whose
 setting "Unmount on reset" is on (the default) unmounts its disk image. (6) The
-IEC port only while the hardware IEC port is switched on.
+IEC port only while the hardware IEC port is switched on. (7) The Shell loads
+the file only when the drives have saved their data.
 
 ## Rules for changes
 
@@ -686,7 +706,8 @@ IEC port only while the hardware IEC port is switched on.
   `reset_core_n`; it is the reset that knows about unsaved disk data. The
   exceptions are `hard_reset_proc`, which makes `reset_core_n`,
   `handle_cartridge_triggered_resets_proc` (it would reset its own counter
-  through `reset_core_n`) and the GEOS real-time clock.
+  through `reset_core_n`) and the GEOS real-time clock. `drive_hard_reset_i`
+  is for `drive_hard_reset_proc` only.
 * `hard_reset_n` is not a general reset. It has its three users and no more.
 * A new source of `reset_soft_i` or `reset_hard_i` has to hold it for at least
   32 ticks.
@@ -712,7 +733,7 @@ IEC port only while the hardware IEC port is switched on.
 | `CORE/vhdl/clk.vhd` | the four core MMCMs, the `BUFGCTRL` tree, `main_rst_o` |
 | `CORE/vhdl/mega65.vhd` | `c64_ntsc`, `c64_clock_speed`, `main_hdmi_ff`; the `hr_core_speed` process; `i_cdc_main2hr`; the reset port map of `i_main` |
 | `CORE/vhdl/globals.vhd` | `CORE_CLK_SPEED_PAL`, `CORE_CLK_SPEED_NTSC`, `CORE_CLK_SPEED` |
-| `CORE/vhdl/main.vhd` | `hard_reset_proc`, `mode_change_reset_proc`, `combined_reset_proc`, `handle_cold_start_proc`, `cpu_data_in_proc`, `prevent_reset`, `iec_drive_ce_proc`, `rtcf83_inst` |
+| `CORE/vhdl/main.vhd` | `hard_reset_proc`, `drive_hard_reset_proc`, `mode_change_reset_proc`, `combined_reset_proc`, `handle_cold_start_proc`, `cpu_data_in_proc`, `prevent_reset`, `iec_drive_ce_proc`, `rtcf83_inst` |
 | `CORE/C64_MiSTerMEGA65/rtl/fpga64_sid_iec.vhd` | `sysCycle`, the clock enables, the sampling of `reset_n`, the TOD divider (`clk32_speed`) |
 | `CORE/CORE.xdc`, `CORE/signoff_gates.tcl` | `main_clk`, case analysis on `hr_core_speed_reg` |
 | `M2M/vhdl/clk_m2m.vhd` | QNICE, HyperRAM, SDRAM, Ethernet and audio clocks and their resets |
@@ -720,7 +741,7 @@ IEC port only while the hardware IEC port is switched on.
 | `M2M/vhdl/framework.vhd` | the synchronizers of the reset rails, of `M2M$CSR` and of `prevent_reset` (`i_main2sys`) |
 | `M2M/vhdl/top_mega65-r6.vhd` (and r3, r4, r5) | the OR of the rails, `cart_reset_i` |
 | `M2M/vhdl/QNICE/qnice.vhd` | `CSR_DEFAULT` |
-| `M2M/rom/shell.asm`, `M2M/rom/gencfg.asm`, `M2M/rom/options.asm` | `START_SHELL`, `RP_SYSTEM_START`, `HELP_MENU_INIT` |
+| `M2M/rom/shell.asm`, `M2M/rom/gencfg.asm`, `M2M/rom/options.asm` | `START_SHELL`, `RP_SYSTEM_START`, `HELP_MENU_INIT`; `HANDLE_MOUNTING`: the wait before a `.crt` or a `.prg` is loaded |
 | `CORE/m2m-rom/m2m-rom.asm` | `RESET_CORE`, `OSM_SEL_PRE`, `OSM_SEL_POST`, `PREP_START` |
 | `CORE/vhdl/sw_cartridge_wrapper.vhd`, `CORE/vhdl/prg_loader.vhd` | the resets of `.crt` and `.prg` loading |
 
@@ -734,7 +755,8 @@ There is no bench for the whole reset tree. The benches check its parts:
 | `CORE/vhdl/test/tb_ntsc/run_w1.sh` | `generics`: `clk.vhd` against `ntsc_clocks.py --final`; `speed`: the `hr_core_speed` process, including a wrong polarity that must fail; `clk`: `clk.vhd` with models of the MMCMs |
 | `CORE/vhdl/test/tb_ntsc/run_w3.sh` | `mode_change_reset_proc`, `hard_reset_proc` and `cart_soft_reset` with write-backs before, during and after a switch, power-on in PAL and in NTSC |
 | `CORE/vhdl/test/tb_cartquiet/run.sh`, `tb_ef3reset/run.sh` | the Expansion Port in reset and the EasyFlash 3 reset (`tb_ef3reset` needs `EF3_SRC`) |
-| `M2M/rom/tests/warnings_test.py`, `crt_unload_test.py` | the resets that the Shell makes |
+| `M2M/rom/tests/warnings_test.py`, `crt_unload_test.py`, `load_wait_test.py` | the resets that the Shell makes, and its wait for the drives before a setting resets the C64 and before a `.crt` or a `.prg` is loaded |
+| `CORE/vhdl/test/tb_drive_reset/run.sh` | `hard_reset_proc`, `drive_hard_reset_proc` and `combined_reset_proc` with the real `vdrives.vhd`: the long press unmounts every disk image, the PRG loader only those of a drive with "Unmount on reset" on, and a drive that keeps its image keeps its unsaved data |
 | `CORE/vhdl/test/tb_reset_manager/run.sh` | the reset manager against the one without `hold_core_reset_i`: short and long press, a press that begins with unsaved data, the power-on reset; the path of `prevent_reset` from `main.vhd` through `framework.vhd` |
 
 The benches in `tb_ntsc` and the benches of the Expansion Port copy processes

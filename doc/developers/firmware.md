@@ -679,6 +679,7 @@ firmware group takes a few minutes, so run it before a commit.
 | saving and loading the settings, invisible settings | `rosm_save_test.py`, `cfm_test.py`, `config_file_test.py` |
 | `SUBMENU_SUMMARY` | `summary_test.py` |
 | shortcuts, mounting, `<Saving>`, the hidden menu | `shortcuts_test.py`, `next_disk_test.py`, `mount_reject_test.py`, `saving_text_test.py`, `hidden_redraw_test.py` |
+| `HANDLE_MOUNTING`, `LOAD_IMAGE`, the wait for the drives before a file is loaded | `load_wait_test.py`, `mount_reject_test.py` |
 | key repeat | `keyrepeat_test.py` |
 | file browser, scrolling, `llist.asm` | `browser_scroll_test.py` |
 | loading ROMs and `.crt` files | `jiffy_test.py`, `crt_unload_test.py` |

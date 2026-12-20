@@ -253,6 +253,9 @@ signals of the cartridge and reset logic at all.
 
 The generators are in `tb_cartport`, `tb_cartquiet` (`tb_cartsel` uses it),
 `tb_vicdma`, `tb_recirq`, `tb_idun`, `tb_ef3reset` and `tb_actionreplay`.
+`tb_drive_reset` has one for the reset processes and `vdrives_inst`, and it
+cuts them out of two versions of `main.vhd`, the working tree and a base
+commit, so that both run side by side.
 Other benches copy a block of a source file, mostly of `main.vhd` or
 `mega65.vhd`, into a template (`*.vhd.in`), or keep a marked copy and check it
 against the source before every run: `tb_turbo`, `tb_stereo_mix`,
@@ -426,6 +429,7 @@ long. `quick`, `all` and so on are arguments of the runner.
 | `tb_ntsc/run.sh`, `run_w1.sh`, `run_w3.sh` | raster of PAL and NTSC and the clock dividers; the clocks and `hr_core_speed`; the reset of a PAL/NTSC switch | seconds |
 | `tb_capslock/run.sh` | Caps Lock turbo: keyboard chain, decoder, wiring | 15 to 30 s |
 | `tb_reset_manager/run.sh [quick\|all]` | the reset button: short and long press, a short press ignored while a drive holds unsaved data, the power-on reset, the wiring of `prevent_reset` | 3 to 20 s |
+| `tb_drive_reset/run.sh [quick\|all]` | which reset unmounts the disk images: the reset processes of `main.vhd` with the real `vdrives.vhd`, the long press against the PRG loader, "Unmount on reset", unsaved data; `mutants.py` | 30 s; mutants 4 min |
 
 **Video and HDMI**
 

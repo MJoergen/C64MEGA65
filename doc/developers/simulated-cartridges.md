@@ -116,24 +116,28 @@ In order:
    cartridge" if it was "Use hardware slot", and resets the C64 so that it does
    not hang on a port that disappeared under it. The file browser shows only
    `.crt` files (`FILTER_FILES`).
-2. `PREP_LOAD_IMAGE` rejects a file that is larger than the space for it in
+2. The user picks a file. If a drive still holds unsaved data,
+   `HANDLE_MOUNTING` in `M2M/rom/shell.asm` waits in the window "Please wait"
+   until it is saved: `main.vhd` would drop the reset of step 7 otherwise (see
+   [Resets](#resets)).
+3. `PREP_LOAD_IMAGE` rejects a file that is larger than the space for it in
    the HyperRAM, `C_CRT_MAX_SIZE` in `globals.vhd` (3,047,424 bytes,
    [HyperRAM map](architecture.md)). `make_rom.sh` hands the number to the
    firmware as `C64_CRT_MAX_SIZE_HI` and `C64_CRT_MAX_SIZE_LO`.
-3. `LOAD_IMAGE` in `M2M/rom/shell.asm` sets the status of the QNICE device
+4. `LOAD_IMAGE` in `M2M/rom/shell.asm` sets the status of the QNICE device
    `C_DEV_C64_CRT` to "loading" and copies the file into it, one byte per
    QNICE write. `sw_cartridge_csr.vhd` turns each write into a write of one
    byte into the HyperRAM, at `C_HMAP_CRT` plus the offset in the file. The
    file is not decoded on the way: the HyperRAM holds it byte for byte.
    `C_HMAP_CRT` is byte `$300000`, so the ROML data of bank 0 (file offset
    `$0050`) lands at byte `$300050`, which is word `$180028`.
-4. `HANDLE_CRTROM_M` in `M2M/rom/crts-and-roms.asm` writes the size of the
+5. `HANDLE_CRTROM_M` in `M2M/rom/crts-and-roms.asm` writes the size of the
    file and the status "OK". That starts the parser.
-5. The parser reads the headers from the HyperRAM and fills the bank tables
+6. The parser reads the headers from the HyperRAM and fills the bank tables
    of the cacher. While it runs, `cart_loading` holds the CPU (it is part of
    `core_dma`) and puts `cartridge.vhd` into the start configuration of the
    new type.
-6. When the parser is done, the cacher loads bank 0 into slot 0 of both
+7. When the parser is done, the cacher loads bank 0 into slot 0 of both
    halves, and `sw_cartridge_wrapper.vhd` resets the C64: for 66 ticks of the
    core clock, and longer while the cache is still loading. Then the Kernal
    starts the cartridge. Our EasyFlash starts in Ultimax mode, so the very
@@ -533,7 +537,12 @@ the HyperRAM side, and the parser reads the file again.
 
 `sw_cartridge_wrapper` drives `reset_soft_i` but not `cart_soft_reset_i`
 (`i_main` in `mega65.vhd`): its reset comes right after the parse, when
-`cartridge.vhd` already has the start configuration of the new file.
+`cartridge.vhd` already has the start configuration of the new file. It is a
+soft reset, and `main.vhd` drops a soft reset while a drive holds unsaved data.
+So the Shell waits for the drives before it loads the file
+([Disk drives](drives.md), section "Following a SAVE: the write-back cache"),
+and from there to this reset the Shell does not serve the drives, so none of
+them can report unsaved data again.
 
 A hard reset (loading a `.prg`) holds `cartridge_inst` in reset
 (`not hard_reset_n`), which puts EXROM and GAME high. Most types stay hidden
@@ -552,7 +561,10 @@ the `PRG:` line of the menu is the first manually loadable "CRT/ROM" in
 
 1. Status "loading": `prg_loader.vhd` gives the C64 a hard reset and holds
    QNICE (`qnice_wait_o`) for `C_RESET_DELAY`, about 2.5 s, until BASIC has
-   started. The Kernal clears memory while it starts.
+   started. The Kernal clears memory while it starts. The hard reset makes
+   sure that no cartridge starts instead of BASIC. For the drives it is an
+   ordinary reset: a disk image stays mounted if "Unmount on reset" of its
+   drive is off ([Disk drives](drives.md), section "Drive modes and resets").
 2. The Shell copies the file through the second port of `c64_ram` in
    `mega65.vhd`: byte n goes to the load address (the first two bytes) plus
    n minus 2.
@@ -560,6 +572,10 @@ the `PRG:` line of the menu is the first manually loadable "CRT/ROM" in
    leaves (`$2B-$32`, `$AE/$AF`, device 8 in `$BA`), and `keyboard.vhd` types
    `RUN` and Return. The start of BASIC is always `$0801`, so a machine
    language program without a BASIC line does not start by itself.
+
+A hard reset does not care about unsaved disk data. So before step 1, right
+after the user has picked the file, the Shell waits in the window "Please
+wait" until the drives have saved their data, as it does for a `.crt`.
 
 ## Adding a cartridge type
 

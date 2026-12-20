@@ -451,6 +451,10 @@ _FFILES_RET     MOVE    R0, R9
 ; "image type". In case this is used at the core of your choice, make sure
 ; you return the correct image type.
 ;
+; Do not call HANDLE_IO here: for a .prg or a .crt the Shell has just waited
+; until no drive holds unsaved data, and this has to stay true until the C64
+; is reset (see _HM_SDMOUNTED3 in HANDLE_MOUNTING, shell.asm).
+;
 ; Input:
 ;   R8: File handle: You are allowed to modify the read pointer of the handle
 ;   R9: Context (CTX_* constants in sysdef.asm)

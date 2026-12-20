@@ -36,6 +36,10 @@ entity main is
     reset_soft_i           : in    std_logic;
     reset_hard_i           : in    std_logic;
 
+    -- The hard resets that unmount all disk images (see drive_hard_reset_proc): reset_hard_i without the
+    -- reset of the PRG loader
+    drive_hard_reset_i     : in    std_logic;
+
     -- Soft reset from the reset button and from the Shell (M2M$CSR_RESET) that restarts the simulated
     -- cartridge (see cartridge_inst). The reset of sw_cartridge_wrapper after loading a .crt is not in it.
     cart_soft_reset_i      : in    std_logic;
@@ -187,7 +191,8 @@ entity main is
 
     -- "Drive Settings" of the menu (GitHub issues #90 and #93), two bits per drive:
     -- "00" = Disk Image: If mounted, "01" = Disk Image: Always, "10" = Internal 1581, "11" = Off.
-    -- drive_unmount_i: "Unmount on reset" per drive; a hard reset always unmounts (see vdrives_inst)
+    -- drive_unmount_i: "Unmount on reset" per drive; a hard reset always unmounts, apart from the one of
+    -- the PRG loader (see vdrives_inst)
     drive_mode_i           : in    std_logic_vector(2 * G_VDNUM - 1 downto 0);
     drive_unmount_i        : in    std_logic_vector(G_VDNUM - 1 downto 0);
 
@@ -718,7 +723,8 @@ architecture synthesis of main is
   -- trigger reset_soft_i: The framework (reset button and the M2M$CSR_RESET bit of the Shell) and
   -- sw_cartridge_wrapper. Both are ensuring that the reset pulse is at least 32 clock cycles long (the
   -- Shell with a delay loop in RESET_CORE). reset_hard_i comes from a long press of the reset button,
-  -- from the start of the clocks and from the PRG loader.
+  -- from the start of the clocks and from the PRG loader. drive_hard_reset_i is reset_hard_i without the
+  -- PRG loader, and only drive_hard_reset_proc reads it.
   --
   -- A reset that is coming from a hardware cartridge via cart_in_reset_n_q (which is low active, R5/R6
   -- only) resets the C64 like reset_soft_i, but it does not restart a simulated cartridge and it is not
@@ -745,7 +751,8 @@ architecture synthesis of main is
   --
   -- hard_reset_n IS NOT MEANT TO BE USED IN MAIN.VHD
   -- with the exception of cpu_data_in_proc, the reset input of cartridge_inst and the
-  -- reset_hard_core_i input of vdrives_inst (a hard reset unmounts all disk images).
+  -- reset_hard_core_i input of vdrives_inst (a hard reset unmounts all disk images, except the
+  -- hard reset of the PRG loader, see drive_hard_reset_proc).
   --
   -- Details: doc/developers/clocks-and-resets.md, section "Soft and hard reset in main.vhd"
   signal   reset_core_n     : std_logic                            := '1';
@@ -756,6 +763,7 @@ architecture synthesis of main is
   signal   hard_rst_counter : natural                              := 0;
   signal   hard_reset_n_d   : std_logic                            := '1';
   signal   cold_start_done  : std_logic                            := '0';
+  signal   drive_hard_reset : std_logic                            := '0';
 
   -- Mode-change reset (GitHub issue #181), see mode_change_reset_proc. C_MODE_RST_LEN must be >= 32 and
   -- cover the clock switch in clk.vhd (below 1 us): 1024 cycles are about 32 us.
@@ -1112,6 +1120,23 @@ begin
       end if;
     end if;
   end process hard_reset_proc;
+
+  -- A hard reset unmounts all disk images, also those of a drive whose "Unmount on reset" is off. Loading
+  -- a .prg is a hard reset, too, but for the drives it shall be an ordinary reset, so that "Unmount on
+  -- reset" decides (GitHub issue #275). hard_reset_n does not tell where a hard reset comes from, so we
+  -- remember here if drive_hard_reset_i took part in it. For such a hard reset, reset_hard_core_i of
+  -- vdrives_inst equals "not hard_reset_n" in every clock cycle.
+  -- Details: doc/developers/drives.md, section "Drive modes and resets"
+  drive_hard_reset_proc : process (clk_main_i)
+  begin
+    if rising_edge(clk_main_i) then
+      if drive_hard_reset_i = '1' then
+        drive_hard_reset <= '1';
+      elsif hard_reset_n = '1' then
+        drive_hard_reset <= '0';
+      end if;
+    end if;
+  end process drive_hard_reset_proc;
 
   -- Mode-change reset: soft-reset the C64 once per change of c64_ntsc_i, so that the KERNAL re-detects
   -- PAL/NTSC. MiSTer resets while its PLL relocks; our four MMCMs never stop, so we make the reset here.
@@ -3090,10 +3115,11 @@ begin
       clk_core_i       => clk_main_i,
       reset_core_i     => not reset_core_n,
 
-      -- "Unmount on reset" (GitHub issue #93): a drive whose bit is 0 keeps its image across a soft reset.
-      -- A hard reset always unmounts (one of the users of hard_reset_n, see RESET SEMANTICS).
+      -- "Unmount on reset" (GitHub issue #93): a drive whose bit is 0 keeps its image across a soft reset
+      -- and across the hard reset of the PRG loader. Every other hard reset unmounts (one of the users of
+      -- hard_reset_n, see RESET SEMANTICS and drive_hard_reset_proc).
       unmount_on_reset_i => drive_unmount_i,
-      reset_hard_core_i  => not hard_reset_n,
+      reset_hard_core_i  => (not hard_reset_n) and drive_hard_reset,
 
       -- MiSTer's "SD config" interface, which runs in the core's clock domain
       img_mounted_o    => iec_img_mounted,

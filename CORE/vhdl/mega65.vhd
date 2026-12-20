@@ -886,6 +886,10 @@ begin
          reset_soft_i           => main_reset_core_i or main_reset_core,
          reset_hard_i           => main_reset_m2m_i or main_reset_from_prgloader,
 
+         -- Hard reset for vdrives_inst in main.vhd: without the PRG loader, so that for the drives loading
+         -- a .prg is an ordinary reset and "Unmount on reset" decides
+         drive_hard_reset_i     => main_reset_m2m_i,
+
          -- Soft reset for cartridge_inst in main.vhd: without main_reset_core of sw_cartridge_wrapper,
          -- because its reset after loading a .crt must not wipe the state of the new cartridge
          cart_soft_reset_i      => main_reset_core_i,
