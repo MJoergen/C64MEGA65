@@ -465,10 +465,14 @@ or <kbd>Return</kbd>; then the selection is undone.
 
 Loading a `.prg` or a `.crt` resets the C64, too. There the window comes after
 the file is picked, with a text of its own (`WRN_WAIT_LOAD`), and
-`HANDLE_MOUNTING` in `M2M/rom/shell.asm` calls it, not `WARN_PRE`: the C64 runs
-while the user browses, so a drive can get new data to save until the moment
-the file is chosen. Leaving the window leads back to the menu, as
-<kbd>Run/Stop</kbd> in the file browser does, and nothing is loaded.
+`HANDLE_MOUNTING` in `M2M/rom/shell.asm` calls it: the C64 runs while the user
+browses, so a drive can get new data to save until the moment the file is
+chosen. Leaving the window ends the load as <kbd>Run/Stop</kbd> in the file
+browser does: nothing is loaded, and the user is back in the menu, or in the
+running program after a keyboard shortcut. A `.crt` that is loaded while "Use
+hardware slot" is selected can show the window twice, because the switch to
+"Simulate cartridge" resets the C64 before the file browser opens (`_WRNP_CRT`
+in `WARN_PRE`).
 
 The machinery is in `M2M/rom/warnings.asm` (the window, the keys, the box) and
 the decision and the texts in `CORE/m2m-rom/warnings_c64.asm`: `WARN_PRE`,

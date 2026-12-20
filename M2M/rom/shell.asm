@@ -486,7 +486,7 @@ _HM_SDMOUNTED3  MOVE    R8, R0                  ; R8: selected file name
                 RSUB    FRAME_FULLSCR, 1        ; empty window for the..
                 RSUB    SCR$OSM_M_ON, 1         ; ..progress bar
 #else
-                ; firmware in RAM: no room for the window (see warnings.asm)
+                ; firmware in RAM: it has no windows (RELEASE in m2m-rom.asm)
 _HM_SDMOUNTED3W RSUB    HANDLE_IO, 1
                 RSUB    VD_ANY_DIRTY, 1
                 RBRA    _HM_SDMOUNTED3W, C

@@ -119,11 +119,12 @@ obvious from the code.
 1. **Resets in `main.vhd`.** Never use `reset_soft_i` or `reset_hard_i`
    directly; use `reset_core_n`, which knows about unsaved disk data. The
    exceptions are `hard_reset_proc`, `handle_cartridge_triggered_resets_proc`
-   and the GEOS clock. `hard_reset_n` has its three users and no more. A new
-   source of `reset_soft_i` or `reset_hard_i` holds it for at least 32 ticks. A
-   new reset that must not get lost while a drive saves waits for
-   `prevent_reset = '0'` itself. Chapter: clocks-and-resets.md, "Rules for
-   changes".
+   and the GEOS clock. `drive_hard_reset_i` is read by `drive_hard_reset_proc`
+   only. `hard_reset_n` has its three users and no more
+   (`drive_hard_reset_proc` is part of the third, the drives). A new source of
+   `reset_soft_i` or `reset_hard_i` holds it for at least 32 ticks. A new reset
+   that must not get lost while a drive saves waits for `prevent_reset = '0'`
+   itself. Chapter: clocks-and-resets.md, "Rules for changes".
 2. **The /RESET pin of the Expansion Port** is driven from `reset_core_int_n`,
    never from `reset_core_n`: on R5 and R6 the core would hold itself in reset
    for ever. Chapter: expansion-port.md, "Reset in both directions".

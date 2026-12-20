@@ -457,10 +457,11 @@ what this window is good for.
   [The CBM80 trick](#the-cbm80-trick),
 * `cartridge_inst` (its `rst_i`): a simulated cartridge goes back to the neutral
   state ([Simulated cartridges](simulated-cartridges.md)),
-* `vdrives_inst` (its `reset_hard_core_i`): every simulated drive unmounts its
-  disk image, also a drive whose menu setting "Unmount on reset" is off. The
-  hard reset of the PRG loader is the exception: `drive_hard_reset_proc` keeps
-  it away from this input, so for the drives it is an ordinary reset (see
+* `vdrives_inst` (its `reset_hard_core_i`, through `drive_hard_reset_proc`):
+  every simulated drive unmounts its disk image, also a drive whose menu
+  setting "Unmount on reset" is off. The hard reset of the PRG loader is the
+  exception: `drive_hard_reset_proc` keeps it away from this input, so for the
+  drives it is an ordinary reset (see
   [Loading a .crt or a .prg](#loading-a-crt-or-a-prg)).
 
 One more consumer listens to `reset_hard_i` itself: the GEOS real-time clock
@@ -703,7 +704,8 @@ the file only when the drives have saved their data.
   `reset_core_n`; it is the reset that knows about unsaved disk data. The
   exceptions are `hard_reset_proc`, which makes `reset_core_n`,
   `handle_cartridge_triggered_resets_proc` (it would reset its own counter
-  through `reset_core_n`) and the GEOS real-time clock.
+  through `reset_core_n`) and the GEOS real-time clock. `drive_hard_reset_i`
+  is for `drive_hard_reset_proc` only.
 * `hard_reset_n` is not a general reset. It has its three users and no more.
 * A new source of `reset_soft_i` or `reset_hard_i` has to hold it for at least
   32 ticks.

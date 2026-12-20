@@ -541,7 +541,8 @@ the HyperRAM side, and the parser reads the file again.
 soft reset, and `main.vhd` drops a soft reset while a drive holds unsaved data.
 So the Shell waits for the drives before it loads the file
 ([Disk drives](drives.md), section "Following a SAVE: the write-back cache"),
-and from there to this reset no drive can get new unsaved data.
+and from there to this reset the Shell does not serve the drives, so none of
+them can report unsaved data again.
 
 A hard reset (loading a `.prg`) holds `cartridge_inst` in reset
 (`not hard_reset_n`), which puts EXROM and GAME high. Most types stay hidden

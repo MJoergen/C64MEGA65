@@ -191,7 +191,8 @@ entity main is
 
     -- "Drive Settings" of the menu (GitHub issues #90 and #93), two bits per drive:
     -- "00" = Disk Image: If mounted, "01" = Disk Image: Always, "10" = Internal 1581, "11" = Off.
-    -- drive_unmount_i: "Unmount on reset" per drive; a hard reset always unmounts (see vdrives_inst)
+    -- drive_unmount_i: "Unmount on reset" per drive; a hard reset always unmounts, apart from the one of
+    -- the PRG loader (see vdrives_inst)
     drive_mode_i           : in    std_logic_vector(2 * G_VDNUM - 1 downto 0);
     drive_unmount_i        : in    std_logic_vector(G_VDNUM - 1 downto 0);
 
@@ -722,7 +723,8 @@ architecture synthesis of main is
   -- trigger reset_soft_i: The framework (reset button and the M2M$CSR_RESET bit of the Shell) and
   -- sw_cartridge_wrapper. Both are ensuring that the reset pulse is at least 32 clock cycles long (the
   -- Shell with a delay loop in RESET_CORE). reset_hard_i comes from a long press of the reset button,
-  -- from the start of the clocks and from the PRG loader.
+  -- from the start of the clocks and from the PRG loader. drive_hard_reset_i is reset_hard_i without the
+  -- PRG loader, and only drive_hard_reset_proc reads it.
   --
   -- A reset that is coming from a hardware cartridge via cart_in_reset_n_q (which is low active, R5/R6
   -- only) resets the C64 like reset_soft_i, but it does not restart a simulated cartridge and it is not

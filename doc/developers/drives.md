@@ -434,8 +434,9 @@ So "Always" and "Internal 1581" run without an image. This is the MiSTer option
 What a reset does to the image: `vdrives.vhd` gets the reset of the C64
 (`reset_core_i`), a flag for a hard reset (`reset_hard_core_i`) and the switches
 "Unmount on reset" (`unmount_on_reset_i`). A reset unmounts drive `i` if its
-switch is on or if the reset is a hard reset. A drive that keeps its image keeps
-its dirty flag and the state of its write-back, too.
+switch is on or if `reset_hard_core_i` is set, which the long press of the reset
+button and the start of the clocks do. A drive that keeps its image keeps its
+dirty flag and the state of its write-back, too.
 
 There is a trap with "Always": the drive keeps running unmounted and remembers
 its disk from the last `img_mounted` strobe, so after a reset that unmounted the
@@ -763,6 +764,12 @@ OPEN 15,8,15:INPUT#15,A,B$,C,D:PRINT A;B$;C;D
   acknowledge turns the LED yellow) is not held back. `vdrives.vhd` ignores the
   register writes of the Shell during the reset, so with "Unmount on reset" off
   the kept image can end up with a half-copied track.
+* The wait before a `.prg` or a `.crt` is loaded covers what the drives have
+  handed to the Shell. A track that a drive still keeps to itself (LED green) is
+  lost at the reset, as with every reset. And the C64 runs while the Shell
+  copies a `.crt`, which takes seconds for a large file: a track that a drive
+  hands in during the copy is not taken any more, and the reset at the end of
+  the load throws it away.
 * Two drives, with the fixed numbers 8 and 9 (`C_VDNUM`).
 * No parallel cable (`PARPORT => 0`, so no DolphinDOS) and no fast serial bus of
   the C128 (`iec_fclk_i` of the 1581 is tied to 1).
