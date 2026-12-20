@@ -563,7 +563,7 @@ middle column.
 | A device that the C64 drives through a joystick port fails, a line reads pressed that nobody pressed, a line stays low | `joy_*_n_o` in `keyboard.vhd`, `handle_pull` and `handle_inputs` in `debouncer.vhd`; `tests/input-devices/` | keyboard-and-joysticks.md, "Joystick lines in both directions", "Our own echo and the guard time" |
 | Amiga mouse, right click with the MEGA key, settings that follow the wrong port | `amiga_mouse.vhd`, `debouncer.vhd`, `main_mouse_amiga_o` | keyboard-and-joysticks.md, "The Amiga mouse as a 1351", "Flip joystick ports and the settings per socket" |
 | Paddles, Atari CX30, a 1351 that jumps | `mouse_input.vhdl`, `qnice_wrapper.vhd` | keyboard-and-joysticks.md, "Paddles", "Atari CX30 paddles" |
-| A reset is ignored | `prevent_reset`, the `RESET SEMANTICS` comment in `main.vhd` | clocks-and-resets.md, "Unsaved disk data blocks the reset" |
+| A reset is ignored | `prevent_reset`, the `RESET SEMANTICS` comment in `main.vhd`; for the reset button also `hold_core_reset_i` of `reset_manager.vhd` | clocks-and-resets.md, "Unsaved disk data blocks the reset" |
 | Build misses hold on `hr_d_io` | `build_all.sh` re-rolls it | timing-closure.md, "The failing path" |
 | Build ends with `SIGNOFF-FAILED` | `signoff_gates.tcl`, `CORE.xdc` | timing-closure.md, "The sign-off gates" |
 | A MiSTer `.sv` block is right in simulation and wrong in hardware | the synthesis log: `does not have driver` | drives.md, "Things that break easily" |

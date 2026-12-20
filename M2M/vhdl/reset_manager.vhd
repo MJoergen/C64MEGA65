@@ -106,3 +106,4 @@ begin
    end process p_reset_manager;
 
 end architecture synthesis;
+

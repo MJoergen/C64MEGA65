@@ -715,8 +715,8 @@ IEC port only while the hardware IEC port is switched on.
 | `CORE/C64_MiSTerMEGA65/rtl/fpga64_sid_iec.vhd` | `sysCycle`, the clock enables, the sampling of `reset_n`, the TOD divider (`clk32_speed`) |
 | `CORE/CORE.xdc`, `CORE/signoff_gates.tcl` | `main_clk`, case analysis on `hr_core_speed_reg` |
 | `M2M/vhdl/clk_m2m.vhd` | QNICE, HyperRAM, SDRAM, Ethernet and audio clocks and their resets |
-| `M2M/vhdl/reset_manager.vhd` | short and long press |
-| `M2M/vhdl/framework.vhd` | the synchronizers of the reset rails and of `M2M$CSR` |
+| `M2M/vhdl/reset_manager.vhd` | short and long press, `hold_core_reset_i` |
+| `M2M/vhdl/framework.vhd` | the synchronizers of the reset rails, of `M2M$CSR` and of `prevent_reset` (`i_main2sys`) |
 | `M2M/vhdl/top_mega65-r6.vhd` (and r3, r4, r5) | the OR of the rails, `cart_reset_i` |
 | `M2M/vhdl/QNICE/qnice.vhd` | `CSR_DEFAULT` |
 | `M2M/rom/shell.asm`, `M2M/rom/gencfg.asm`, `M2M/rom/options.asm` | `START_SHELL`, `RP_SYSTEM_START`, `HELP_MENU_INIT` |
