@@ -761,17 +761,17 @@ empty and the restore of the slot ends, because nothing is left to try. "Not
 now" goes on without the file, and the record stays, so the next start asks
 again. "Forget this file" empties the record, and the switch stays on.
 <kbd>Cursor up</kbd> and <kbd>Cursor down</kbd> move the highlight,
-<kbd>Return</kbd> chooses, and <kbd>Run/Stop</kbd> means "Not now". Like the warning windows, the window calls
-`HANDLE_IO` while it waits and sets `HM_KEYREAD`. A key that was pressed before
-the window opened, or that is still held then, does not answer it:
-`_WARN_KEYS_INIT` drops the new keys, and `_WARN_KEYS_DONE` scans the keyboard
-once and drops what it finds. At the start of the core and after a long load the
-last scan of the keyboard is old, and a held key would otherwise answer the
-window at once. A held <kbd>Cursor up</kbd> or <kbd>Cursor down</kbd> even
-repeats, so this window waits until both keys are up before it scans. Only a new
-press moves the highlight. The small windows of `_RMB_TELL` scan at once: they
-wait for <kbd>Space</kbd>, which does not repeat. Each file that fails gets its
-own window, in the order of the restore.
+<kbd>Return</kbd> chooses, and <kbd>Run/Stop</kbd> means "Not now". Like the
+warning windows, the window calls `HANDLE_IO` while it waits and sets
+`HM_KEYREAD`. A key that was pressed before the window opened, or that is still
+held then, does not answer it: `_WARN_KEYS_INIT` drops the new keys, and
+`_WARN_KEYS_DONE` scans the keyboard once and drops what it finds. At the start
+of the core and after a long load the last scan of the keyboard is old, and a
+held key would otherwise answer the window at once. A held <kbd>Cursor up</kbd>
+or <kbd>Cursor down</kbd> even repeats, so this window waits until both keys are
+up before it scans. Only a new press moves the highlight. The small windows of
+`_RMB_TELL` scan at once: they wait for <kbd>Space</kbd>, which does not repeat.
+Each file that fails gets its own window, in the order of the restore.
 
 ### The firmware in RAM
 
