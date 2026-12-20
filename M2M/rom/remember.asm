@@ -597,6 +597,7 @@ _RMB_TELL_FS    RSUB    SCR$OSM_OFF, 1
 ; Input: R8: window (RMB_W_*); all registers stay unchanged
 _RMB_TELL       SYSCALL(enter, 1)
                 RSUB    _WARN_KEYS_INIT, 1      ; also sets HM_KEYREAD
+                RSUB    _WARN_KEYS_DONE, 1      ; a held key is no new key
                 MOVE    R8, R0
                 RSUB    SCR$CLRINNER, 1
                 CMP     RMB_W_LONG, R0
@@ -633,8 +634,8 @@ RMB$RESTORE     SYSCALL(enter, 1)
                 MOVE    CONFIG_FILE, R0         ; no config file: nothing
                 CMP     0, @R0                  ; is remembered
                 RBRA    _RMBRS_RET, Z
-                MOVE    RMB_CFG_START, R0
-                MOVE    1, @R0
+                MOVE    RMB_CFG_START, R0       ; HANDLE_IO (ROSM_INTEGRITY)
+                MOVE    1, @R0                  ; did not run since the start
 
                 XOR     R1, R1                  ; R1: slot
 _RMBRS_ANY      MOVE    R1, R8
@@ -944,6 +945,7 @@ _RMB_ASK        SYSCALL(enter, 1)
                 MOVE    R9, R6                  ; R6: reason
                 MOVE    R10, R5                 ; R5: error code
                 RSUB    _WARN_KEYS_INIT, 1      ; also sets HM_KEYREAD
+                RSUB    _WARN_KEYS_DONE, 1      ; a held key is no new key
                 RSUB    WARN$OPEN, 1            ; frame and title line
 
                 MOVE    R7, R8                  ; the title
