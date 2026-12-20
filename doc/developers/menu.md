@@ -18,6 +18,7 @@ callbacks.
 * [The way of a key press](#the-way-of-a-key-press)
 * [The config file](#the-config-file)
 * [Invisible settings](#invisible-settings)
+* [Remembered files](#remembered-files)
 * [Warning windows](#warning-windows)
 * [Keyboard shortcuts run the menu invisibly](#keyboard-shortcuts-run-the-menu-invisibly)
 * [Help pages](#help-pages)
@@ -28,7 +29,7 @@ callbacks.
 
 ## A small example
 
-The real menu has 333 lines. Here is a small one with 14 lines that uses the
+The real menu has 339 lines. Here is a small one with 14 lines that uses the
 same building blocks. It is defined by two constants in `CORE/vhdl/config.vhd`
 that have to fit together line by line: `OPTM_ITEMS`, the text, and
 `OPTM_GROUPS`, one integer per line that says what the line is.
@@ -94,7 +95,7 @@ Two details of `OPTM_ITEMS` cause trouble again and again. Every line ends with
 `\n`, also the last one, and an empty line is only `"\n"`. And VHDL strings have
 no escape sequences: `\n` is two characters, a backslash and an `n`, which the
 Shell interprets. The whole string is read through one 4k window, so it has to
-stay below 4096 characters (3487 today).
+stay below 4096 characters (3556 today).
 
 ## Groups, switches and the other flags
 
@@ -347,8 +348,10 @@ menu, so use it in the callbacks of the menu, for example in `OSM_SEL_PRE`.
 
 The settings are saved in `/c64/c64mega65-<version>.cfg` on the SD card, where
 the version is `CORE_VERSION` in `config.vhd` (`CFG_FILE`). The file has one
-byte per line of the menu plus one byte per invisible setting: `OPTM_SIZE +
-OPTM_FLAGS` bytes, 340 today. Byte n is 1 if line n is selected, else 0.
+byte per line of the menu, one byte per invisible setting and then the records
+of the [remembered files](#remembered-files): `OPTM_SIZE + OPTM_FLAGS +
+RMB_FILES x RMB_PATH_SIZE` bytes, 1114 today. Byte n of the first part is 1 if
+line n is selected, else 0.
 
 The FAT32 code of QNICE can change a file, but it cannot create one and it
 cannot make one longer. So the file has to be on the card already, with the
@@ -359,8 +362,9 @@ cd M2M/tools
 ./make_config.sh c64mega65-WIP-V6-A33.cfg auto
 ```
 
-`auto` reads `OPTM_SIZE` and `OPTM_FLAGS` from `config.vhd` and writes that many
-bytes `0xFF`. `make_release.py` puts such a file into every release.
+`auto` reads `OPTM_SIZE`, `OPTM_FLAGS`, `RMB_FILES` and `RMB_PATH_SIZE` from
+`config.vhd` and writes that many bytes `0xFF`. `make_release.py` puts such a
+file into every release.
 
 What the Shell does with the file:
 
@@ -368,16 +372,18 @@ What the Shell does with the file:
  start of the core (HELP_MENU_INIT)
    SAVE_SETTINGS false?            -> factory defaults (OPTM_G_STDSEL), never save
    no SD card, no file?            -> factory defaults, never save
-   size != OPTM_SIZE + OPTM_FLAGS? -> "Corrupt config file": factory defaults,
+   wrong size?                     -> "Corrupt config file": factory defaults,
                                       never save
    first byte 0xFF?                -> "New config file": factory defaults,
                                       save on the next change
-   a byte that is not 0 or 1?      -> fatal error "Settings file: Corrupt:
-                                      Illegal config value."
-   else                            -> read the bytes into M2M$CFM_DATA
+   a menu byte or a flag that is   -> fatal error "Settings file: Corrupt:
+   not 0 or 1?                        Illegal config value."
+   else                            -> read the bytes into M2M$CFM_DATA,
+                                      then the records (RMB$READ)
 
  menu closed (ROSM_SAVE)
-   nothing changed since the menu opened  -> nothing
+   nothing changed since the menu opened,  -> nothing
+   no remembered file changed
    a virtual drive has unsaved data        -> not saved (the log says why)
    the SD card was changed since the start -> not saved until the next start
    else                                    -> write all bytes
@@ -386,13 +392,15 @@ What the Shell does with the file:
 A save that was skipped because a drive had unsaved data is not tried again.
 The next opening of the menu takes the current state as the old one, so the
 change goes into the file only together with the next change of a setting. Only
-a keyboard shortcut tries again (`ROSM_FORCE`).
+a keyboard shortcut (`ROSM_FORCE`) and a changed record of the remembered files
+try again.
 
-Mount and load lines are always written as 0: a mounted disk image is not
-remembered. A new version has a new file name, so a version never reads the
-settings of another one. The bytes of another version mean other things, even
-if the size is the same by chance. The serial log tells you which case applies
-("Using config file", "New config file found", "Corrupt config file", ...).
+Mount and load lines are always written as 0. A remembered disk image or `.crt`
+is a record behind the menu bytes, see [Remembered files](#remembered-files). A
+new version has a new file name, so a version never reads the settings of
+another one. The bytes of another version mean other things, even if the size
+is the same by chance. The serial log tells you which case applies ("Using
+config file", "New config file found", "Corrupt config file", ...).
 
 ## Invisible settings
 
@@ -415,6 +423,412 @@ costs neither menu heap nor stack, and nothing in VHDL uses its bit.
 `OPTM_SIZE + OPTM_FLAGS` must not be larger than 512; the Shell checks this at
 start-up. Number the flags from 0 without a gap: `warnings_c64.asm` relies on
 it.
+
+## Remembered files
+
+With a switch in the menu, the core remembers the disk image of drive 8, the
+disk image of drive 9 and the `.crt` that the user loaded, and brings them back
+when it starts ([issue #32](https://github.com/MJoergen/C64MEGA65/issues/32)).
+Like on real hardware, a disk stays in the drive and a cartridge stays in the
+slot until somebody takes it out.
+
+The switches are the section "Remember" at the end of "Advanced Settings". All
+three are off by default. The switch of a drive is only visible while the drive
+is in one of the two "Disk Image" modes (`OPTM_DEP2`):
+
+```text
+ Remember
+ ---------------------------
+ =Disk in drive 8              only in a Disk Image mode of drive 8
+  Disk in drive 9              only in a Disk Image mode of drive 9
+ =Cartridge (CRT)
+ ---------------------------
+ Back
+```
+
+The VHDL does not use the three bits. `C_MENU_RMB_DRV8`, `C_MENU_RMB_DRV9` and
+`C_MENU_RMB_CRT` are in `mega65.vhd` only so that `make_rom.sh` makes the names
+`C64_OSM_RMB_*` for the firmware.
+
+The code is split like the warning windows: the machinery is in
+`M2M/rom/remember.asm` (variables in `remember_vars.asm`), and what only the
+core knows is in `CORE/m2m-rom/remember_c64.asm`. The three things that can be
+remembered are called slots: slot 0 is drive 8, slot 1 is drive 9 and slot 2 is
+the `.crt` of the line `CRT:%s` (the line `PRG:` is no slot). The callback
+`RMB_SLOT` tells the Shell for each slot its drive or CRT/ROM number, the menu
+line of its switch, whether its device is there, and its step in the order of
+the restore.
+
+### What is remembered and what forgets
+
+The record of a slot is the path of a file on the SD card, for example
+`/c64/games/Foo.d64`, or it is empty. A new file on a slot replaces the old one,
+and only the user makes the core forget a file:
+
+| What happens | The record |
+|---|---|
+| a file is mounted or loaded on the slot: in the menu, with a shortcut, with "Next disk", or in the window of the restore | the path of the new file |
+| <kbd>Space</kbd> on the menu line of the slot unmounts the drive or unloads the `.crt` | empty |
+| "Forget this file" in the window of the restore | empty |
+| the user switches the switch off while the slot is empty | empty |
+| the user switches the switch off while the slot is filled | stays |
+| a reset unmounts the drive ("Unmount on reset"), a `.prg` is loaded, a long press of the reset button, power-off | stays |
+| <kbd>Space</kbd> does nothing, because a drive holds unsaved data | stays |
+| "Not now" in the window of the restore, <kbd>Run/Stop</kbd> at the start, the device of the slot is not there | stays |
+
+Why a reset does not make the core forget: "Unmount on reset" is on by default,
+so with the factory settings every reset ejects the disks, and loading a `.prg`
+ejects them in any case (issue
+[#275](https://github.com/MJoergen/C64MEGA65/issues/275)). If that counted,
+"Remember" would be of no use for most people. It also keeps the code simple.
+The Shell learns that the hardware unmounted a drive only when it reads
+`VD_DRV_MOUNT`, and it does that only while the menu is open (`_OPTM_GK_MNT`).
+So nothing polls the hardware, and every change of a record happens inside a
+menu session, visible or invisible, and is saved at its end.
+
+The record follows the slot also while the switch is off. Only the config file
+gets 256 zero bytes for a slot whose switch is off. So switching the switch on
+remembers the file that is in the slot at that moment. Switching it off while
+the slot is empty drops the record, so that switching it on again does not bring
+back a file that is not in the slot.
+
+### The records in the config file
+
+The records follow the invisible settings in the config file, one per slot,
+`RMB_PATH_SIZE` (256) bytes each: the characters of the path, then zero bytes.
+`RMB_FILES` (3) and `RMB_PATH_SIZE` are constants in `config.vhd` next to
+`OPTM_FLAGS`. `make_rom.sh` exports both and their product `RMB_CFG_BYTES` to
+`globals.asm`, and `make_config.sh auto` adds the records to the size:
+
+```text
+ byte 0                   339     346           602           858          1114
+      +-------------------+-------+-------------+-------------+-------------+
+      | menu lines        | flags | record 0    | record 1    | record 2    |
+      | 0 or 1 each       |       | drive 8     | drive 9     | .crt        |
+      +-------------------+-------+-------------+-------------+-------------+
+
+ record 0:  / c 6 4 / g a m e s / F o o . d 6 4  00 00 00 ... 00   (256 bytes)
+```
+
+A path has at most 255 characters, so at least one zero byte follows it. The
+order of the records is the order of the slots in `RMB_SLOT`.
+
+At the start, `HELP_MENU_INIT` reads the menu bytes and then calls `RMB$READ`.
+A record counts if its switch is on, its first byte is `/`, it contains a zero
+byte and its last character before the zero byte is not `/`. Every other record
+is empty in RAM. That is never an error: a new config file is all `0xFF`. Any
+other byte value is fine. The FAT32 library keeps only the low byte of each
+UTF-16 character of a long name, so a name can contain any byte from 1 to 255,
+and the same conversion happens when the file is opened again. With the factory
+defaults (no file, wrong size, new file) every record is empty.
+
+`ROSM_SAVE` writes the menu bytes and the invisible settings and then calls
+`RMB$WRITE`: for each slot the path and zero bytes if its switch is on, else 256
+zero bytes.
+
+### The path of the active folder
+
+The file browser does not know the path of the folder that it shows.
+`SELECT_FILE` changes the active folder of `HANDLE_DEV` one step at a time: with
+the start path from `config.vhd`, with `/` when that path does not exist, with
+the name of a subfolder, or with `..`. And `VD_NEXT_DISK` jumps into the folder
+of a disk image by its start cluster. A FAT32 folder does not know its own name,
+so the path cannot be read back later. This is why `remember.asm` follows every
+change and keeps the path in `RMB_FOLDER` (256 words), with a state in
+`RMB_FLD_ST`:
+
+| State | `RMB_FOLDER` |
+|---|---|
+| exact | the path of the folder, for example `/c64/games`; empty for the root folder |
+| too long | the deepest folder whose path fits; `RMB_FLD_DEEP` counts the levels below it, so that `..` gets back to exact |
+| unknown | not valid; the state after the start of the Shell, and after "Next disk" on a drive whose record is empty |
+
+These places change the path:
+
+| Where | Call | The path afterwards |
+|---|---|---|
+| `_S_CD_AND_READ` and `_S_ERR_PNF` in `SELECT_FILE` | `RMB$CD_PATH`, right before `DIRBROWSE_READ` | follows the path for `f32_cd`, part by part |
+| `_HM_SDUNMOUNTED` in `HANDLE_MOUNTING`, and `_RMB_AUTO` | `RMB$ROOT`, after `f32_mnt_sd` | the root folder |
+| `_VDNX_READ` in `VD_NEXT_DISK` | `RMB$NXT_DIR` | the folder part of the record of the drive, or unknown if the record is empty |
+| `_RMB_AUTO` (the restore) | `_RMB_SETFLD` | the folder part of the record |
+
+`RMB$CD_PATH` runs before `DIRBROWSE_READ`, because the name of a subfolder is
+in the directory list on the heap, which `DIRBROWSE_READ` overwrites. If the
+change of folder fails, `HANDLE_DEV` stays where it was, but then `SELECT_FILE`
+goes to `/`, and that sets the path again. Every other error of the browser is
+fatal. `RMB$NXT_DIR` can take the folder from the record, because every mount
+goes through `RMB$NOTE`: the record of a mounted drive is the path of its image
+or empty.
+
+### Where a record changes and when it is saved
+
+| Where | Routine | The record |
+|---|---|---|
+| `_HM_SDMOUNTED6A` in `HANDLE_MOUNTING`: `LOAD_IMAGE` has accepted the file | `RMB$NOTE` | the path of the folder, `/` and the name of the file; empty if the path of the folder is not exact or the result is longer than 255 characters |
+| `_HM_MOUNTED_C`: Space unmounts the drive | `_HM_FORGET`, `RMB$FORGET` | empty |
+| `_HM_UNLOADED`: Space on a loaded `.crt` | `_HM_FORGET`, `RMB$FORGET` | empty, but only if `CRTROM_MAN_LDF` is 0 afterwards: `UNLOAD_CRTROM` also reports "handled" when it ignored Space because a drive holds unsaved data |
+| `RMB_C64_POST`, called by `OSM_SEL_POST`: a switch changed | `RMB$SWITCH` | switched off while the slot is empty: empty |
+| `_RMB_TRY`: "Forget this file" | `_RMB_DROP` | empty |
+
+`RMB$NOTE` finds the slot with `RMB_SLOT` and returns at once for everything
+that is no slot, like the line `PRG:`. When the restore mounts the file of a
+record, the record already is the path of that file and does not change
+(`RMB_PRESEL`).
+
+Each slot has a dirty flag in `RMB_DIRTY`, set only when its record really
+changes. `ROSM_SAVE` saves when `ROSM_FORCE` is set, when `ROSM_CHANGES` finds
+a changed setting, or when `RMB$DIRTY` finds a dirty slot whose switch is on (a
+slot with its switch off gets zero bytes anyway). `RMB$SAVED` clears the flags
+after the flush. While a drive holds unsaved data, nothing is saved (see [The
+config file](#the-config-file)). If a record is dirty then, `ROSM_SAVE` calls
+`SC$SAVE_LATER`, and the save is tried again every three seconds until it
+works.
+
+Two things cannot be remembered. If the switch of the slot is on, a small
+window tells the user (`_RMB_TELL`, a text and "Press Space to continue."):
+
+* The path of the folder is unknown or the path of the file is longer than 255
+  characters (`RMB_W_LONG`). The record is empty then.
+* The active SD card changed since the core started, so `ROSM_INTEGRITY` has
+  stopped saving the settings until the next start (`RMB_W_NOSAVE`). This
+  window comes once per start of the core, and only if there was a config file
+  at the start.
+
+`RMB$NOTE` only decides which window is due (`RMB_PEND`). `RMB$TELL_DUE` shows
+it at `_HM_SDMOUNTED7`, where a mount or a load in `HANDLE_MOUNTING` ends, after
+`VD_STROBE_IM` (the reason is the first of the traps below). `RMB$SWITCH` shows
+the same windows when the user switches a switch on while the slot holds such a
+file, and then draws the menu again.
+
+### The restore at the start
+
+`START_SHELL` calls `RMB$INIT` before `HELP_MENU_INIT` and `RMB$RESTORE` right
+before the main loop:
+
+```text
+ START_SHELL
+   RMB$INIT          every record empty, the path of the folder unknown
+   HELP_MENU_INIT    menu bytes and invisible settings, then RMB$READ
+   CRTROM_AUTOLOAD   JiffyDOS and the other ROMs
+   RP_SYSTEM_START   the C64 leaves its reset
+   PREP_START
+   START_CONNECT     333 ms later: keyboard and joysticks
+   RMB$RESTORE       nothing to restore: return at once
+                     Run/Stop held: one line in the log, return
+                     else one invisible menu session (SC$SESSION):
+                       step 1: disks of the drives with "Unmount on reset" off
+                       step 2: the .crt
+                       step 3: disks of the drives with "Unmount on reset" on
+ MAIN_LOOP
+```
+
+A long press of the reset button also starts at `START_SHELL`, and the RAM of
+QNICE keeps its content. So `RMB$INIT` has to initialize every variable.
+
+**Why not earlier.** It would be simpler to mount and load while the Shell still
+holds the C64 in reset, but the hardware does not allow it. `vdrives.vhd`
+ignores every register write of QNICE while the C64 is in reset, so the strobe
+of a mount would get lost. And while `hard_reset_n` is low, until 100,000 ticks
+(about 3 ms) after the release, every reset unmounts every drive, whatever
+"Unmount on reset" says ([Disk drives and the IEC bus](drives.md),
+section "Drive modes and resets"). A `.crt` that is parsed during the start-up
+reset gets the reset at the end of its load while the C64 is still held in
+reset, and `hard_reset_n` holds `cartridge_inst` in reset as well: the cartridge
+does not start. After `START_CONNECT` the C64 runs, and a mount and a load work
+like a manual one.
+
+**Why through the menu.** The restore works like a keyboard shortcut (see
+[Keyboard shortcuts run the menu
+invisibly](#keyboard-shortcuts-run-the-menu-invisibly)). `SC$PRESS_IN` selects
+the mount or load line, and `HM_PRESELECT` gives `HANDLE_MOUNTING` the name of
+the file instead of opening the file browser, as for "Next disk". So the menu,
+`M2M$CFM_DATA`, the `%s` line, `VD_NXT_INFO` and the hardware end up as after a
+manual mount, and the user sees the progress bar while a file is loaded.
+
+A slot is restored if the config file is in use (`CONFIG_FILE`), its switch is
+on, its record is not empty and its device is there: the drive is in a "Disk
+Image" mode, or the Expansion Port is on "Simulate cartridge" (`RMB_SLOT`). A
+slot whose device is not there is skipped without a message, and its record
+stays. If no slot is to be restored, `RMB$RESTORE` does nothing at all: no
+session, no access to the SD card, no change of `M2M$CSR` or of the screen.
+
+**The order.** Loading a `.crt` resets the C64 (`sw_cartridge_wrapper.vhd`),
+and this reset unmounts every drive whose "Unmount on reset" is on. So the disks
+of these drives come after the `.crt`. A drive with "Unmount on reset" off keeps
+its disk through the reset, so its disk comes first, and the cartridge finds it
+when it starts. The GEOS cartridge needs this. Inside a step, drive 8 comes
+before drive 9. The step of a slot comes from the core (R12 of `RMB_SLOT`), and
+it is the order in which a user would do it by hand.
+
+**The checks in front of the load.** `LOAD_IMAGE` stops the Shell with a fatal
+error if it cannot open the file. So `_RMB_AUTO` checks everything that it can
+before it calls `SC$PRESS_IN`:
+
+1. The SD card. If `HANDLE_DEV` is not mounted or `SD_CHANGED` is set, it
+   mounts the card as `_HM_SDCHANGED` and `_HM_SDUNMOUNTED` do.
+   `HANDLE_MOUNTING` has to find the card mounted and `SD_CHANGED` clear: its
+   own mount would put `HANDLE_DEV` back into the root folder, and `LOAD_IMAGE`
+   would not find the preselected file.
+2. The folder: `f32_cd` with the folder part of the record.
+3. The file: it opens the file with the scratch handle `_DIRBR_FH` and asks
+   `PREP_LOAD_IMAGE`, as `VD_NEXT_DISK` does.
+4. The mount or load: `HM_PRESELECT` points to the name of the file in the
+   record, `RMB_AUTO` is set, and `SC$PRESS_IN` selects the line.
+5. For a drive, word 3 of its `VD_NXT_INFO` becomes the stack pointer of the
+   file browser that belongs to the depth of the folder: `FB_STACK_INIT` + 2,
+   minus one for every `/` in the path. `HANDLE_MOUNTING` stores the stack
+   pointer of the browser there, but the restore did not use the browser.
+   Without this, "Next disk" would give the browser a stack of the wrong depth.
+
+The file browser starts anew (`FB_RE_INIT`), and the next time it opens, it
+starts in `/c64`.
+
+**No warning windows.** While `RMB_AUTO` is set, `WARN_PRE` returns at once.
+Otherwise a REU together with a `.crt` would show `WARN_REU_CRT`. The restore
+does not tick any box and does not set `WARN_REU_CRT_OK`. A file that the user
+picks with "Select another file" is a manual load and warns as usual.
+
+**The emergency exit.** If <kbd>Run/Stop</kbd> is held down when `RMB$RESTORE`
+begins (bit `M2M$KEY_RUNSTOP` of `M2M$KEYBOARD`, low active), nothing is
+mounted or loaded and every record stays. The serial log says so:
+`Remembered files: Run/Stop held, no restore`. A file that stops the Shell
+with a fatal error while it is loaded (a read error of the SD card, for
+example) would otherwise stop the core at every start.
+
+**A long press** of the reset button restarts the Shell ([Clocks and
+resets](clocks-and-resets.md), section "The reset button: short and long
+press"). `CRTROM_INIT` unloads the `.crt`, the hard reset has unmounted both
+drives, `RMB$INIT` empties the records, and `RMB$READ` reads them from the
+config file again. Then the restore brings the files back. So with "Cartridge
+(CRT)" on, a long press does not get rid of a simulated cartridge.
+<kbd>Space</kbd> on `CRT:` does.
+
+After the session, `HELP_MENU` saves the config file if a record changed
+("Forget this file", another file) and connects keyboard and joysticks again,
+as after every shortcut.
+
+### The window when a file does not come back
+
+If a remembered file cannot be restored, `_RMB_ASK` opens a full-screen window
+like the warning windows (`WARN$OPEN`). It names the slot, the reason and the
+full path, and it offers four answers. The texts that name the slot come from
+the core (`RMB_SLOT_TEXT`).
+
+```text
+ +------------------------------------------+
+ |                                          |
+ | Cannot mount the disk image of drive 8   |    title color
+ |                                          |
+ | The core remembers this disk image and   |
+ | mounts it when it starts, but this time  |
+ | it did not work:                         |
+ |                                          |
+ | The file was not found.                  |    the reason
+ |                                          |
+ | /c64/games/Some Game (Side 1).d64        |    up to 7 lines
+ |                                          |
+ | Try again                                |    highlighted
+ | Select another file                      |
+ | Not now (ask again at the next start)    |
+ | Forget this file                         |
+ |                                          |
+ | Cursor up/down and Return: choose        |
+ | Run/Stop: Not now                        |
+ +------------------------------------------+
+```
+
+| Reason | When | Text |
+|---|---|---|
+| `RMB_R_NOTFOUND` | `f32_cd` or `f32_fopen` does not find the folder or the file | The file was not found. |
+| `RMB_R_REJECT` | `PREP_LOAD_IMAGE` refuses the file | for a drive: The file is not a valid disk image. For the `.crt`: The file is too large. |
+| `RMB_R_SD` | any other error of the FAT32 library, also when the card does not mount | The SD card cannot be read (error `<code>`). The code is in hex. |
+| `RMB_R_EMPTY` | the file was accepted, but the slot is still empty afterwards | The file was found but could not be used. |
+
+`RMB_R_EMPTY` covers what the checks cannot see, for example a `.crt` that the
+parser rejects. There `HANDLE_MOUNTING` first shows its own message and opens
+the file browser, as after a manual load of such a file. When the user leaves
+the browser and the slot is still empty, the window follows.
+
+"Try again" runs the same attempt once more. "Select another file" opens the
+file browser of the menu line, as a manual mount or load; if the slot is still
+empty afterwards, the window comes back. "Not now" goes on without the file, and
+the record stays, so the next start asks again. "Forget this file" empties the
+record, and the switch stays on. <kbd>Cursor up</kbd> and <kbd>Cursor
+down</kbd> move the highlight, <kbd>Return</kbd> chooses, and
+<kbd>Run/Stop</kbd> means "Not now". Like the warning windows, the window calls
+`HANDLE_IO` while it waits, sets `HM_KEYREAD`, and ignores keys that were
+pressed before it opened (`_WARN_KEYS_INIT`, `_WARN_KEYS_DONE`). Each file that
+fails gets its own window, in the order of the restore.
+
+### The firmware in RAM
+
+A firmware without `RELEASE` (see [Firmware in
+RAM](firmware.md#firmware-in-ram)) has no room for the 1024 words of
+`RMB_FOLDER` and `RMB_RECORDS`. There `remember.asm` and `remember_c64.asm`
+assemble only stubs, `m2m-rom.asm` does not include `remember_vars.asm`, and the
+three switches do nothing. The places that call the routines need no `#ifdef`.
+The config file keeps its size: `HELP_MENU_INIT` expects the same 1114 bytes,
+and `ROSM_SAVE` leaves the records in the file as they are.
+
+### Traps
+
+* A window that waits with `HANDLE_IO`, or anything else that calls
+  `HANDLE_IO`, must never run between the copy of `LOAD_IMAGE` and
+  `VD_STROBE_IM` in `HANDLE_MOUNTING`. In that time the mount buffer already
+  holds the new image, but the drive still believes that it has the old one,
+  and a request of the drive would read or write the wrong image. This is why
+  `RMB$NOTE` only notes its window and `RMB$TELL_DUE` shows it at the end.
+  `mount_reject_test.py` checks the order.
+* A new place that changes the active folder of `HANDLE_DEV` has to keep the
+  path up to date (`RMB$CD_PATH`, `RMB$ROOT`, or the state unknown). Otherwise
+  the next mount writes a wrong path into the record, and the next start mounts
+  another file or shows the window.
+* No `HANDLE_IO` in `_RMB_AUTO` between the mount of the card and
+  `SC$PRESS_IN`. `HANDLE_IO` notices a change of the SD card (`SD_CHANGED`), and
+  then `HANDLE_MOUNTING` would mount the card again and lose the folder.
+* `f32_cd` with a path puts a copy of the path, a directory handle and a
+  directory entry on the general stack. So the restore changes the folder in
+  `_RMB_AUTO`, at the depth of its session, and not inside `HANDLE_MOUNTING`,
+  which runs below `OPTM_RUN` (see [The general
+  stack](firmware.md#the-general-stack)).
+* Some tests cut routines out of `remember.asm`, `remember_c64.asm`,
+  `shell.asm`, `selectfile.asm` and `vdrives.asm` by their labels and by comment
+  lines. The mutants of `mount_reject_test.py`, `crt_unload_test.py` and
+  `remember_path_test.py` find the hooks by their text, comment included. A
+  changed line of a hook makes the test fail: change the test in the same
+  commit.
+
+To add a slot: `RMB_FILES` + 1 in `config.vhd` (the config file grows by 256
+bytes), a switch in the menu (see [How to add a menu
+item](#how-to-add-a-menu-item)), its row in `RMB_SLOT` with its texts in
+`RMB_SLOT_TEXT`, and its group in
+`RMB_C64_POST`. `remember.asm` counts with `RMB_FILES` and asks `RMB_SLOT` for
+everything else. `menu_test.py verify` expects 3 records of 256 bytes: change
+it there, too. The new record moves `HEAP` up by 257 words: lower `HEAP_SIZE`
+by the same amount (see [The general stack](firmware.md#the-general-stack)).
+
+### How to test the remembered files
+
+* `remember_test.py` (about 4 minutes): the real `remember.asm` and
+  `remember_c64.asm` with the FAT32 library on a card image. What changes a
+  record, the switches, the small windows, the restore with its order, every
+  reason and every answer of its window, <kbd>Run/Stop</kbd>, no warning window
+  during the restore, and nothing at all when nothing is to be restored.
+* `remember_path_test.py`: the path with the real file browser and "Next disk"
+  on nested folders with long names; every record is opened again as an absolute
+  path. A second build without the path code shows that the browser behaves the
+  same.
+* `config_file_test.py`: the records in the config file, well formed and
+  malformed, and a blocked save that is tried again.
+* `mount_reject_test.py` and `crt_unload_test.py`: the hooks in
+  `HANDLE_MOUNTING`, and that the small window comes after `VD_STROBE_IM`.
+* `menu_test.py verify` and `run` for the menu lines, and `bankdepth_test.py`:
+  the restore at the start is a deep call chain (see [Register
+  banks](firmware.md#register-banks)).
+
+On the hardware: remember a disk in drive 8 and a `.crt`, switch the MEGA65 off
+and on, and both are back; then rename the file on the card and answer the
+window each way once.
 
 ## Warning windows
 
@@ -545,11 +959,11 @@ Example: a new switch "Fast IEC" in the submenu "Advanced Settings". You touch
    end it with `\n`.
 
 2. **Give it a group id.** A switch gets an id of its own. Add the constant
-   behind the last group id (`OPTM_G_MOUSE_P2_RCLICK`), before the functions
+   behind the last group id (`OPTM_G_RMB_CRT`), before the functions
    `OPTM_DEP`:
 
    ```vhdl
-   constant OPTM_G_FAST_IEC      : integer := 49;
+   constant OPTM_G_FAST_IEC      : integer := 52;
    ```
 
    Take a number from 1 to 254 that no other group uses; nothing checks this.
@@ -566,7 +980,7 @@ Example: a new switch "Fast IEC" in the submenu "Advanced Settings". You touch
 
    * `V6_MENU`: the line at the same position,
      `(" Fast IEC", "FAST_IEC", ["SINGLESEL"]),`
-   * `G`: `FAST_IEC=49`
+   * `G`: `FAST_IEC=52`
    * `C_MENU`: `("C_MENU_FAST_IEC", "FAST_IEC", 0),` (group and ordinal inside
      the group)
    * `V6_DEPS`: its keys are flat indices, so every key behind the new line
@@ -627,21 +1041,21 @@ What `menu_test.py` wants from you after a new line:
 
 * **The numbers in two comments of `CORE/m2m-rom/m2m-rom.asm`.** `verify`
   checks the comment above `MENU_HEAP_SIZE` (number of lines, length of
-  `OPTM_ITEMS`, budget, peak, headroom) and `(333 lines today)` at
+  `OPTM_ITEMS`, budget, peak, headroom) and `(339 lines today)` at
   `STACK_SIZE`. Its message gives the new numbers; copy them.
 * **Room in the menu heap.** `verify` prints a line like this (one line in the
   real output):
 
   ```text
-  menu heap: structure 4841 + slots 26 x 27 = 5543 words at peak of
-  MENU_HEAP_SIZE 5760 (headroom 217, at least 180), ...
+  menu heap: structure 4934 + slots 26 x 27 = 5636 words at peak of
+  MENU_HEAP_SIZE 5824 (headroom 188, at least 180), ...
   ```
 
   A line costs 4 words plus its text, a submenu 27 words more. If the headroom
   drops below 180, `verify` fails. Only then increase `MENU_HEAP_SIZE` and lower
   `HEAP_SIZE` by the same amount: these words are missing in the file browser.
   The example sentence above `MENU_HEAP_SIZE` and the comment
-  `; 30208 - 5760 = 24448` of `HEAP_SIZE` change with them.
+  `; 29173 - 5824 = 23349` of `HEAP_SIZE` change with them.
 * **Its walk through the real menu.** `run` drives the menu with key scripts
   (`nav_script`, `nav4_script`), and both commands check parts of today's
   layout. Two assertions want the F12 picker of the Keyboard Shortcuts across
@@ -668,6 +1082,7 @@ What `menu_test.py` wants from you after a new line:
 | Fatal error "Heap corruption: Hint: MENU_HEAP_SIZE" or "OPTM_HEAP_SIZE" when the menu opens | the menu does not fit into the menu heap |
 | Strange behavior of the Shell after the menu grew by many lines | the general stack ran over; see [The general stack](firmware.md#the-general-stack) |
 | The settings are not saved | no config file, wrong size, the SD card was changed, or a drive was saving; the serial log says which |
+| A remembered file does not come back at the start | its switch is off, its drive is not in a "Disk Image" mode or the Expansion Port is not on "Simulate cartridge", <kbd>Run/Stop</kbd> was held, or the record is empty (the settings were not saved, the path was too long or unknown); see [Remembered files](#remembered-files) |
 | All settings are back at the factory defaults after an update | the new version has a new file name; make the file with `make_config.sh` |
 | The firmware reacts to the wrong line | a number instead of a `C64_OSM_*` name in the assembly, or `make_rom.sh` was not run after the change |
 
@@ -686,6 +1101,7 @@ What `menu_test.py` wants from you after a new line:
 | `M2M/rom/tools.asm` | `M2M$GET_SETTING`, `M2M$SET_SETTING`, `M2M$FORCE_MENU` |
 | `M2M/rom/shortcuts.asm`, `CORE/m2m-rom/shortcuts_c64.asm` | keyboard shortcuts |
 | `M2M/rom/warnings.asm`, `CORE/m2m-rom/warnings_c64.asm` | warning windows |
+| `M2M/rom/remember.asm`, `remember_vars.asm`, `CORE/m2m-rom/remember_c64.asm` | remembered files: records, path of the folder, the restore, `RMB_SLOT` |
 | `M2M/rom/whs.asm` | welcome and help pages |
 | `CORE/m2m-rom/m2m-rom.asm` | `OSM_SEL_PRE`, `OSM_SEL_POST`, `SUBMENU_SUMMARY`, `MENU_HEAP_SIZE` |
 | `M2M/tools/make_config.sh` | makes a config file |
@@ -700,6 +1116,7 @@ What `menu_test.py` wants from you after a new line:
 | the menu engine (`menu.asm`, `menu_struct.asm`, `optm_deps.asm`) | `menu_test.py run`, and `menu_test.py mutate` once at the end |
 | `SUBMENU_SUMMARY` | `summary_test.py` |
 | the config file, invisible settings | `config_file_test.py`, `rosm_save_test.py`, `cfm_test.py` |
+| remembered files: `remember.asm`, `remember_c64.asm`, their hooks | `remember_test.py`, `remember_path_test.py`, `config_file_test.py`, `mount_reject_test.py`, `crt_unload_test.py`, `bankdepth_test.py` (see [How to test the remembered files](#how-to-test-the-remembered-files)) |
 | `OSM_SEL_PRE`, `OSM_SEL_POST`, `OPTM_CB_SEL`, warning windows | `warnings_test.py`, `crt_unload_test.py` |
 | keyboard shortcuts | `shortcuts_test.py`, `next_disk_test.py`, `hidden_redraw_test.py`, `mount_reject_test.py` |
 
