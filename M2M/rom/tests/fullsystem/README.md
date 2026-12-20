@@ -125,11 +125,14 @@ D64 and take a simulated second more than the others.
 The FAT32 library of the Monitor puts the name of a file that it opens on the
 stack twice, and a name can have 255 characters. Below `OPTM_RUN`, which
 reserves one word per menu line, these are the deepest chains of the general
-stack (`doc/developers/firmware.md`, section "The general stack").
+stack, and a folder with such a name is the deepest chain of the stack of the
+file browser (`doc/developers/firmware.md`, sections "The general stack" and
+"The stack of the file browser").
 `make_sd_lfn.py` builds the cards, and `stackcheck.py` compares the lowest
 stack pointer of a run with the end of the file browser heap and the lowest
 stack pointer of the file browser with the end of its stack, both from the
-listing of the firmware of the run:
+listing of the firmware of the run, and it checks that the Shell did not start
+again:
 
 ```bash
 python3 make_sd_lfn.py                       # card_lfn, card_lfnr, card_lfnp
@@ -142,6 +145,7 @@ python3 stackcheck.py $QSYS_WORK/runs/lfn_key/NEW_nvc
 | `lfn_key` | `card_lfn` | the keyboard shortcut Load CRT loads a `.crt` whose name has 255 characters: the deepest chain |
 | `lfn_menu` | `card_lfn` | a disk image with such a name, mounted from the visible menu; "Next disk" mounts the next one |
 | `lfn_rmb` | `card_lfnr`, `card_lfnp` | the restore at the start: a `.crt` and a disk image with names of 254 characters, or a disk image 124 folders deep |
+| `lfn_dir` | `card_lfn` | the file browser changes into a folder whose name has 255 characters and mounts a disk image from it: the deepest chain of the stack of the file browser |
 
 The spy (`G_SPY`) finds the stack of the file browser by the jump of the stack
 pointer in `SELECT_FILE`: `sim.py` takes its lower end from the listing

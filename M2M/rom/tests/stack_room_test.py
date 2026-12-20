@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
 """
-Static check of the general stack of the Shell against the memory layout at
-the end of CORE/m2m-rom/m2m-rom.asm (doc/developers/firmware.md, section "The
-general stack"). Nothing checks the depth of the general stack while the
-Shell runs, and right below it lies the end of the heap of the file browser,
-which holds the list of a large directory.
+Static check of the two stacks of the Shell against the memory layout at the
+end of CORE/m2m-rom/m2m-rom.asm (doc/developers/firmware.md, sections "The
+general stack" and "The stack of the file browser"). Nothing checks their
+depth while the Shell runs. Right below the stack of the file browser begins
+the general stack, and right below that lies the end of the heap of the file
+browser, which holds the list of a large directory.
 
 For both builds, the firmware in ROM (RELEASE: the listing of make_rom.sh)
 and the firmware in RAM (assembled here in a temporary folder), the test
@@ -14,8 +15,8 @@ checks two things:
           start of the stack, so that the general stack really gets its
           STACK_SIZE - B_STACK_SIZE words below the stack of the file browser
           (START_SHELL pushes two words before it reserves that stack)
-  depth   the general stack holds the deepest chains that we know with at
-          least MARGIN words to spare
+  depth   each stack holds the deepest chains that we know with at least
+          MARGIN words to spare
 
 The deepest chains open a file or a folder whose name has 255 characters, the
 longest name that FAT32 allows. FAT32$CD_OR_OF copies the path onto the stack
@@ -33,6 +34,10 @@ chain that do not depend on the menu or on the name:
               record of 255 characters that has 124 levels
   CHAIN_REDRAW  a .crt or a .prg loaded from the visible menu: OPTM_SHOW
               redraws the menu below OPTM_RUN, one more word per menu line
+  CHAIN_BROWSE  on the stack of the file browser: SELECT_FILE changes into a
+              folder whose name has 255 characters (scenario lfn_dir), after
+              FB_RE_INIT, which starts that stack two words deeper than
+              START_SHELL
 
     python3 stack_room_test.py
 
@@ -60,6 +65,7 @@ SPLIT_PATH = 124 * 3            # STR$SPLIT: 124 folders of one character
 LOAD_REST = 26                  # CHAIN_LOAD without OPTM_RUN and FAT32 frames
 PATH_REST = 14                  # CHAIN_PATH without the FAT32 frames
 REDRAW_REST = 51                # CHAIN_REDRAW without OPTM_RUN and OPTM_SHOW
+BROWSE_REST = 8 + 2             # CHAIN_BROWSE without the FAT32 frames, FB_RE_INIT
 # the firmware in RAM runs on the stack of the Monitor, which starts at
 # 0xFEEB; 0xFEE0 leaves 11 words for the Monitor
 RAM_STACK_START = 0xFEE0
@@ -110,12 +116,21 @@ def ram_listing(tmp):
     return lis, ""
 
 
+def fat32_frames(v):
+    """FAT32$CD_OR_OF and FAT32$DIR_LIST without the copy of the path."""
+    return v["FAT32$FDH_STRUCT_SIZE"] + v["FAT32$DE_STRUCT_SIZE"] + 13 * LFN_ENTRIES
+
+
 def chains(v, lines):
     """The deepest chains in words of the general stack."""
-    frames = v["FAT32$FDH_STRUCT_SIZE"] + v["FAT32$DE_STRUCT_SIZE"] + 13 * LFN_ENTRIES
-    return {"CHAIN_LOAD": LOAD_REST + lines + SPLIT_NAME + frames,
-            "CHAIN_PATH": PATH_REST + SPLIT_PATH + frames,
+    return {"CHAIN_LOAD": LOAD_REST + lines + SPLIT_NAME + fat32_frames(v),
+            "CHAIN_PATH": PATH_REST + SPLIT_PATH + fat32_frames(v),
             "CHAIN_REDRAW": REDRAW_REST + 2 * lines}
+
+
+def browse_chain(v):
+    """The deepest chain in words of the stack of the file browser."""
+    return BROWSE_REST + SPLIT_NAME + fat32_frames(v)
 
 
 def check(build, v, stack_start, lines):
@@ -127,12 +142,16 @@ def check(build, v, stack_start, lines):
     spare = stack_start - (heap_end + v["STACK_SIZE"] + 2)
     c = chains(v, lines)
     deepest = max(c.values())
+    browse = browse_chain(v)
     report = ["%s: HEAP 0x%04X, the file browser heap ends at 0x%04X; the general stack has %d words "
               "from 0x%04X down, %d words are left in the layout" % (build, v["HEAP"], heap_end, general,
                                                                      top, spare),
               "%s: %s; the deepest goes down to 0x%04X, %d words above the end of the heap"
               % (build, ", ".join("%s %d words" % kv for kv in sorted(c.items())), top - deepest,
-                 top - deepest - heap_end)]
+                 top - deepest - heap_end),
+              "%s: the stack of the file browser has %d words from 0x%04X down; CHAIN_BROWSE %d words, "
+              "%d words to spare" % (build, v["B_STACK_SIZE"], stack_start - 2, browse,
+                                     v["B_STACK_SIZE"] - browse)]
     if spare < 0:
         errors.append("%s: HEAP 0x%04X + MENU_HEAP_SIZE %d + HEAP_SIZE %d + STACK_SIZE %d + 2 is %d words "
                       "above the start of the stack 0x%04X: make HEAP_SIZE smaller by that"
@@ -143,6 +162,11 @@ def check(build, v, stack_start, lines):
                       "above the deepest chain (%d words), at least %d are required: raise STACK_SIZE "
                       "and make HEAP_SIZE smaller" % (build, v["STACK_SIZE"], v["B_STACK_SIZE"], general,
                                                      general - deepest, deepest, MARGIN))
+    if v["B_STACK_SIZE"] - browse < MARGIN:
+        errors.append("%s: the stack of the file browser (B_STACK_SIZE %d words) leaves %d words above its "
+                      "deepest chain (%d words), at least %d are required: raise B_STACK_SIZE and "
+                      "STACK_SIZE and make HEAP_SIZE smaller" % (build, v["B_STACK_SIZE"],
+                                                                 v["B_STACK_SIZE"] - browse, browse, MARGIN))
     return errors, report
 
 
@@ -153,7 +177,10 @@ def self_test(v, stack_start, lines):
              ("one variable too many", dict(v, HEAP=v["HEAP"] + (stack_start - 2 - v["STACK_SIZE"] -
                                                                  v["HEAP"] - v["MENU_HEAP_SIZE"] -
                                                                  v["HEAP_SIZE"]) + 1)),
-             ("menu too large", None)]
+             ("menu too large", None),
+             ("B_STACK_SIZE too small", dict(v, B_STACK_SIZE=browse_chain(v) + MARGIN - 1,
+                                             STACK_SIZE=v["STACK_SIZE"] - v["B_STACK_SIZE"] +
+                                             browse_chain(v) + MARGIN - 1))]
     for name, w in cases:
         if w is None:
             general = v["STACK_SIZE"] - v["B_STACK_SIZE"]

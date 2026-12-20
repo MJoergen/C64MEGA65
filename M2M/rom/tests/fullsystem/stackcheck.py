@@ -5,7 +5,7 @@ Checks the stacks of a run against the memory layout of its firmware
 
     stackcheck.py RUN_DIR [RUN_DIR ...]
 
-RUN_DIR is a run folder of sim.py with the CPU spy (nvc). Two checks per run:
+RUN_DIR is a run folder of sim.py with the CPU spy (nvc). Three checks per run:
 
     general stack  the lowest stack pointer (sp_min of spy.log, which covers
                    the whole run) is not below the end of the heap of the file
@@ -13,6 +13,9 @@ RUN_DIR is a run folder of sim.py with the CPU spy (nvc). Two checks per run:
     browser stack  the lowest stack pointer of the file browser (bsp_min) is
                    not below the end of its own stack, VAR$STACK_START - 2 -
                    B_STACK_SIZE, where the general stack begins
+    no restart     the Shell starts as often as the script resets the system:
+                   a stack that ran over and lost a return address ends at
+                   address 0, and the firmware starts again
 
 The constants come from the listing next to the firmware ROM of the run
 (run_info.txt). The scenarios lfn_* take the deepest chains that we know;
@@ -49,6 +52,14 @@ def check_run(run):
         bsp = min(bsp, int(kv.get("bsp_min", "FFFF"), 16))
     fails = 0
     name = os.path.relpath(run, os.path.dirname(os.path.dirname(run)))
+    text = "".join(chr(int(p[1], 16)) for p in (l.split() for l in open(os.path.join(run, "uart.log")))
+                   if len(p) > 1)
+    starts = text.count("MiSTer2MEGA65 Firmware and Shell")
+    resets = sum(1 for l in open(os.path.join(run, "stim.txt")) if l.split()[:1] == ["reset"])
+    ok = starts == resets
+    fails += not ok
+    print("%s %s: the Shell started %d times, the script reset it %d times" % ("PASS" if ok else "FAIL", name,
+                                                                                starts, resets))
     ok = sp >= heap_end
     fails += not ok
     print("%s %s: general stack down to 0x%04X, the file browser heap ends at 0x%04X: %d words between them"

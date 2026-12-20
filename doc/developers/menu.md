@@ -1117,7 +1117,7 @@ What `menu_test.py` wants from you after a new line:
   drops below 180, `verify` fails. Only then increase `MENU_HEAP_SIZE` and lower
   `HEAP_SIZE` by the same amount: these words are missing in the file browser.
   The example sentence above `MENU_HEAP_SIZE` and the comment
-  `; 28693 - 5824 = 22869` of `HEAP_SIZE` change with them.
+  `; 28437 - 5824 = 22613` of `HEAP_SIZE` change with them.
 * **Its walk through the real menu.** `run` drives the menu with key scripts
   (`nav_script`, `nav4_script`), and both commands check parts of today's
   layout. Two assertions want the F12 picker of the Keyboard Shortcuts across

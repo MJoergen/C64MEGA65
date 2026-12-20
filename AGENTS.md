@@ -212,11 +212,11 @@ obvious from the code.
     checked only by `bankdepth_test.py`, which fails when fewer than 8 are left;
     the menu heap (`menu_test.py verify` prints the headroom; do not raise
     `MENU_HEAP_SIZE` unless it fails, every word comes from the file browser);
-    the general stack, which nothing checks while the Shell runs:
-    `stack_room_test.py` fails when the layout does not leave it its words or
-    fewer than 64 are left above the deepest chain that we know (a file name of
-    255 characters, opened below `OPTM_RUN`). Chapter: firmware.md, "Memory:
-    what can run full".
+    the general stack and the stack of the file browser, which nothing checks
+    while the Shell runs: `stack_room_test.py` fails when the layout does not
+    leave them their words or fewer than 64 are left above the deepest chains
+    that we know (a file or folder name of 255 characters). Chapter:
+    firmware.md, "Memory: what can run full".
 21. **`HANDLE_IO` must keep running.** Shell code that loops for a long time
     without calling it starves the virtual drives. Two exceptions, both in
     `HANDLE_MOUNTING`: no call of it between the wait and the reset of a `.prg`

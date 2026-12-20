@@ -40,6 +40,7 @@ you have a JTAG connection and an **active serial terminal** to observe the debu
 * Go through all submenus: Cursor left/right jumps to the first/last item, a held cursor key repeats, Run/Stop goes back one level
 * Filebrowser: A folder with several hundred files opens quickly. Hold cursor down, it scrolls faster and faster
 * Mount disk: `*.d64` and `*.d81`, unmount with Space
+* Long names: Mount a disk image whose name has about 250 characters from a folder whose name has about 250 characters, close the menu, open the file browser again: No restart, the list is intact
 * Load `*.prg`
 * Load `*.crt` and unload it with Space on the `CRT:` line: The C64 restarts without the cartridge
 * Stress the OSM ("unexpected" resets, opening closing "all the time" while things that change the OSM are happening in the background, etc.)

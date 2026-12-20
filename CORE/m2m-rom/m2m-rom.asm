@@ -1583,8 +1583,8 @@ WARN_REU_CRT_OK .BLOCK 1
 ; The On-Screen-Menu uses the heap for several data structures. This heap
 ; is located before the main system heap in memory.
 ; You need to deduct MENU_HEAP_SIZE from the actual heap size below.
-; Example: If your HEAP_SIZE would be 28693, then you write 28693-5824=22869
-; instead, but when doing the sanity check calculations, you use 28693
+; Example: If your HEAP_SIZE would be 28437, then you write 28437-5824=22613
+; instead, but when doing the sanity check calculations, you use 28437
 ;
 ; 5824 words comfortably fit the current menu: 339 items, 20 submenus and a
 ; 3556-character OPTM_ITEMS string give budget 1 = 22 + 3556 + 4*339 = 4934
@@ -1607,23 +1607,23 @@ MENU_HEAP_SIZE  .EQU 5824
 ; this needs to be the last variable before the monitor variables as it is
 ; only defined as "BLOCK 1" to avoid a large amount of null-values in
 ; the ROM file
-HEAP_SIZE       .EQU 1152                       ; 6976 - 5824 = 1152
+HEAP_SIZE       .EQU 896                        ; 6720 - 5824 = 896
 HEAP            .BLOCK 1
 
 ; in RELEASE mode: 22k of heap which leads to a better user experience
 ; when it comes to folders with a lot of files. The heap of the file browser
-; ends at HEAP + 28693 = 0xF6C2. Every new variable moves HEAP up, so the
+; ends at HEAP + 28437 = 0xF5C2. Every new variable moves HEAP up, so the
 ; total has to shrink by its size, or the general stack gets less room.
 #else
 
-HEAP_SIZE       .EQU 22869                      ; 28693 - 5824 = 22869
+HEAP_SIZE       .EQU 22613                      ; 28437 - 5824 = 22613
 HEAP            .BLOCK 1
  
 ; The monitor variables use 22 words, round to 32 for being safe and subtract
 ; it from FF00 because this is at the moment the highest address that we
 ; can use as RAM: 0xFEE0
 ; The stack starts at 0xFEE0 (search var VAR$STACK_START in m2m-rom.lis to
-; calculate the address). HEAP + 28693 + STACK_SIZE + 2 (START_SHELL pushes
+; calculate the address). HEAP + 28437 + STACK_SIZE + 2 (START_SHELL pushes
 ; two words) must not be above 0xFEE0. HEAP is currently 0x86AD, so 28 words
 ; are left. stack_room_test.py checks this for both builds.
 ; Details: doc/developers/firmware.md, section "The general stack"
@@ -1634,12 +1634,12 @@ HEAP            .BLOCK 1
 ; STACK_SIZE: the stack of the file browser plus the general stack, which gets
 ; STACK_SIZE - B_STACK_SIZE words. The deepest chain that we know opens a file
 ; whose name has 255 characters below OPTM_RUN, which reserves one word per
-; menu line (339 lines today): 1162 words. stack_room_test.py fails when
-; fewer than 64 words are left above it.
-; B_STACK_SIZE: Size of local stack of the the file- and directory browser. It
-; should also have a minimum size of 768 words. If you are not using the
+; menu line (339 lines today): 1162 words.
+; B_STACK_SIZE: the stack of the file browser. Its deepest chain changes into a
+; folder whose name has 255 characters: 807 words. If you are not using the
 ; Shell, then B_STACK_SIZE is not used.
-STACK_SIZE      .EQU    2048
-B_STACK_SIZE    .EQU    768
+; stack_room_test.py fails when fewer than 64 words are left in either stack.
+STACK_SIZE      .EQU    2304
+B_STACK_SIZE    .EQU    1024
 
 #include "../../M2M/rom/main_vars.asm"

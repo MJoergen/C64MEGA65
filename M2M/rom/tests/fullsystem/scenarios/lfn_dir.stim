@@ -1,0 +1,41 @@
+# Scenario lfn_dir, SD card sd/card_lfn.blk of make_sd_lfn.py: the file browser changes into a
+# folder whose name has 255 characters. It does that on its own stack, and the FAT32 library
+# puts the name of the folder on it twice: the deepest chain of the stack of the file browser.
+# stackcheck.py judges the run (also that the Shell did not start again).
+#   A  Help, Return on 8:: the file browser in /c64 (cursor on <..>); Down, Down: the folder
+#      B...; Return: the browser changes into it; Down, Return on "Long name 3 ...": mounted
+#   B  Help closes the menu
+# Keys: 0002 down, 0010 return, 0080 help. Every key: hold it 3 ms, then wait until neither the
+# UART nor the video RAM was active for 20 ms.
+set sd_int 1
+reset
+wait_uart 1500 MHz
+wait_quiet 20000 300
+mark A: Help, Return on 8:
+press 0080 3
+wait_osm 1 300
+wait_quiet 20000 300
+press 0010 3
+wait_uart 1500 Items in current directory
+wait_quiet 20000 300
+press 0002 3
+wait_quiet 20000 300
+press 0002 3
+wait_quiet 20000 300
+dump a_cursor
+press 0010 3
+wait_uart 1500 Items in current directory
+wait_quiet 20000 300
+dump a_folder
+press 0002 3
+wait_quiet 20000 300
+press 0010 3
+wait_uart 5000 Mounted disk image for drive #
+wait_quiet 20000 1000
+dump a_mounted
+mark B: Help closes the menu
+press 0080 3
+wait_osm 0 300
+wait_quiet 20000 500
+dump b_closed
+end
