@@ -653,6 +653,8 @@ VD_NEXT_DISK    INCRB
 
 _VDNX_READ      MOVE    R3, @R1                 ; change to the folder
                 MOVE    R2, @--R1
+                MOVE    R7, R8                  ; its path (GitHub issue #32)
+                RSUB    RMB$NXT_DIR, 1
                 MOVE    SF_CONTEXT, R8          ; file filter context
                 MOVE    CTX_MOUNT_DISKIMG, @R8
                 MOVE    HANDLE_DEV, R8
