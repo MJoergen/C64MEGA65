@@ -276,6 +276,9 @@ While a drive holds unsaved data:
   a cartridge. The reset after a PAL/NTSC switch waits and comes afterwards.
   Reason: a reset during a write corrupts the data. A hard reset is not held
   back (see [Drive modes and resets](#drive-modes-and-resets)).
+* `main.vhd` gives `prevent_reset` to the reset manager, which ignores a short
+  press of the reset button as a whole. So the press does not reset the
+  HyperRAM side with the mount buffers either.
 * Before a menu setting that resets the C64 (Kernal, Expansion Port, REU,
   RR-Net, a `.crt` while the hardware slot is selected), the Shell waits in a
   window "Please wait" until the data is saved (`WARN_PRE` in
@@ -733,9 +736,12 @@ OPEN 15,8,15:INPUT#15,A,B$,C,D:PRINT A;B$;C;D
 * Loading a `.prg` is a hard reset and loses unsaved data. Wait until the drive
   LED is green or off.
 * A short press of the reset button resets the HyperRAM side of the mount
-  buffers, also while a drive holds unsaved data: `prevent_reset` protects only
-  the C64. `qnice2hyperram.vhd` asks again for a read whose answer got lost; a
-  write of the Shell into the mount buffer at that moment can get lost.
+  buffers under the running Shell. While a drive holds unsaved data, the reset
+  manager ignores the press, but at the moment the drive LED turns yellow the
+  two decisions can differ for about 0.1 µs
+  ([Known limits](clocks-and-resets.md#known-limits) of the resets chapter).
+  `qnice2hyperram.vhd` asks again for a read whose answer got lost; a write of
+  the Shell into a mount buffer at that moment can get lost.
 * A reset during the copy of a written track (`HANDLE_DRV_WR`, before the
   acknowledge turns the LED yellow) is not held back. `vdrives.vhd` ignores the
   register writes of the Shell during the reset, so with "Unmount on reset" off

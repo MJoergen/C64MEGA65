@@ -135,6 +135,7 @@ A handful of interfaces carry nearly all of the traffic.
   | keyboard scan   |--- key number, pressed --------->| keyboard.vhd        |
   | joystick ports  |<-- lines in both directions ---->| CIA 1               |
   | reset manager   |--- core reset, full reset ------>| reset logic         |
+  |                 |<-- unsaved disk data ------------| prevent_reset       |
   | av_pipeline     |<-- RGB, syncs, blanks, ce -------| VIC-II output       |
   |                 |--- hr_high, hr_low ------------->| core clock select   |
   | audio output    |<-- 16 bit left and right --------| SIDs, mixer         |
@@ -205,9 +206,11 @@ it copies the sectors between the mount buffer in HyperRAM and the drive. See
 
 **Resets.** The framework delivers two resets: the short press of the reset
 button resets the core, a press of 1.5 s or more (`M2M_RST_TRIGGER` in
-`reset_manager.vhd`) resets everything. The Shell can reset the C64 as well
-(`M2M$CSR_RESET`). `main.vhd` turns all of them into a soft and a hard reset of
-the C64 and protects them against data loss; see
+`reset_manager.vhd`) resets everything. While a simulated drive holds unsaved
+data, the reset manager ignores a short press (`prevent_reset_o` of `main.vhd`).
+The Shell can reset the C64 as well (`M2M$CSR_RESET`). `main.vhd` turns all of
+them into a soft and a hard reset of the C64 and protects them against data
+loss; see
 [Rules you have to know](#rules-you-have-to-know) and
 [Clocks and resets](clocks-and-resets.md).
 
