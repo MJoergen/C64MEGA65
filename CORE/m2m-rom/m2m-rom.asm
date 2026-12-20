@@ -766,8 +766,9 @@ _JD_RPT_RET     DECRB
 ;
 ; For the C64 it is the same soft reset as a short press of the reset button
 ; (but HyperRAM and HDMI are not touched): a loaded cartridge stays and starts
-; again. To get rid of a cartridge, hold the reset button for 1.5 s or unload
-; it with Space on the CRT line (UNLOAD_CRTROM).
+; again. To get rid of a cartridge, unload it with Space on the CRT line
+; (UNLOAD_CRTROM). Holding the reset button for 1.5 s ends it as well, unless
+; the core remembers the cartridge and loads it again when it starts.
 ; Details: doc/developers/clocks-and-resets.md,
 ; section "Resets from the Shell"
 ;
