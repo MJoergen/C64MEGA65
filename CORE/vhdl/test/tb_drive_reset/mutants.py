@@ -1,13 +1,14 @@
 #!/usr/bin/env python3
 """Mutants of the hard reset for the drives (GitHub issue #275) against tb_drive_reset.
 
-    mutants.py [name ...]
+    mutants.py [--keep] [name ...]
 
 Each mutant is one exact text replacement in a copy of CORE/vhdl/main.vhd or CORE/vhdl/mega65.vhd
 (the working tree is not touched). run.sh quick runs against the copy (MAIN_VHD, MEGA65_VHD) and
 must fail. The unchanged files run first and must pass. One line per mutant: "killed by" with the
 parts of run.sh that failed and the first error, or "SURVIVED". A text that is not found exactly
-once stops the runner: the mutant needs an update.
+once stops the runner: the mutant needs an update. Each mutant works in a temporary folder that is
+removed afterwards; --keep keeps the folders (with run.log) and prints their paths.
 Environment: JOBS (mutants in parallel, default 2), RUN_JOBS (simulations of each run of run.sh,
 default 3), GHDL, NVC.
 Ends with "RESULT: PASS" (exit status 0) or "RESULT: FAIL" (exit status 1). About 4 minutes with
@@ -18,6 +19,7 @@ done by sy2002 in 2026 and licensed under GPL v3
 import concurrent.futures
 import os
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -51,6 +53,10 @@ MUTANTS = {
     "clear_inverted":  (MAIN, DHR_IF, DHR_IF.replace("elsif hard_reset_n = '1' then", "elsif hard_reset_n = '0' then")),
     "clear_on_core":   (MAIN, DHR_IF, DHR_IF.replace("elsif hard_reset_n = '1' then", "elsif reset_core_n = '1' then")),
     "clear_when_low":  (MAIN, DHR_IF, DHR_IF.replace("elsif hard_reset_n = '1' then", "else")),
+    "clear_at_last_prg": (MAIN, DHR_IF, DHR_IF.replace("elsif hard_reset_n = '1' then",
+                          "elsif hard_reset_n = '1' or (hard_rst_counter = 0 and reset_hard_i = '1') then")),
+    "clear_at_counter0": (MAIN, DHR_IF, DHR_IF.replace("elsif hard_reset_n = '1' then",
+                          "elsif hard_reset_n = '1' or hard_rst_counter = 0 then")),
     "priority_swapped": (MAIN, DHR_IF, """      if hard_reset_n = '1' then
         drive_hard_reset <= '0';
       elsif drive_hard_reset_i = '1' then
@@ -108,6 +114,9 @@ def verdict(out):
     return m.group(1), first[:150]
 
 
+KEEP = False
+
+
 def one(name):
     path, old, new = MUTANTS[name]
     src = open(path).read()
@@ -118,14 +127,25 @@ def one(name):
     open(dst, "w").write(src.replace(old, new))
     main = dst if path == MAIN else MAIN
     mega = dst if path == MEGA else MEGA
-    out = run_quick(main, mega)
-    open(os.path.join(d, "run.log"), "w").write(out)
-    res, first = verdict(out)
+    try:
+        out = run_quick(main, mega)
+        open(os.path.join(d, "run.log"), "w").write(out)
+        res, first = verdict(out)
+    finally:
+        if not KEEP:
+            shutil.rmtree(d, ignore_errors=True)
+    if KEEP:
+        first += f" [kept: {d}]"
     return name, res, first
 
 
 def main():
-    names = sys.argv[1:] or list(MUTANTS)
+    global KEEP
+    args = sys.argv[1:]
+    if "--keep" in args:
+        KEEP = True
+        args = [a for a in args if a != "--keep"]
+    names = args or list(MUTANTS)
     for n in names:
         if n not in MUTANTS:
             sys.exit(f"unknown mutant {n}; known: {' '.join(MUTANTS)}")

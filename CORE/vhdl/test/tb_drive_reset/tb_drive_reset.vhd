@@ -20,7 +20,8 @@
 --   B  for clean drives the PRG loader and a soft reset leave the same state
 --   C  mixed: the PRG loader inside the long press and in its window, the
 --      long press inside the window of the PRG loader, the PRG loader in the
---      last cycle of a window and in the first cycle after it
+--      last cycle of a window (hard reset counter at 0) and in the cycle
+--      before it, and in the first cycle after the window
 --   D  a write request that is pending at the reset (no pass/fail on the
 --      result itself: the PRG loader must behave like a soft reset)
 --   P  power-on with the long press high from the first cycle
@@ -1137,26 +1138,35 @@ begin
          report "TB: C3 long press inside the window of the PRG loader: mounts " & integer'image(snap_a(0)) &
                 " -> " & integer'image(snap_b(0)) & ", reset_hard_core_i cycles " & integer'image(m_rhc_cycles);
 
-         -- C4: the PRG loader in the last cycle of the window of a long press: as the base commit
-         setup("00", "00");
-         wait until rising_edge(clk);
-         d_m2m <= '1';
-         cw(200);
-         d_m2m <= '0';
-         cw(1000);
-         mount(0, 174848, 0);
-         loop
+         -- C4: the PRG loader in the last cycle of the window of a long press (the edge that sees the hard
+         -- reset counter at 0, hard_reset_n still low) and, as C4b, in the cycle before (counter at 1): the
+         -- window goes on, so as the base commit the PRG loader unmounts drive 0
+         for last in 0 to 1 loop
+            setup("00", "00");
+            wait until rising_edge(clk);
+            d_m2m <= '1';
+            cw(200);
+            d_m2m <= '0';
+            cw(1000);
+            mount(0, 174848, 0);
+            loop
+               wait until rising_edge(clk);
+               wait for 1 ps;
+               exit when n.hard_rst_counter = last and n.hard_reset_n = '0';
+            end loop;
+            d_prg_core <= '1';                   -- sampled by the next edge, with the counter at "last"
             wait until rising_edge(clk);
             wait for 1 ps;
-            exit when n.hard_rst_counter = 1;
+            expect("C4 counter " & integer'image(last) & ": the window did not go on",
+                   n.hard_reset_n = '0' and n.hard_rst_counter = 100_000 and n.drive_hard_reset = '1');
+            cw(31);
+            d_prg_core <= '0';
+            wait_window_end;
+            snapshot(snap_a);
+            expect("C4 counter " & integer'image(last) & ": drive 0 not unmounted", bit_of(snap_a(0), 0) = 0);
+            report "TB: C4 PRG loader with the counter at " & integer'image(last) &
+                   " in the window of a long press: mounts " & integer'image(snap_a(0));
          end loop;
-         d_prg_core <= '1';                      -- sampled with the counter at 1: the window goes on
-         cw(32);
-         d_prg_core <= '0';
-         wait_window_end;
-         snapshot(snap_a);
-         expect("C4: drive 0 not unmounted", bit_of(snap_a(0), 0) = 0);
-         report "TB: C4 PRG loader in the last cycle of the window: mounts " & integer'image(snap_a(0));
 
          -- C5: the PRG loader in the first cycle after the window (drive_hard_reset is still 1 then)
          setup("00", "00");

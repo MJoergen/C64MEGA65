@@ -4,10 +4,10 @@ Tests how `main.vhd` tells `vdrives.vhd` that a reset is a hard reset ([issue #2
 
 ```
 CORE/vhdl/test/tb_drive_reset/run.sh [quick|rule|directed|random|wiring|all] [--keep]
-python3 CORE/vhdl/test/tb_drive_reset/mutants.py [name ...]
+python3 CORE/vhdl/test/tb_drive_reset/mutants.py [--keep] [name ...]
 ```
 
-`all` takes about two minutes with `JOBS=4`, `quick` about 30 seconds, the mutants about four minutes (`JOBS=3 RUN_JOBS=2`). Ends with `RESULT: PASS` or `RESULT: FAIL ...`. Needs nvc 1.21 (`NVC`), GHDL 5.1.1 (`GHDL`, for the wiring), python3 and git.
+`all` takes about 40 seconds with `JOBS=3` on an idle machine and about 90 seconds under load, `quick` about 30 seconds, the mutants about four minutes (`JOBS=3 RUN_JOBS=2`). Ends with `RESULT: PASS` or `RESULT: FAIL ...`. Needs nvc 1.21 (`NVC`), GHDL 5.1.1 (`GHDL`, for the wiring), python3 and git.
 
 ## What is real
 
@@ -17,17 +17,17 @@ The bench plays everything around it: the reset sources (the long press, the PRG
 
 ## What is checked
 
-* `rule` (`tb_reset_rule.vhd`, without `vdrives`, random unsaved data): in every cycle, `hard_reset_n`, `reset_core_int_n`, `reset_core_n`, `prevent_reset`, the hard reset counter and the inputs `reset_core_i` and `unmount_on_reset_i` of `vdrives` are those of the base commit; a sampled `reset_hard_i` resets the C64 and opens the hard reset window, also with unsaved data; `reset_hard_core_i` is high exactly while `hard_reset_n` is low and `drive_hard_reset_i` was sampled high at an edge of this low phase; in a window that the reset button opened it equals `not hard_reset_n`. The stimuli are aimed at the cycles around the end of a window as well. The QNICE clock of these units is tied to `'0'`, so a piece that runs on another clock than `clk_main_i` fails here (the faster QNICE clock of `tb_drive_reset` would hide it). Coverage counters fail a run in which a case did not happen (windows of the button, of the PRG loader alone with and without unsaved data, each one inside the other, the PRG loader right after a window, power-on).
+* `rule` (`tb_reset_rule.vhd`, without `vdrives`, random unsaved data): in every cycle, `hard_reset_n`, `reset_core_int_n`, `reset_core_n`, `prevent_reset`, the hard reset counter and the inputs `reset_core_i` and `unmount_on_reset_i` of `vdrives` are those of the base commit; a sampled `reset_hard_i` resets the C64 and opens the hard reset window, also with unsaved data; `reset_hard_core_i` is high exactly while `hard_reset_n` is low and `drive_hard_reset_i` was sampled high at an edge of this low phase; in a window that the reset button opened it equals `not hard_reset_n`. The stimuli are aimed at the last two cycles of a window (hard reset counter at 0 and 1) and at the first cycles after it as well. The QNICE clock of these units is tied to `'0'`, so a piece that runs on another clock than `clk_main_i` fails here (the faster QNICE clock of `tb_drive_reset` would hide it). Coverage counters fail a run in which one of these did not happen: three windows of the button; one each of: a window of the PRG loader alone with unsaved data and one without, the PRG loader inside a window of the button and in its last cycle, the button inside a window of the PRG loader, the PRG loader and the button right after a window, the power-on window (in the runs with the long press at power-on).
 * `directed` (`tb_drive_reset.vhd`, the real `vdrives`):
   * the PRG loader alone, for the four combinations of "Unmount on reset" of two drives times the four combinations of unsaved data (drive 0 waiting for its write-back, drive 1 in the middle of it): the C64 is reset for the length of the pulse also with unsaved data; `reset_hard_core_i` stays low; a drive whose switch is off stays mounted in every cycle (also the register that the Shell reads), gets no strobe, keeps its dirty flag, its write-back state and its delay, and finishes its write-back afterwards; a drive whose switch is on is unmounted, gets the unmount strobe with size 0 for eight cycles and loses its write-back state. The base commit unmounts both (a control that the bench sees the difference).
   * for clean drives a soft reset and the PRG loader leave the same registers and strobes;
-  * the PRG loader inside a long press, in the window after it, in its last cycle and in the first cycle after it (when `drive_hard_reset` is still high), and a long press inside the window of the PRG loader: equal to the base commit where the button takes part, the drives kept where it does not;
+  * the PRG loader inside a long press, in the window after it, in the last cycle of the window (the edge that sees the hard reset counter at 0 while `hard_reset_n` is still low), in the cycle before it, and in the first cycle after the window (when `drive_hard_reset` is still high), and a long press inside the window of the PRG loader: equal to the base commit where the button takes part, the drives kept where it does not;
   * a write request that is pending at the reset: the PRG loader leaves the same state as a soft reset;
   * power-on with the long press high from the first cycle.
 * `random` (`tb_drive_reset.vhd`): resets of all kinds in which the reset button takes part (the PRG loader only inside its windows), random Shell work and drive requests, three seeds. The working tree and the base commit agree in every port and every register of `vdrives` (through external names) on both edges of both clocks.
 * `wiring`: in `mega65.vhd` the port map of `i_main` connects `reset_soft_i`, `reset_hard_i` and `drive_hard_reset_i` as intended (text), and a GHDL analysis of `mega65.vhd` against the real entity of `main` shows no diagnostic that the base commit does not show.
 
-`mutants.py` breaks `drive_hard_reset_proc`, the actual of `reset_hard_core_i`, the reset logic around them and the wiring in `mega65.vhd`, and runs `run.sh quick` against each broken copy; every mutant has to fail. One mutant is equivalent and listed as such: the power-on value of `drive_hard_reset` is never visible, because `hard_reset_n` powers on as `'1'` and the first clock edge overwrites the register.
+`mutants.py` breaks `drive_hard_reset_proc`, the actual of `reset_hard_core_i`, the reset logic around them and the wiring in `mega65.vhd`, and runs `run.sh quick` against each broken copy in a temporary folder (removed afterwards unless `--keep`); every mutant has to fail. One mutant is equivalent and listed as such: the power-on value of `drive_hard_reset` is never visible, because `hard_reset_n` powers on as `'1'` and the first clock edge overwrites the register.
 
 ## Not covered
 

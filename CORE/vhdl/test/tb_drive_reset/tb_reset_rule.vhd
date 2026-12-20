@@ -20,7 +20,12 @@
 --     low phase of hard_reset_n (including the edge that started it)
 --   * in a window that the reset button started, reset_hard_core_i equals
 --     "not hard_reset_n", which is the wiring of the base commit
--- Coverage counters make sure that the interesting cases happened.
+-- Coverage counters make sure that the interesting cases happened: at least
+-- three windows of the reset button and one each of: a window of the PRG
+-- loader alone with and without unsaved data, the PRG loader inside a window
+-- of the button and in its last cycle (counter at 0), the button inside a
+-- window of the PRG loader, the PRG loader and the button right after a
+-- window, and the power-on window (if G_POWER_ON).
 -- The QNICE clock of the units under test is tied to '0': the pieces of the
 -- reset logic run on clk_main_i, and a piece that is moved to another clock
 -- stops here. tb_drive_reset cannot see that, because its QNICE clock is
@@ -158,6 +163,8 @@ begin
       variable aim       : integer := -1;      -- cycles until an aimed pulse
       variable aim_m2m   : boolean := false;
       variable hrn_d     : std_logic := '1';
+      variable end_tgt   : integer := -1;      -- aimed value of the hard reset counter at the end of a window
+      variable end_m2m   : boolean := false;
    begin
       s1 := G_SEED; s2 := 7 * G_SEED + 13;
       for i in 1 to 10 loop uniform(s1, s2, r); end loop;
@@ -275,6 +282,27 @@ begin
             aim := aim - 1;
          end if;
 
+         -- aim a pulse at the last two cycles of a window: the next edge samples it with the hard reset
+         -- counter at 0 (the last cycle, hard_reset_n still low) or at 1. Here the outputs of this edge
+         -- are not settled yet, so the counter reads one more than after the edge.
+         if n.hard_reset_n = '0' and n.hard_rst_counter = 3 and end_tgt < 0 and chance(0.5) then
+            end_tgt := rnd(0, 1);
+            end_m2m := chance(0.2);
+         end if;
+         if end_tgt >= 0 then
+            if n.hard_reset_n = '0' and n.hard_rst_counter = end_tgt + 1 and m2m = '0' and prg = '0' and
+               soft = '0' and mode_rst = '0' and cart_rst = '0' then
+               if end_m2m then
+                  m2m <= '1'; t_m2m := rnd(1, 50);
+               else
+                  prg <= '1'; t_prg := rnd(31, 34);
+               end if;
+               end_tgt := -1;
+            elsif n.hard_reset_n = '1' or n.hard_rst_counter > 3 then
+               end_tgt := -1;
+            end if;
+         end if;
+
          cyc <= cyc + 1;
       end loop;
       wait;
@@ -298,6 +326,8 @@ begin
       -- coverage
       variable c_win_m2m, c_win_prg, c_win_prg_dirty, c_prg_in_m2m, c_m2m_in_prg : natural := 0;
       variable c_prg_after, c_m2m_after, c_power_on, c_cycles_rhc : natural := 0;
+      variable c_win_prg_clean, c_prg_last : natural := 0;
+      variable cnt_prev    : natural := 0;        -- hard reset counter at the previous falling edge
       variable hrn_rise    : integer := -100;     -- cycle in which hard_reset_n rose last
 
       procedure err(msg : string) is
@@ -360,7 +390,7 @@ begin
                   if cyc - hrn_rise <= 4 then c_m2m_after := c_m2m_after + 1; end if;
                else
                   c_win_prg := c_win_prg + 1;
-                  if win_dirty then c_win_prg_dirty := c_win_prg_dirty + 1; end if;
+                  if win_dirty then c_win_prg_dirty := c_win_prg_dirty + 1; else c_win_prg_clean := c_win_prg_clean + 1; end if;
                   if cyc - hrn_rise <= 4 then c_prg_after := c_prg_after + 1; end if;
                end if;
             else
@@ -369,6 +399,9 @@ begin
                end if;
                if win_by_m2m and rh_prev = '1' and drv_prev = '0' and not win_prg then
                   c_prg_in_m2m := c_prg_in_m2m + 1;
+               end if;
+               if win_drive and rh_prev = '1' and drv_prev = '0' and cnt_prev = 0 then
+                  c_prg_last := c_prg_last + 1;   -- the PRG loader in the last cycle of a window of the button
                end if;
                win_drive := win_drive or drv_prev = '1';
                win_prg   := win_prg or (rh_prev = '1' and drv_prev = '0');
@@ -394,6 +427,7 @@ begin
          end if;
 
          hrn_prev := n.hard_reset_n;
+         cnt_prev := n.hard_rst_counter;
          drv_prev := drive_hard;
          rh_prev  := reset_hard;
 
@@ -408,16 +442,18 @@ begin
              ", right after a window " & integer'image(c_m2m_after) & ")" &
              ", windows of the PRG loader alone " & integer'image(c_win_prg) &
              " (with unsaved data " & integer'image(c_win_prg_dirty) &
+             ", without " & integer'image(c_win_prg_clean) &
              ", right after a window " & integer'image(c_prg_after) & ")" &
              ", PRG inside a window of the button " & integer'image(c_prg_in_m2m) &
              ", button inside a window of the PRG loader " & integer'image(c_m2m_in_prg) &
+             ", PRG in the last cycle of a window of the button " & integer'image(c_prg_last) &
              ", cycles with reset_hard_core_i high " & integer'image(c_cycles_rhc);
 
       if G_POWER_ON and c_power_on /= 1 then
          err("coverage: the power-on window was not seen");
       end if;
-      if c_win_m2m < 3 or c_win_prg < 3 or c_win_prg_dirty < 1 or c_prg_in_m2m < 1 or c_m2m_in_prg < 1 or
-         c_prg_after < 1 then
+      if c_win_m2m < 3 or c_win_prg_dirty < 1 or c_win_prg_clean < 1 or c_prg_in_m2m < 1 or c_m2m_in_prg < 1 or
+         c_prg_after < 1 or c_m2m_after < 1 or c_prg_last < 1 then
          err("coverage: a case did not happen, run longer");
       end if;
 
