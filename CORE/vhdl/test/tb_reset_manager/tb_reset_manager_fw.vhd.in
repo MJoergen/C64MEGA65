@@ -1,0 +1,102 @@
+----------------------------------------------------------------------------------
+-- Bench of the two instances of M2M/vhdl/framework.vhd that carry prevent_reset to the reset manager
+-- (GitHub issue #277), see README.md
+--
+-- run.sh copies i_main2sys and i_reset_manager out of framework.vhd into this file. The bench declares
+-- only the names that they may use. The synchronizer is the stub of CORE/vhdl/test/common/stubs (a
+-- plain shift register): this checks the connections, not the clock domain crossing.
+--
+-- done by sy2002 in 2026 and licensed under GPL v3
+----------------------------------------------------------------------------------
+
+library ieee;
+use ieee.std_logic_1164.all;
+
+library xpm;
+use xpm.vcomponents.all;
+
+entity tb_reset_manager_fw is
+end entity tb_reset_manager_fw;
+
+architecture sim of tb_reset_manager_fw is
+
+   constant BOARD_CLK_SPEED      : natural := 2000;   -- 2 clock cycles per millisecond
+   constant C_TRIG               : natural := 3000;   -- M2M_RST_TRIGGER at this speed
+
+   signal clk_i                  : std_logic := '0';
+   signal main_clk_i             : std_logic := '0';
+   signal reset_n_i              : std_logic := '1';
+   signal main_prevent_reset_i   : std_logic := '0';
+   signal sys_prevent_reset      : std_logic;
+   signal reset_m2m_n            : std_logic;
+   signal reset_core_n           : std_logic;
+
+   signal running                : boolean := true;
+   signal errors                 : natural := 0;
+
+begin
+
+   clk_i      <= not clk_i after 5 ns when running else clk_i;
+   main_clk_i <= not main_clk_i after 15.25 ns when running else main_clk_i;
+
+-- @FRAMEWORK_INSTANCES@
+
+   p_stim : process
+      -- press for n cycles of clk_i, then release and wait until the rails are up again; returns
+      -- whether reset_core_n and reset_m2m_n went low
+      procedure press(n : natural; core_low, m2m_low : out boolean) is
+      begin
+         core_low := false;
+         m2m_low  := false;
+         wait until falling_edge(clk_i);
+         reset_n_i <= '0';
+         for i in 1 to n + 400 loop
+            wait until falling_edge(clk_i);
+            if i = n then
+               reset_n_i <= '1';
+            end if;
+            core_low := core_low or reset_core_n = '0';
+            m2m_low  := m2m_low or reset_m2m_n = '0';
+         end loop;
+      end procedure press;
+
+      procedure expect(lbl : string; got, want : boolean) is
+      begin
+         if got /= want then
+            report "TB_ERROR: " & lbl & ": " & boolean'image(got) & ", expected " & boolean'image(want) severity error;
+            errors <= errors + 1;
+            wait for 0 ns;
+         end if;
+      end procedure expect;
+
+      variable c, m : boolean;
+   begin
+      wait for 20 us;                       -- the debouncer settles
+      -- unsaved data in the core clock domain: a short press is ignored, a long one resets both
+      wait until falling_edge(main_clk_i);
+      main_prevent_reset_i <= '1';
+      wait for 1 us;
+      press(500, c, m);
+      expect("prevent_reset = '1', short press: core reset", c, false);
+      expect("prevent_reset = '1', short press: m2m reset", m, false);
+      press(C_TRIG + 200, c, m);
+      expect("prevent_reset = '1', long press: core reset", c, true);
+      expect("prevent_reset = '1', long press: m2m reset", m, true);
+      -- no unsaved data: a short press resets the core only
+      wait until falling_edge(main_clk_i);
+      main_prevent_reset_i <= '0';
+      wait for 1 us;
+      press(500, c, m);
+      expect("prevent_reset = '0', short press: core reset", c, true);
+      expect("prevent_reset = '0', short press: m2m reset", m, false);
+      wait for 1 us;
+      if errors = 0 then
+         report "TB: RESULT PASS";
+      else
+         report "TB: RESULT FAIL";
+      end if;
+      running <= false;
+      wait;
+   end process p_stim;
+
+end architecture sim;

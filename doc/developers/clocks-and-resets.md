@@ -266,7 +266,7 @@ destroy a disk image that is still being saved; does a cartridge start, or does
 the C64 leave it; does the cartridge in the Expansion Port see the reset.
 
 ```
-reset button --> reset_manager.vhd (100 MHz)
+reset button --> reset_manager.vhd (100 MHz) <-- prevent_reset of main.vhd
                    |                  |
                    | long press       | short and long press
                    v                  v
@@ -315,8 +315,9 @@ button for 20 ms and then:
   (`M2M_RST_TRIGGER`),
 * keeps both low for another 50 ms after the release (`RST_DURATION`).
 
-A long press therefore always starts as a short one. While the long press is
-active, `mega65.vhd` turns the power LED blue.
+A long press therefore always starts as a short one, unless a drive holds
+unsaved data (below). While the long press is active, `mega65.vhd` turns the
+power LED blue.
 
 A short press reaches the C64 as `reset_soft_i` (through a two flip-flop
 synchronizer in `framework.vhd` and the board top). It also resets the
@@ -327,6 +328,29 @@ state of a burst, so one side must not be reset in the middle of a burst while
 the other side goes on. The HyperRAM controller, the scaler ascal and the
 HyperRAM side of the core are therefore reset together. QNICE, the menu, the
 HDMI output and the audio keep running.
+
+While a simulated drive holds unsaved data, the reset manager ignores a short
+press as a whole. `main.vhd` drops the reset of the C64 then (see
+[Unsaved disk data blocks the reset](#unsaved-disk-data-blocks-the-reset)), and
+a reset of the HyperRAM side alone would hit the running C64: a simulated
+cartridge would be parsed again under it, and while the button is held the
+Shell could not read the disk images that it has to write back. So `main.vhd`
+gives `prevent_reset` out as `prevent_reset_o`. In `framework.vhd`,
+`i_main2sys` (an `xpm_cdc_single` that registers the signal in the core clock
+domain first) carries it to the input `hold_core_reset_i` of the reset manager.
+The reset manager decides once per press, with the value at the clock edge
+before the debounced press begins:
+
+* `'0'`: the press works as described above, also if a drive starts to save
+  while the button is held.
+* `'1'`: `reset_core_n_o` stays high, whatever the input does while the button
+  is held. If the press reaches 1.5 s, both rails fall together.
+
+A press that begins within the 50 ms after a release continues the earlier one
+and keeps its decision. The long press never depends on the input, so a stuck
+input cannot lock the user out. For the user: a press that begins while the
+drive LED is yellow does nothing, also if the LED turns green while the button
+is still held.
 
 A long press reaches everything. `qnice_rst` restarts QNICE, and the Shell
 starts from the beginning, like at power-on: it reads the config file again
@@ -496,9 +520,13 @@ to save. So `main.vhd` sets `prevent_reset` while any drive reports
 * the simulated cartridge does not get `cart_soft_reset`,
 * the drive LED is yellow.
 
-Holding the button does not help: it also holds the HyperRAM side in reset, and
-the Shell reads the disk images from the HyperRAM for the write-back (not
-simulated). The user has to wait until the drive LED is green and press again.
+The reset manager knows the rule, too: it ignores a short press that begins
+while a drive holds unsaved data, so that it does not reset the HyperRAM side,
+from which the Shell writes the disk images back (see
+[The reset button: short and long press](#the-reset-button-short-and-long-press)).
+Holding the button longer does not help either, unless it becomes a long press
+(next paragraph). The user has to wait until the drive LED is green and press
+again.
 The Shell knows the rule: before a menu setting resets the C64, the warning
 windows wait until the drives have saved their data
 ([The on-screen menu](menu.md)).
@@ -633,9 +661,9 @@ not depend on the reset (see
 
 ## Who resets what
 
-| | Short press | Long press | Shell | Cartridge /RESET (R5, R6) | PAL/NTSC switch | `.crt` start | `.prg` load | Power-on |
+| | Short press (1) | Long press | Shell | Cartridge /RESET (R5, R6) | PAL/NTSC switch | `.crt` start | `.prg` load | Power-on |
 |---|---|---|---|---|---|---|---|---|
-| C64 (`reset_core_n`) | yes (1) | yes | yes (1) | yes (1) | yes (2) | yes (1) | yes | yes |
+| C64 (`reset_core_n`) | yes | yes | yes (1) | yes (1) | yes (2) | yes (1) | yes | yes |
 | Cartridge hidden (`$8000` mask) | - | yes | - | - | - | - | yes | - (3) |
 | Simulated cartridge | starts again | ends | starts again | keeps its state | starts again | starts the new one | not started, stays loaded | - |
 | /RESET to a hardware cartridge (4) | yes | yes | yes | - | yes | - | yes | yes |
@@ -688,8 +716,8 @@ IEC port only while the hardware IEC port is switched on.
 | `CORE/C64_MiSTerMEGA65/rtl/fpga64_sid_iec.vhd` | `sysCycle`, the clock enables, the sampling of `reset_n`, the TOD divider (`clk32_speed`) |
 | `CORE/CORE.xdc`, `CORE/signoff_gates.tcl` | `main_clk`, case analysis on `hr_core_speed_reg` |
 | `M2M/vhdl/clk_m2m.vhd` | QNICE, HyperRAM, SDRAM, Ethernet and audio clocks and their resets |
-| `M2M/vhdl/reset_manager.vhd` | short and long press |
-| `M2M/vhdl/framework.vhd` | the synchronizers of the reset rails and of `M2M$CSR` |
+| `M2M/vhdl/reset_manager.vhd` | short and long press, `hold_core_reset_i` |
+| `M2M/vhdl/framework.vhd` | the synchronizers of the reset rails, of `M2M$CSR` and of `prevent_reset` (`i_main2sys`) |
 | `M2M/vhdl/top_mega65-r6.vhd` (and r3, r4, r5) | the OR of the rails, `cart_reset_i` |
 | `M2M/vhdl/QNICE/qnice.vhd` | `CSR_DEFAULT` |
 | `M2M/rom/shell.asm`, `M2M/rom/gencfg.asm`, `M2M/rom/options.asm` | `START_SHELL`, `RP_SYSTEM_START`, `HELP_MENU_INIT` |
@@ -707,6 +735,7 @@ There is no bench for the whole reset tree. The benches check its parts:
 | `CORE/vhdl/test/tb_ntsc/run_w3.sh` | `mode_change_reset_proc`, `hard_reset_proc` and `cart_soft_reset` with write-backs before, during and after a switch, power-on in PAL and in NTSC |
 | `CORE/vhdl/test/tb_cartquiet/run.sh`, `tb_ef3reset/run.sh` | the Expansion Port in reset and the EasyFlash 3 reset (`tb_ef3reset` needs `EF3_SRC`) |
 | `M2M/rom/tests/warnings_test.py`, `crt_unload_test.py` | the resets that the Shell makes |
+| `CORE/vhdl/test/tb_reset_manager/run.sh` | the reset manager against the one without `hold_core_reset_i`: short and long press, a press that begins with unsaved data, the power-on reset; the path of `prevent_reset` from `main.vhd` through `framework.vhd` |
 
 The benches in `tb_ntsc` and the benches of the Expansion Port copy processes
 out of `main.vhd` and compare the copies with the file. A change of a reset
@@ -715,19 +744,26 @@ process therefore needs the copy in the bench, too. See
 
 A change of `clk.vhd` or of the constraints needs a Vivado build: all four
 MMCMs lock, the `BUFGCTRL` tree is placed without warnings,
-`signoff_gates.tcl` passes and the timing is met at 30.497 ns.
+`signoff_gates.tcl` passes and the timing is met at 30.497 ns. The same holds
+for a new crossing between the clock domains, such as `i_main2sys`:
+`report_cdc` lists it as a synchronizer and no path between `main_clk` and
+`clk` fails.
 
 On the hardware: with a cartridge plugged in that starts through `CBM80`, a
 short press must start it again and a long press must end in BASIC. After a
-PAL/NTSC switch, `PRINT PEEK(678)` shows 1 in PAL and 0 in NTSC.
+PAL/NTSC switch, `PRINT PEEK(678)` shows 1 in PAL and 0 in NTSC. Save a file
+to a disk image and press the button while the drive LED is yellow: nothing
+happens, a running simulated cartridge goes on, the picture stays, and the
+file is complete on the SD card afterwards. A long press still restarts
+everything.
 
 ## Known limits
 
-* A short press while the drive LED is yellow does not reset the C64, but it
-  resets the HyperRAM side. A simulated cartridge is then parsed again and goes
-  back to its start configuration under the running program, and the Shell
-  cannot read the disk images while the button is held. Whether a write-back
-  loses data then is not known (not simulated).
+* The reset manager and `main.vhd` see the unsaved data in two clock domains,
+  up to about 0.2 µs apart. A short press whose debounced start falls into the
+  moment when the drive LED turns yellow can still reset the HyperRAM side
+  while `main.vhd` drops the reset of the C64. A press at the moment when the
+  LED turns green can be ignored. Read from the code, not simulated.
 * Soft resets during a write-back are dropped, not delayed. The Shell waits on
   its own before it resets; the user has to press the button again.
 * JiffyDOS without its ROM file gives a black screen. This is intended:

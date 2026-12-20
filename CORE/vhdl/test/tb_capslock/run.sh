@@ -209,13 +209,29 @@ open(out, "w").write("\n".join(ctx + lines[s:e + 1] + [f"architecture shell of {
 PYEOF
 }
 
-# diags <lib> <file>: analyze file (Xilinx library clauses removed) and print its normalized
-# diagnostics (file names and positions stripped), one per line, sorted
+# diags <lib> <file>: analyze file (unisim clauses removed, xpm from the stub library in $BUILD/xpm)
+# and print its normalized diagnostics (file names and positions stripped), one per line, sorted
 diags() {
    local lib=$1 f=$2
-   grep -v -i -E "^\s*(library|use)\s+(xpm|unisim)\b" "$f" > "$lib/$(basename "$f").nox.vhd"
-   "$GHDL" -a $GF --workdir="$lib" "$lib/$(basename "$f").nox.vhd" 2>&1 |
+   grep -v -i -E "^\s*(library|use)\s+unisim\b" "$f" > "$lib/$(basename "$f").nox.vhd"
+   "$GHDL" -a $GF -P"$BUILD/xpm" --workdir="$lib" "$lib/$(basename "$f").nox.vhd" 2>&1 |
       sed -E 's/^[^:]*:[0-9]+:[0-9]+:[ ]*//' | sort
+}
+
+# xpm_insts <file>: the instances of XPM macros as "label macro", one per line, sorted. The stub library
+# declares the macros, so a deleted instance gives no diagnostic: xpm_missing compares these lists.
+xpm_insts() {
+   sed 's/--.*//' "$1" | sed -n -E 's/^[[:space:]]*([A-Za-z0-9_]+)[[:space:]]*:[[:space:]]*(xpm_[A-Za-z0-9_]+)([^A-Za-z0-9_].*)?$/\1 \2/p' | sort
+}
+
+# xpm_missing <base file> <new file>: prints the XPM instances of the base that the new file lacks; a new
+# instance is fine. Returns 1 if one is missing.
+xpm_missing() {
+   local miss
+   miss=$(comm -23 <(xpm_insts "$1") <(xpm_insts "$2"))
+   [ -z "$miss" ] && return 0
+   echo "$miss" | sed 's/^/    XPM instance of the base commit missing: /'
+   return 1
 }
 
 if want wiring; then
@@ -263,9 +279,12 @@ if want wiring; then
    # each with the packages of its own revision (video_modes_pkg.vhd, for example, has a 4-bit CLK_SEL
    # since issue #184). The libraries hold the same keyboard chain, m2m_keyb and cdc_stable, so the
    # missing sub-entities give the same "not found" diagnostics on both sides and everything else is
-   # checked: signal and port names, types, the port maps of m2m_keyb and cdc_stable
+   # checked: signal and port names, types, the port maps of m2m_keyb, cdc_stable and of the XPM
+   # macros (against the stub library CORE/vhdl/test/common/stubs/xpm_vcomponents.vhd)
    D="$BUILD/diff"
-   mkdir -p "$D/pkg_base"
+   mkdir -p "$D/pkg_base" "$BUILD/xpm"
+   "$GHDL" -a $GF --work=xpm --workdir="$BUILD/xpm" "$REPO/CORE/vhdl/test/common/stubs/xpm_vcomponents.vhd" \
+      > "$BUILD/xpm/analyze.log" 2>&1 || { sed 's/^/    /' "$BUILD/xpm/analyze.log" | head; note_fail diff_xpm; }
    PKGS_BASE=""
    for p in $PKGS; do
       rel=${p#"$REPO/"}
@@ -292,6 +311,11 @@ if want wiring; then
             sed 's/^/    /' "$D/$n.diff" | head -10
             note_fail "diff_$n"
          fi
+         if xpm_missing "$D/base_$n/$n.vhd" "$REPO/$f"; then
+            echo "  $f: the $(xpm_insts "$D/base_$n/$n.vhd" | wc -l | tr -d ' ') XPM instances of $BASE are all there"
+         else
+            note_fail "xpm_$n"
+         fi
       done
       # mutant: a wrong formal in the m2m_keyb port map of framework.vhd must show up
       M="$BUILD/diff_mut"
@@ -308,6 +332,30 @@ if want wiring; then
       else
          note_fail diff_mutant_pattern
       fi
+      # mutants: a deleted XPM instance of framework.vhd must show up
+      for lbl in i_sys2main i_main2qnice; do
+         M="$BUILD/xpm_mut_$lbl"
+         mkdir -p "$M"
+         if python3 - "$REPO/M2M/vhdl/framework.vhd" "$M/framework.vhd" "$lbl" <<'PYEOF'
+import re, sys
+src, dst, lbl = sys.argv[1:4]
+lines = open(src).read().splitlines(keepends=True)
+s = [i for i, l in enumerate(lines) if re.match(rf"\s*{lbl}\s*:\s*xpm_", l)]
+e = [i for i, l in enumerate(lines) if re.match(rf"\s*\)\s*;\s*--\s*{lbl}\s*$", l)]
+if len(s) != 1 or len(e) != 1 or e[0] < s[0]:
+    print(f"    instance {lbl} not found"); sys.exit(1)
+open(dst, "w").write("".join(lines[:s[0]] + lines[e[0] + 1:]))
+PYEOF
+         then
+            if xpm_missing "$D/base_framework/framework.vhd" "$M/framework.vhd" > "$M/out.txt"; then
+               note_fail "xpm_mutant_${lbl}_not_detected"
+            else
+               echo "  mutant 'instance $lbl deleted' rejected: $(head -1 "$M/out.txt" | sed 's/^ *//')"
+            fi
+         else
+            note_fail "xpm_mutant_${lbl}_pattern"
+         fi
+      done
    else
       note_fail diff_lib
    fi

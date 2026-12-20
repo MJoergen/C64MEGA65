@@ -121,6 +121,9 @@ port (
    main_reset_m2m_i        : in  std_logic;
    main_reset_core_i       : in  std_logic;
 
+   -- A virtual drive holds unsaved data: the reset manager ignores a short press of the reset button
+   main_prevent_reset_o    : out std_logic;
+
    main_pause_core_i       : in  std_logic;
 
    -- On-Screen-Menu selections
@@ -887,6 +890,7 @@ begin
          -- because its reset after loading a .crt must not wipe the state of the new cartridge
          cart_soft_reset_i      => main_reset_core_i,
          cart_soft_reset_o      => main_cart_soft_reset,
+         prevent_reset_o        => main_prevent_reset_o,
 
          pause_i                => main_pause_core_i,
          trigger_run_i          => main_prg_trigger_run,

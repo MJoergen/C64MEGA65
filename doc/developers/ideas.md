@@ -674,17 +674,16 @@ The sources of a reset behave differently:
 
 | Reset | While a drive holds unsaved data |
 |---|---|
-| Short press of the reset button, /RESET of a cartridge (R5, R6) | dropped; the user presses again when the drive LED is green |
+| Short press of the reset button | ignored by the reset manager, so the HyperRAM side is not reset either; the user presses again when the drive LED is green |
+| /RESET of a cartridge (R5, R6) | dropped |
 | A menu setting that resets the C64 | the Shell waits in the window "Please wait" ([Warning windows](menu.md#warning-windows)) |
 | Switch between PAL and NTSC | waits and comes when the data is saved (`mode_change_reset_proc`) |
 | End of loading a `.crt` (`sw_cartridge_wrapper.vhd`) | dropped; usually the data is saved while the user is in the file browser |
 | Loading a `.prg` (`prg_loader.vhd`) | goes through, because it is a hard reset, and the Shell does not wait: the unsaved data is lost and every disk image is unmounted |
 | Long press of the reset button | goes through and restarts the Shell; a write-back in progress stops and leaves the image file partly new and partly old |
 
-The short press also resets the HyperRAM side of the mount buffers while the
-reset of the C64 is held back, and a reset during the copy of a written track
-(`HANDLE_DRV_WR`) is not held back at all ([Known limits](drives.md#known-limits)
-of the drives chapter).
+A reset during the copy of a written track (`HANDLE_DRV_WR`) is not held back
+at all ([Known limits](drives.md#known-limits) of the drives chapter).
 
 The SD card is not guarded either. Read from the code, not traced to the end
 and not tested: the file browser lets the user switch cards with F1 and F3, and
