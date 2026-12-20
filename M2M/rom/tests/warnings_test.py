@@ -2790,7 +2790,8 @@ WARN_REU_CRT_OK .BLOCK  1
 def nonrelease_checks(bench, errors):
     """The firmware without RELEASE: the two stubs of warnings_c64.asm return
     Carry = 0 and change nothing else, and the whole firmware assembles and
-    leaves room for its heap (7168 words) and stack (1536 words) below 0xFEE0."""
+    leaves room for its heaps and its stacks (MENU_HEAP_SIZE, HEAP_SIZE and
+    STACK_SIZE of this build) below 0xFEE0."""
     text = read(WARN_C64)
     m = re.search(r"^#ifndef RELEASE\n(.*?)^#else\n", text, re.M | re.S)
     if not m:
@@ -2842,13 +2843,22 @@ def nonrelease_checks(bench, errors):
         mm = re.match(r"^\d+\s+([0-9A-F]{4})\s+[0-9A-F]{4}\s+HEAP\s+\.BLOCK", line)
         if mm:
             heap = int(mm.group(1), 16)
-    if heap is None:
-        errors.append("the firmware without RELEASE: HEAP not found in the listing")
-    elif heap + 7168 + 1536 > 0xFEE0:
-        errors.append("the firmware without RELEASE: HEAP at 0x%04X + 7168 + 1536 words is above 0xFEE0 "
-                      "by %d words" % (heap, heap + 7168 + 1536 - 0xFEE0))
+    text = open(lis, errors="replace").read()
+    size = {}
+    for name in ("MENU_HEAP_SIZE", "HEAP_SIZE", "STACK_SIZE"):
+        mm = re.search(r"(?<!\S)%s\s*:\s*0x([0-9A-F]{4})" % name, text[text.find("EQU-list:"):])
+        if mm:
+            size[name] = int(mm.group(1), 16)
+    if heap is None or len(size) != 3:
+        errors.append("the firmware without RELEASE: HEAP, MENU_HEAP_SIZE, HEAP_SIZE or STACK_SIZE not found "
+                      "in the listing")
+        return
+    need = size["MENU_HEAP_SIZE"] + size["HEAP_SIZE"] + size["STACK_SIZE"]
+    if heap + need > 0xFEE0:
+        errors.append("the firmware without RELEASE: HEAP at 0x%04X + %d words of heaps and stacks is above "
+                      "0xFEE0 by %d words" % (heap, need, heap + need - 0xFEE0))
     else:
-        return "HEAP at 0x%04X, %d words left below 0xFEE0" % (heap, 0xFEE0 - heap - 7168 - 1536)
+        return "HEAP at 0x%04X, %d words left below 0xFEE0" % (heap, 0xFEE0 - heap - need)
 
 
 # ---------------------------------------------------------------------------

@@ -112,6 +112,7 @@ Times are from an Apple M5 Max with the default number of jobs.
 | `strrom_tool_test.py` | `M2M/tools/asm_strrom.sh` with 55 small programs, broken ones included | 5 s | assembler |
 | `strrom_sim_test.py` | the string ROM device, `STRROM$OPEN`, `STRROM$CLOSE` and the routines that print a handle | 20 s | GHDL |
 | `bankdepth_test.py` | the register bank depth of the Shell: the deepest call chain against the 64 banks of the hardware | 1 s | `cc` |
+| `stack_room_test.py` | the memory layout of both builds against the general stack: the room that `STACK_SIZE` asks for, and 64 words above the deepest chains that we know (a file name of 255 characters, opened below `OPTM_RUN`); needs `make_rom.sh` first | 3 s | assembler |
 
 Every runner explains in its header what it checks, how it works and what a
 failure means. Three testbeds have no runner:
@@ -242,7 +243,8 @@ it. So every change of the menu is made twice.
    the menu heap, `MENU_HEAP_SIZE` in `CORE/m2m-rom/m2m-rom.asm`, and the
    numbers in the comments above it and at the stack there: update them.
    Enlarge the heap only when `verify` asks for it, every word of it is taken
-   from the file browser.
+   from the file browser. `stack_room_test.py` fails when the longer menu
+   leaves the general stack too little room.
 6. `python3 M2M/rom/tests/menu_test.py run`. The key scripts `nav_script()`
    and `nav4_script()` walk through the C64 menu. If a walk ends on another
    line now, adapt the script; `until(key, line)` presses a key until the

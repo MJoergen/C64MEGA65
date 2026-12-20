@@ -624,15 +624,15 @@ front of the decoder of `amiga_mouse.vhd` would be enough.
 
 ### A check of the general stack
 
-Nothing checks how deep the general stack of the Shell goes
-([The general stack](firmware.md#the-general-stack)): the deepest known chain
-uses about 720 of its 768 words, and every new menu line costs two more. Only
-the full-system simulation of the Shell shows the lowest stack pointer of a
-scenario. Two ways to make it visible: a static analysis like
-`bankdepth_test.py` that adds up what each routine of a call chain puts on the
-stack (`OPTM_RUN` and `OPTM_SHOW` one word per menu line, the FAT32 code of the
-Monitor about 290 words of local data), or a guard word at the end of the stack
-that the main loop checks, with a fatal error as for the file browser stack.
+`stack_room_test.py` checks the memory layout against the deepest chains that
+we know ([The general stack](firmware.md#the-general-stack)), but it knows them
+only as numbers that the full-system simulation measured. A new chain that goes
+deeper stays unseen until a scenario takes it. Two ways to see every chain: a
+static analysis like `bankdepth_test.py` that adds up what each routine of a
+call chain puts on the stack (`OPTM_RUN` and `OPTM_SHOW` one word per menu
+line, `STR$SPLIT` the path, `FAT32$DIR_LIST` the long name), or a guard word at
+the end of the stack that the main loop checks, with a fatal error as for the
+file browser stack.
 
 ### Firmware ROM words that could be saved
 

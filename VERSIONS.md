@@ -358,6 +358,10 @@ Version 6 - MONTH DAY, 2026
   long press still resets everything.
   (GitHub issue https://github.com/MJoergen/C64MEGA65/issues/277)
 
+* Mounting or loading a file whose name is longer than about 90 characters
+  could damage the list that the file browser keeps of a folder with many
+  hundreds of files, so that the file browser showed garbage or crashed.
+
 * Regression fixed: Version 5.1 made the MEGA65's Real-Time-Clock (RTC)
   available for GEOS and other RTC consumers. The RTC communicates with the
   C64 via the cassette sense signal. By switching this RTC feature on by

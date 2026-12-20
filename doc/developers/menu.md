@@ -1117,7 +1117,7 @@ What `menu_test.py` wants from you after a new line:
   drops below 180, `verify` fails. Only then increase `MENU_HEAP_SIZE` and lower
   `HEAP_SIZE` by the same amount: these words are missing in the file browser.
   The example sentence above `MENU_HEAP_SIZE` and the comment
-  `; 29173 - 5824 = 23349` of `HEAP_SIZE` change with them.
+  `; 28693 - 5824 = 22869` of `HEAP_SIZE` change with them.
 * **Its walk through the real menu.** `run` drives the menu with key scripts
   (`nav_script`, `nav4_script`), and both commands check parts of today's
   layout. Two assertions want the F12 picker of the Keyboard Shortcuts across
@@ -1126,7 +1126,8 @@ What `menu_test.py` wants from you after a new line:
   Settings from Input Devices on with `INPUT_DEVICES_VIEW`. A broken script or
   assertion stops `run` with a bare `AssertionError`; the traceback names the
   place to adapt.
-* **Two words of the general stack** per line, which nothing checks (see [The
+* **One or two words of the general stack** per line. `stack_room_test.py`
+  fails when fewer than 64 words are left above the deepest chain (see [The
   general stack](firmware.md#the-general-stack)).
 
 ## Typical mistakes

@@ -46,6 +46,7 @@ SUITES = {
     "warnings":    (".", ["python3", "M2M/rom/tests/warnings_test.py"], r"^RESULT: PASS$", 1800),
     "config_file": (".", ["python3", "M2M/rom/tests/config_file_test.py"], r"^RESULT: PASS$", 600),
     "bankdepth":   (".", ["python3", "M2M/rom/tests/bankdepth_test.py"], r"BANKDEPTH TEST OK", 600),
+    "stack_room":  (".", ["python3", "M2M/rom/tests/stack_room_test.py"], r"STACK ROOM TEST OK", 600),
     "mount_reject": (".", ["python3", "M2M/rom/tests/mount_reject_test.py"], r"^RESULT: PASS", 900),
     "load_wait":   (".", ["python3", "M2M/rom/tests/load_wait_test.py"], r"^RESULT: PASS$", 900),
     "remember_path": (".", ["python3", "M2M/rom/tests/remember_path_test.py"], r"^RESULT: PASS$", 900),

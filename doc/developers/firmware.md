@@ -86,7 +86,7 @@ string takes one whole word.
  HEAP   | menu heap      (MENU_HEAP_SIZE)  |
         | file browser heap   (HEAP_SIZE)  |
         | free                             |
-        | general stack (768 words)        |  both stacks grow towards
+        | general stack (1280 words)       |  both stacks grow towards
         | file browser stack (768 words)   |  lower addresses
  0xFEE0 | variables of the Monitor         |
  0xFF00 +----------------------------------+
@@ -404,9 +404,9 @@ string is an ordinary string. The same is true for the emulator testbeds.
 | Firmware ROM | 28,672 words (`0x0000` to `0x6FFF`) | code, tables, strings outside the markers | `make_rom.sh` stops: "exceeds the 28672-word Shell-ROM budget" |
 | String ROM | 16,384 characters | strings between the markers | `make_rom.sh` stops: "the string ROM is full" |
 | Menu heap | `MENU_HEAP_SIZE` (5824 words) | the menu, copied from `config.vhd` when it opens, and behind it the "OPTM heap" with the texts that replace `%s` | `menu_test.py verify` prints the peak; on the hardware a fatal error "Heap corruption: Hint: MENU_HEAP_SIZE" or "... OPTM_HEAP_SIZE" when the menu opens |
-| File browser heap | `HEAP_SIZE` (23349 words) | the sorted list of the current directory | the browser warns "This directory contains more files than this core is able to load into memory" and shows what fits |
+| File browser heap | `HEAP_SIZE` (22869 words) | the sorted list of the current directory | the browser warns "This directory contains more files than this core is able to load into memory" and shows what fits |
 | File browser stack | `B_STACK_SIZE` (768 words) | the file browser and everything it calls; it also keeps the cursor of each directory level there | a fatal error "Stack overflow: Hint: B_STACK_SIZE" when the browser ends |
-| General stack | `STACK_SIZE - B_STACK_SIZE` (768 words) | everything else | nothing checks it, see below |
+| General stack | `STACK_SIZE - B_STACK_SIZE` (1280 words) | everything else | nothing while the Shell runs; `stack_room_test.py` checks the layout and the deepest chains that we know, see below |
 | Register banks | 64 | `INCRB`, `SYSCALL(enter, 1)` | nothing on the hardware; `bankdepth_test.py` |
 
 The sizes are constants at the end of `CORE/m2m-rom/m2m-rom.asm`. The heap and
@@ -454,31 +454,65 @@ routine to a deep chain and it does not need R8 to R12 saved, use
 
 ### The general stack
 
-The general stack has 768 words, and nothing checks its depth. The menu needs a
-lot of it: `OPTM_SHOW` and `OPTM_RUN` each reserve one word per menu line on
-the stack, and the menu has 339 lines. The deepest chain that we know is a CRT
-or PRG load from the visible menu, because the menu is redrawn while `OPTM_RUN`
-is on the stack. In the full-system simulation of the Shell (see [Testing
-without hardware](testing.md)) the scenario `r2` takes the stack pointer down
-to `0xF905`. The general stack begins right below the stack of the file
-browser, at `0xFBDE` (`0xFEE0`, minus the two words that `START_SHELL` pushes,
-minus `B_STACK_SIZE`), so this is 729 of the 768 words. The restore of the
-remembered files goes less deep: a disk image with a path of 255 characters
-takes it down to `0xFA10`, in `f32_cd`. The restore of a `.crt` can also enter
-`WARN$WAIT` below `SC$PRESS_IN`: that is the chain of a shortcut that loads a
-`.crt`, without the redraw of the visible menu.
+The general stack has 1280 words (`STACK_SIZE - B_STACK_SIZE`), and nothing
+checks its depth while the Shell runs. It begins right below the stack of the
+file browser, at `0xFBDE` (`0xFEE0`, minus the two words that `START_SHELL`
+pushes, minus `B_STACK_SIZE`), and below it lies the end of the file browser
+heap. That end is only in use when a directory is large. So an overflow does no
+harm at first and then silently overwrites the end of the list of a large
+directory, which the file browser uses again when it opens the next time.
 
-The 768 words are only a number for the log: `STACK_SIZE` reserves nothing. The
-real limit is the end of the file browser heap at `HEAP` + 29173, today 828
-words below the stack of the browser, and it moves up with every new variable.
-An overflow uses these spare words first and then runs silently into the end of
-the heap, which is only in use when a directory is large.
+Two things take a lot of it. The menu: `OPTM_RUN` reserves one word per menu
+line on the stack (339 lines), and `OPTM_SHOW` one more when it redraws the
+menu below `OPTM_RUN` after a `.crt` or a `.prg` was loaded from the visible
+menu. And the FAT32 library of the Monitor, when it opens a file or changes
+into a folder: `FAT32$CD_OR_OF` copies the path onto the stack (`STR$SPLIT`,
+every folder of the path costs its length plus two words) and puts a directory
+handle and a directory entry there (280 words), and `FAT32$DIR_LIST` collects
+the long name of each directory entry on the stack, 13 words for every 13
+characters. A name of 255 characters, the longest that FAT32 allows, costs 257
+words in the copy and 260 words in `FAT32$DIR_LIST`.
 
-So every new menu line costs two words of this margin. If the menu grows a lot,
-make `HEAP_SIZE` smaller: only that gives the stack more room. Raise
-`STACK_SIZE` by the same amount, so that the log stays true, and change the
-total of 29173 words in the comments there and in `HEAP_TOTAL` of
-`menu_test.py`, which checks them.
+The deepest chain that we know opens such a file below `OPTM_RUN`. A keyboard
+shortcut that loads a `.crt` or a `.prg` goes this way:
+
+```text
+ MAIN_LOOP > SC$MAIN > SC_KEY > SC$PRESS > SC$SESSION > HELP_MENU
+   > SC$IN_SESSION > SC$PRESS_IN > OPTM_RUN                  343 words
+   > OPTM_CB_SEL > HANDLE_MOUNTING > LOAD_IMAGE > FAT32$FILE_OPEN
+   > FAT32$CD_OR_OF                                          538 words
+   > FAT32$DIR_LIST > FAT32$READ_FDH > ... > FAT32$CALL_DEV   1162 words in all
+```
+
+A load or a mount from the visible menu and the restore of the remembered
+files take the same way from `OPTM_RUN` on and are a few words less deep. The
+restore changes into the folder of a record before that, at the depth of its
+session (`f32_cd` in `_RMB_AUTO`): a record of 255 characters with 124 folders
+takes 926 words. The redraw of the menu after a load from the visible menu
+takes 729 words. The full-system simulation of the Shell (see [Testing without
+hardware](testing.md)) runs these chains with names of 255 characters in the
+scenarios `lfn_key`, `lfn_menu` and `lfn_rmb`, and `stackcheck.py` compares
+the lowest stack pointer of a run with the end of the heap.
+
+`STACK_SIZE` reserves nothing by itself, the layout has to leave the room:
+`HEAP` + `MENU_HEAP_SIZE` + `HEAP_SIZE` + `STACK_SIZE` + 2 must not be above
+`0xFEE0`, and today 28 words are left. `stack_room_test.py` checks this in
+both builds, with and without `RELEASE`, and it checks that the general stack
+keeps at least 64 words free above the deepest chain, which it computes from
+the number of menu lines and the structures of the FAT32 library. So it fails
+when new variables move `HEAP` up by more than 28 words, when the menu grows by
+more than about 50 lines, or when `HEAP_SIZE` grows. Then make `HEAP_SIZE`
+smaller, raise `STACK_SIZE` by the same amount if the stack needs it, and
+change the total of 28693 words in the comments of `m2m-rom.asm` and in
+`HEAP_TOTAL` of `menu_test.py`, which checks them. Every word comes from the
+file browser: an entry of its list takes the length of its name plus 7 words
+(9 for a folder).
+
+The test knows the chains only by the constants `LOAD_REST`, `PATH_REST` and
+`REDRAW_REST`, the words that do not depend on the menu or on the name. A new
+routine on one of the chains, or a larger frame, does not change them: run the
+three scenarios with `stackcheck.py` after such a change, and update the
+constants with what the simulation shows.
 
 ## The file browser
 
@@ -634,7 +668,7 @@ RAM of a running core instead:
 
 Such a firmware is smaller than the real one: there are no warning windows
 (their texts do not fit), no string ROM, no remembered files, and the file
-browser heap has only 1344 words. Do not forget to switch both settings back.
+browser heap has only 1152 words. Do not forget to switch both settings back.
 
 ### The emulator
 
@@ -714,6 +748,8 @@ firmware group takes about a quarter of an hour, so run it before a commit.
 | `HANDLE_MOUNTING`, `LOAD_IMAGE`, the wait for the drives before a file is loaded | `load_wait_test.py`, `mount_reject_test.py` |
 | the remembered files, the path code in `selectfile.asm` and `vdrives.asm` | `remember_test.py`, `remember_path_test.py`, `config_file_test.py`, `mount_reject_test.py`, `crt_unload_test.py` |
 | key repeat | `keyrepeat_test.py` |
+| `HEAP_SIZE`, `STACK_SIZE`, new variables, a longer menu | `stack_room_test.py` |
+| a call chain that opens a file, or the frame of a routine on such a chain | the scenarios `lfn_key`, `lfn_menu` and `lfn_rmb` of the full-system simulation with `stackcheck.py` (see [The general stack](#the-general-stack)) |
 | file browser, scrolling, `llist.asm` | `browser_scroll_test.py` |
 | loading ROMs and `.crt` files | `jiffy_test.py`, `crt_unload_test.py` |
 | `OSM_SEL_PRE`, `OSM_SEL_POST`, `OPTM_CB_SEL`, warning windows | `warnings_test.py` |

@@ -212,8 +212,11 @@ obvious from the code.
     checked only by `bankdepth_test.py`, which fails when fewer than 8 are left;
     the menu heap (`menu_test.py verify` prints the headroom; do not raise
     `MENU_HEAP_SIZE` unless it fails, every word comes from the file browser);
-    the general stack, which nothing checks. Chapter: firmware.md, "Memory: what
-    can run full".
+    the general stack, which nothing checks while the Shell runs:
+    `stack_room_test.py` fails when the layout does not leave it its words or
+    fewer than 64 are left above the deepest chain that we know (a file name of
+    255 characters, opened below `OPTM_RUN`). Chapter: firmware.md, "Memory:
+    what can run full".
 21. **`HANDLE_IO` must keep running.** Shell code that loops for a long time
     without calling it starves the virtual drives. Two exceptions, both in
     `HANDLE_MOUNTING`: no call of it between the wait and the reset of a `.prg`
@@ -482,7 +485,7 @@ the 1581 benches in `CORE/vhdl/test/tb_physical_1581_*/`, the regression in
 | You changed | Run |
 |---|---|
 | any `.asm` of the Shell, of the core or of the Monitor | `make_rom.sh`, `bankdepth_test.py`, `strrom_test.py`, plus the tests of the area (firmware.md, "How to test a change"). The whole firmware group (`suites.py <step> fw`) is cheap enough before a commit |
-| menu definition (`OPTM_*` in `config.vhd`, `C_MENU_*` in `mega65.vhd`) | `menu_test.py verify` and `run`, `tb_hdmi_raw_menu`, `help_test.py`; `warnings_test.py` if a warning window looks at the setting |
+| menu definition (`OPTM_*` in `config.vhd`, `C_MENU_*` in `mega65.vhd`) | `menu_test.py verify` and `run`, `tb_hdmi_raw_menu`, `help_test.py`, `stack_room_test.py`; `warnings_test.py` if a warning window looks at the setting |
 | remembered files (`remember.asm`, `remember_c64.asm`, the records in `options.asm`, `RMB$CD_PATH` in `selectfile.asm`, the hooks in `HANDLE_MOUNTING` and `VD_NEXT_DISK`) | `remember_test.py`, `remember_path_test.py`, `config_file_test.py`, `mount_reject_test.py`, `crt_unload_test.py`, `bankdepth_test.py`; `menu_test.py verify` for `RMB_FILES` and `RMB_PATH_SIZE`; the scenarios `rmb_*` of the full-system simulation once at the end |
 | help pages (`HELP_*` in `config.vhd`, `_WHS_TITLE` in `whs.asm`) | `help_test.py` |
 | `strrom.asm`, `asm_strrom.sh`, the string ROM in `qnice_wrapper.vhd`, `IO$PUTS`, `LOG_STR`, `SCR$PRINTSTR` | `strrom_tool_test.py`, `strrom_sim_test.py`; for `SCR$PRINTSTR` also `help_test.py` |
@@ -549,7 +552,7 @@ middle column.
 | The menu line of a drive is wrong after `<Saving>` | `OPTM_CB_SHOW` in `options.asm` | menu.md, "Submenus and the summary in %s" |
 | Key repeat too slow, too fast or uneven | `KEYB_REP_STD`, `KEYB_REP_ACC` in `keyboard.asm` | firmware.md, "The file browser" |
 | File browser shows wrong or doubled rows after scrolling, VGA and HDMI differ | `_SCROLL_1LN` in `selectfile.asm`, `SCR$SCROLLINNER` in `screen.asm` | firmware.md, "The file browser" |
-| Shell misbehaves only on hardware, after a deep call chain | `bankdepth_test.py --report`, the general stack | firmware.md, "Memory: what can run full" |
+| Shell misbehaves only on hardware, after a deep call chain | `bankdepth_test.py --report`, the general stack (`stack_room_test.py`, the scenarios `lfn_*` with `stackcheck.py`) | firmware.md, "Memory: what can run full" |
 | Firmware message garbled or missing | handles in `strrom.asm`, `m2m-strings.lis` | firmware.md, "The string ROM" |
 | Drive 8 does not mount | `vdrives.asm`, `vdrives.vhd`, `i_iec_drive` in `main.vhd`, `rtl/iec_drive/` | drives.md, "Drive 8 does not mount", "Mounting a disk image" |
 | A save fails, lands in the wrong file, data is lost | `HANDLE_MOUNTING`, `LOAD_IMAGE`, `HNDL_VD_FILES`, `prevent_reset` | drives.md, "A save fails", "Following a SAVE: the write-back cache" |

@@ -153,8 +153,10 @@ python3 M2M/rom/tests/summary_test.py mutants   # 6/6 rejected
 The emulator has no devices of M2M, no video RAM and no menu register: a test
 replaces them with variables, or it uses a simulation (see below). It also has
 256 register banks where the hardware has 64, so only `bankdepth_test.py`
-notices a call chain that nests too deep. `M2M/rom/tests/README.md` lists all
-firmware tests and shows how to write a new one.
+notices a call chain that nests too deep. And it does not know where the stack
+of the Shell ends: `stack_room_test.py` checks the memory layout against the
+deepest chains that we know. `M2M/rom/tests/README.md` lists all firmware
+tests and shows how to write a new one.
 
 ## A bench of one entity
 
@@ -350,7 +352,9 @@ and the new version and compare the two runs with `compare.py`. With nvc a
 simulated second takes several minutes, so the cycle counter of QNICE counts
 32 times faster than real time: a wait of one second in the firmware passes in
 31 ms. This simulation measures the stack depth of the Shell ([The
-Shell](firmware.md), section "Memory: what can run full"), tests the warning
+Shell](firmware.md), section "The general stack": the scenarios `lfn_*` take
+the deepest chains, and `stackcheck.py` compares the lowest stack pointer of a
+run with the end of the file browser heap), tests the warning
 windows while a drive has unsaved data, and runs the restore of the remembered
 files with the real mount code (the scenarios `rmb_*`, see [The on-screen
 menu](menu.md), section "Remembered files"). Its README lists the scenarios,

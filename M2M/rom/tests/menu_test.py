@@ -3608,7 +3608,7 @@ def config_items(cfg):
 MENU_HEAP_HEADROOM = 180        # words that MENU_HEAP_SIZE keeps free at peak
 # MENU_HEAP_SIZE + HEAP_SIZE in each branch of m2m-rom.asm (see the comments
 # at HEAP_SIZE and at the stack there): firmware in ROM (RELEASE) or in RAM
-HEAP_TOTAL = {"RELEASE": 29173, "not RELEASE": 7168}
+HEAP_TOTAL = {"RELEASE": 28693, "not RELEASE": 6976}
 
 
 def heap_branches(asm):
@@ -4146,17 +4146,17 @@ def run():
 
 # the lines of m2m-rom.asm that the heap mutants below edit
 _MHS = "MENU_HEAP_SIZE  .EQU 5824"
-_HS_DBG = "HEAP_SIZE       .EQU 1344                       ; 7168 - 5824 = 1344"
-_HS_REL = "HEAP_SIZE       .EQU 23349                      ; 29173 - 5824 = 23349"
+_HS_DBG = "HEAP_SIZE       .EQU 1152                       ; 6976 - 5824 = 1152"
+_HS_REL = "HEAP_SIZE       .EQU 22869                      ; 28693 - 5824 = 22869"
 
 
 def _heap_sizes(mhs):
     """the three lines of m2m-rom.asm for MENU_HEAP_SIZE mhs"""
     return ("MENU_HEAP_SIZE  .EQU %d" % mhs,
-            "HEAP_SIZE       .EQU %-4d                       ; 7168 - %d = %d"
-            % (7168 - mhs, mhs, 7168 - mhs),
-            "HEAP_SIZE       .EQU %-5d                      ; 29173 - %d = %d"
-            % (29173 - mhs, mhs, 29173 - mhs))
+            "HEAP_SIZE       .EQU %-4d                       ; 6976 - %d = %d"
+            % (6976 - mhs, mhs, 6976 - mhs),
+            "HEAP_SIZE       .EQU %-5d                      ; 28693 - %d = %d"
+            % (28693 - mhs, mhs, 28693 - mhs))
 
 # The switches "MEGA+left = right" of the Mouse submenu (#190): the lines of
 # config.vhd, mega65.vhd and the golden model that the mutants below edit.
@@ -4713,30 +4713,30 @@ MUTANTS = [
     # caught by verify and by run
     (desc, "CORE/m2m-rom/m2m-rom.asm", old, new, ("verify", "run"))
     for desc, old, new in (
-        ("H1  the sizes of the menu of 333 lines (5760 / 23413 / 1408)",
+        ("H1  the sizes of the menu of 333 lines (5760 / 22933 / 1216)",
          (_MHS, _HS_DBG, _HS_REL), _heap_sizes(5760)),
-        ("H2  HEAP_SIZE 23413 with MENU_HEAP_SIZE 5824 (into the stack area)",
+        ("H2  HEAP_SIZE 22933 with MENU_HEAP_SIZE 5824 (into the stack area)",
          _HS_REL,
-         "HEAP_SIZE       .EQU 23413                      ; 29173 - 5824 = 23349"),
+         "HEAP_SIZE       .EQU 22933                      ; 28693 - 5824 = 22869"),
         ("H3  MENU_HEAP_SIZE 5760, consistent everywhere (124 words headroom)",
          (_MHS, _HS_DBG, _HS_REL,
-          "write 29173-5824=23349", "; 5824 words comfortably fit",
+          "write 28693-5824=22869", "; 5824 words comfortably fit",
           "leaving 188 words of"),
          _heap_sizes(5760) + (
-          "write 29173-5760=23413", "; 5760 words comfortably fit",
+          "write 28693-5760=22933", "; 5760 words comfortably fit",
           "leaving 124 words of")),
         ("H4  MENU_HEAP_SIZE 5815, consistent everywhere (179 words headroom)",
          (_MHS, _HS_DBG, _HS_REL,
-          "write 29173-5824=23349", "; 5824 words comfortably fit",
+          "write 28693-5824=22869", "; 5824 words comfortably fit",
           "leaving 188 words of"),
          _heap_sizes(5815) + (
-          "write 29173-5815=23358", "; 5815 words comfortably fit",
+          "write 28693-5815=22878", "; 5815 words comfortably fit",
           "leaving 179 words of")),
-        ("H5  HEAP_SIZE of the branch without RELEASE left at 1408",
+        ("H5  HEAP_SIZE of the branch without RELEASE left at 1216",
          _HS_DBG,
-         "HEAP_SIZE       .EQU 1408                       ; 7168 - 5824 = 1344"),
+         "HEAP_SIZE       .EQU 1216                       ; 6976 - 5824 = 1152"),
         ("H6  stale line count in the comment at the stack",
-         "; line (339 lines today),", "; line (333 lines today),"),
+         "; menu line (339 lines today):", "; menu line (333 lines today):"),
         ("H7  stale submenu count in the comment above MENU_HEAP_SIZE",
          "339 items, 20 submenus and a", "339 items, 18 submenus and a"),
         ("H8  stale item count in the comment above MENU_HEAP_SIZE",
