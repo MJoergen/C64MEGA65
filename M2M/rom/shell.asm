@@ -226,8 +226,9 @@ MAIN_LOOP       RSUB    HANDLE_IO, 1            ; IO handling (e.g. vdrives)
 ; The state of the menu (OPTM_SET, M2M$CFM_DATA, %s strings) is still updated.
 ; In both modes HM_KEYREAD is set before we wait for a key of the user (file
 ; browser, error windows).
-; Preselected file (HM_PRESELECT, used by VD_NEXT_DISK): the file browser is
-; skipped once and the file name that HM_PRESELECT points to is used instead.
+; Preselected file (HM_PRESELECT, used by VD_NEXT_DISK and by the restore of
+; the remembered files): the file browser is skipped once and the file name
+; that HM_PRESELECT points to is used instead.
 ;
 ; Details: doc/developers/drives.md, section "Mounting a disk image"
 HANDLE_MOUNTING SYSCALL(enter, 1)
