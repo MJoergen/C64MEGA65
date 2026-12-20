@@ -754,14 +754,14 @@ and the drive stays empty.
 
 "Try again" runs the same attempt once more. "Select another file" opens the
 file browser of the menu line, as a manual mount or load; if the slot is still
-empty afterwards, the window comes back. If the user chose a file there, the
-window shows its path with `RMB_R_EMPTY`; if the path of that file cannot be
-remembered, the record is empty and the restore of the slot ends, because
-nothing is left to try. "Not now" goes on without the file, and
-the record stays, so the next start asks again. "Forget this file" empties the
-record, and the switch stays on. <kbd>Cursor up</kbd> and <kbd>Cursor
-down</kbd> move the highlight, <kbd>Return</kbd> chooses, and
-<kbd>Run/Stop</kbd> means "Not now". Like the warning windows, the window calls
+empty afterwards, the window comes back. If the core accepted a file there
+(`LOAD_IMAGE` took it and `RMB$NOTE` ran), the window shows its path with
+`RMB_R_EMPTY`; if the path of that file cannot be remembered, the record is
+empty and the restore of the slot ends, because nothing is left to try. "Not
+now" goes on without the file, and the record stays, so the next start asks
+again. "Forget this file" empties the record, and the switch stays on.
+<kbd>Cursor up</kbd> and <kbd>Cursor down</kbd> move the highlight,
+<kbd>Return</kbd> chooses, and <kbd>Run/Stop</kbd> means "Not now". Like the warning windows, the window calls
 `HANDLE_IO` while it waits and sets `HM_KEYREAD`. A key that was pressed before
 the window opened, or that is still held then, does not answer it:
 `_WARN_KEYS_INIT` drops the new keys, and `_WARN_KEYS_DONE` scans the keyboard

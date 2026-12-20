@@ -740,8 +740,9 @@ _RMBT_ASK       MOVE    R7, R8                  ; record empty: nothing to
 
                 ; another file: a manual load in the file browser of the
                 ; menu line, with the warning windows; if the slot is still
-                ; empty afterwards, the window comes back. If the user chose
-                ; a file, it names that file: RMB_R_EMPTY.
+                ; empty afterwards, the window comes back. If the core
+                ; accepted a file of the user, it names that file:
+                ; RMB_R_EMPTY.
                 MOVE    RMB_NOTED, R0
                 MOVE    0, @R0
                 MOVE    R6, R8

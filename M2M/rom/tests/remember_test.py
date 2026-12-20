@@ -2125,6 +2125,20 @@ def scenarios(c, texts, root):
     sc.dump()                                   # record
     out.append(sc)
 
+    # the old record starts with the folder of the new path, but the next
+    # character is no "/": a different file (/c64_x.d64 in the root folder)
+    sc = S("rule: the same folder as a prefix, then no separator")
+    base(sc)
+    sc.switch_bit(0, 1)
+    sc.rec(0, "/c64_x.d64")
+    sc.poke("RMB_DIRTY", 0, "dirty0")
+    sc.m.dirty[0] = 0
+    sc.cd("/c64")
+    sc.note(0, 0, "x.d64")                      # /c64/x.d64: new, dirty
+    sc.dump()
+    sc.save()
+    out.append(sc)
+
     sc = S("rule: switch off, a mount is remembered, no save without the switch")
     base(sc)
     sc.cd("/c64/games/deep/deeper")
@@ -2953,6 +2967,8 @@ MUTANTS = [
     ("note_not_dirty", "remember", "SYSCALL(strcpy, 1)" + I + "MOVE    RMB_DIRTY, R0" + I +
      "ADD     R7, R0" + I + "MOVE    1, @R0", "SYSCALL(strcpy, 1)" + I +
      "MOVE    RMB_DIRTY, R0" + I + "ADD     R7, R0" + I + "MOVE    0, @R0"),
+    ("note_no_separator_check", "remember", "_RMBN_CMP2      CMP     0x002F, @R0++" + I +
+     "RBRA    _RMBN_NEW, !Z", "_RMBN_CMP2      CMP     0x002F, @R0++"),
     ("note_always_new", "remember", "CMP     0, R10" + I + "RBRA    _RMBN_TELL, Z", "CMP     0, R10"),
     ("note_limit_256", "remember", "ADD     1, R9                   ; R9: length of the path",
      "ADD     0, R9                   ; R9: length of the path"),
