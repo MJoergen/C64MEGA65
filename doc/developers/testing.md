@@ -51,7 +51,7 @@ them a test of your change. Some rules of thumb:
   subjects use, a release candidate) deserves more: see [Many suites in one
   go](#many-suites-in-one-go).
 * **The firmware group is cheap.** Before a commit that touches `.asm` files,
-  run all of it (about ten minutes).
+  run all of it (about a quarter of an hour).
 
 ## The tools
 
@@ -347,9 +347,11 @@ and the new version and compare the two runs with `compare.py`. With nvc a
 simulated second takes several minutes, so the cycle counter of QNICE counts
 32 times faster than real time: a wait of one second in the firmware passes in
 31 ms. This simulation measures the stack depth of the Shell ([The
-Shell](firmware.md), section "Memory: what can run full") and tests the
-warning windows while a drive has unsaved data. Its README lists the
-scenarios, the SD cards and the tools that read a run.
+Shell](firmware.md), section "Memory: what can run full"), tests the warning
+windows while a drive has unsaved data, and runs the restore of the remembered
+files with the real mount code (the scenarios `rmb_*`, see [The on-screen
+menu](menu.md), section "Remembered files"). Its README lists the scenarios,
+the SD cards and the tools that read a run.
 
 ## The genuine 1581 ROM
 
@@ -498,7 +500,7 @@ Port](expansion-port.md), section "How to test a change", has the details)
 
 | Tests | What they test | Time |
 |---|---|---|
-| `M2M/rom/tests/*_test.py` | the Shell: menu, settings, shortcuts, mounting, string ROM, register banks, ... (`README.md` there) | seconds each; all of them about 10 min |
+| `M2M/rom/tests/*_test.py` | the Shell: menu, settings, shortcuts, mounting, string ROM, register banks, ... (`README.md` there) | seconds to minutes each; all of them about a quarter of an hour |
 | `M2M/rom/tests/fullsystem/` | the complete firmware on the real QNICE | 15 s to half an hour and more per scenario |
 | `M2M/QNICE/test_programs/fat32_*.py` | the FAT32 library of the Monitor against card images built in Python | seconds |
 
@@ -530,9 +532,10 @@ STEP check: ALL GREEN
 The first argument names the folder of the logs (`c64mega65-suites/check/` in
 the temporary folder of the system). The others are suites or groups: `fw`
 (the tests in `M2M/rom/tests/` and `make_rom.sh`), `tb` (the benches),
-`hdmi_raw`, and `all`. `fw` takes about ten minutes, `all` about an hour on a
-fast machine. `JOBS=6` in front gives the suites that simulate in parallel six
-processes. The script puts no-op clipboard tools into the `PATH` by itself.
+`hdmi_raw`, and `all`. `fw` takes about a quarter of an hour, `all` about an
+hour on a fast machine. `JOBS=6` in front gives the suites that simulate in
+parallel six processes. The script puts no-op clipboard tools into the `PATH`
+by itself.
 
 Most benches run there with their default set, `tb_amiga_mouse` included
 (about a quarter of an hour). `tb_hdmi_genlock`, `tb_hdmi_raw` and
