@@ -437,6 +437,32 @@ def real_code():
     }
 
 
+# the steps that only the new code knows
+RECORD_OPS = ("rec", "recs", "dirty", "vdirty", "initchk")
+
+
+def old_code(work):
+    """The same parts of options.asm and tools.asm at 70db9bcd (from git)."""
+    out = {}
+    for name, rel in (("options", "M2M/rom/options.asm"), ("tools", "M2M/rom/tools.asm")):
+        r = subprocess.run(["git", "show", "70db9bcd:" + rel], cwd=REPO, capture_output=True, text=True)
+        if r.returncode != 0:
+            W.fail_setup("git show 70db9bcd:%s failed (a clone with history is needed)" % rel)
+        open(os.path.join(work, "old_%s.asm" % name), "w").write(r.stdout)
+    o, t = os.path.join(work, "old_options.asm"), os.path.join(work, "old_tools.asm")
+    code = real_code()
+    code.update({
+        "load": W.cut(o, r"^\s+MOVE\s+LOG_STR_CONFIG, R8", end=r"^_HLP_S3\s"),
+        "rosm": W.cut(o, r"^ROSM_REM_OLD\s+INCRB", end=r"^; For preventing data corruption"),
+        "changes": W.cut(o, r"^ROSM_CHANGES\s+SYSCALL\(enter, 1\)", end=r"^; Save the current state"),
+        "save": W.cut(o, r"^ROSM_SAVE\s+SYSCALL\(enter, 1\)", end=r"^; -{10}"),
+        "tools": W.cut(t, r"^M2M\$GET_SETTING\s+INCRB", end=r"^; M2M\$FORCE_MENU"),
+    })
+    if "RMB$" in code["load"] + code["save"]:
+        W.fail_setup("old_code: the code of 70db9bcd calls remember.asm")
+    return code
+
+
 # the variables of remember.asm that the cut code uses, in the order of
 # remember_vars.asm (RMB$INIT clears the first ones in one go)
 def rmb_vars():
@@ -787,6 +813,10 @@ def main():
             ("no config file", True, None, [("start", True), ("rem",), ("set", F(2), 1), ("save",)]),
             ("SAVE_SETTINGS off", False, loaded, [("start", False), ("rem",), ("set", F(4), 1), ("save",),
                                                   ("start", False)]),
+            ("menu changes with records in the file", True, loaded_r, [
+                ("start", True), ("rem",)] + [("set", rnd.randrange(n + nf), rnd.randint(0, 1)) for _ in range(40)] +
+             [("chg",), ("save",), ("start", True), ("rem",), ("set", mline, 1), ("chg",), ("save",),
+              ("start", True)]),
             ("a flag byte 2", True, loaded[:n + 4] + [2] + loaded[n + 5:], [("start", True)]),
             ("a menu byte 2 in front of the records", True, menu((0, 1, 2))[:n + nf - 1] + [2] + recs(P1, P2, P3),
              [("start", True)]),
@@ -858,6 +888,29 @@ def main():
                 print("PASS: %s: %d starts, %d results of ROSM_CHANGES, the config file %s" % (
                     sc[0], sum(1 for op in sc[3] if op[0] == "start"), sum(1 for op in sc[3] if op[0] == "chg"),
                     "as expected (%d bytes)" % len(file) if file is not None else "does not exist"))
+
+        # The code of 70db9bcd on the same menu state, against the new code:
+        # the starts, the results of ROSM_CHANGES and the bytes of the menu
+        # lines and of the invisible settings are the same. The old code gets
+        # the file without its records (its size check knows no records).
+        old = old_code(work)
+        same = [sc for sc in scenarios if not any(op[0] in RECORD_OPS for op in sc[3])
+                and (sc[2] is None or len(sc[2]) == size)]
+        with concurrent.futures.ThreadPoolExecutor(max_workers=W.JOBS) as ex:
+            pairs = list(ex.map(lambda k: (run(code, "n%d" % k, same[k]), run(old, "o%d" % k, (
+                same[k][0], same[k][1], None if same[k][2] is None else list(same[k][2][:n + nf]),
+                same[k][3]))), range(len(same))))
+        bad = []
+        for sc, ((tn, fn), (to, fo)) in zip(same, pairs):
+            if tn is None or to is None or tn != to or (fn is None) != (fo is None) or \
+                    (fn is not None and fn[:n + nf] != fo):
+                bad.append(sc[0])
+        if bad:
+            print("FAIL: the code of 70db9bcd writes or reads otherwise: %s" % ", ".join(bad))
+            fails += 1
+        else:
+            print("PASS: the code of 70db9bcd on the same menu state: the same traces and the same %d bytes of "
+                  "menu lines and invisible settings in %d scenarios" % (n + nf, len(same)))
 
         if mutants and not fails:
             def one(mut):
