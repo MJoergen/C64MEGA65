@@ -63,7 +63,7 @@ LFN_ENTRIES = 20                # long-name entries of a name of 255 characters
 SPLIT_NAME = 255 + 2            # STR$SPLIT: one name of 255 characters
 SPLIT_PATH = 124 * 3            # STR$SPLIT: 124 folders of one character
 LOAD_REST = 26                  # CHAIN_LOAD without OPTM_RUN and FAT32 frames
-PATH_REST = 14                  # CHAIN_PATH without the FAT32 frames
+PATH_REST = 15                  # CHAIN_PATH without the FAT32 frames
 REDRAW_REST = 51                # CHAIN_REDRAW without OPTM_RUN and OPTM_SHOW
 BROWSE_REST = 8 + 2             # CHAIN_BROWSE without the FAT32 frames, FB_RE_INIT
 # the firmware in RAM runs on the stack of the Monitor, which starts at

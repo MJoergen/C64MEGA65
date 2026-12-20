@@ -488,7 +488,7 @@ A load or a mount from the visible menu and the restore of the remembered
 files take the same way from `OPTM_RUN` on and are a few words less deep. The
 restore changes into the folder of a record before that, at the depth of its
 session (`f32_cd` in `_RMB_AUTO`): a record of 255 characters with 124 folders
-takes 926 words. The redraw of the menu after a load from the visible menu
+takes 927 words. The redraw of the menu after a load from the visible menu
 takes 729 words. The full-system simulation of the Shell (see [Testing without
 hardware](testing.md)) runs these chains with names of 255 characters in the
 scenarios `lfn_key`, `lfn_menu` and `lfn_rmb`, and `stackcheck.py` compares
