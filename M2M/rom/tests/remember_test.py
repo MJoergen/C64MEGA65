@@ -25,8 +25,12 @@ variables, and a trap behind every instruction that writes through a register
 acts like the hardware. Stubs replace SC$SESSION and SC$PRESS_IN (the
 invisible menu session and the mount code of HANDLE_MOUNTING: a script says
 for every call what the mount or load does), the key scanner (keys from a
-script), HANDLE_IO, VD_MOUNTED, the status of the CRT/ROM device,
-VD_MENGRP, CRTROM_M_GI and FB_RE_INIT.
+script; the scenarios "real keys" use the real keyboard.asm instead, and
+HANDLE_IO sets M2M$KEYBOARD from a script), HANDLE_IO, VD_MOUNTED, the
+status of the CRT/ROM device, VD_MENGRP, CRTROM_M_GI and FB_RE_INIT. The
+testbed wraps f32_cd and f32_fopen to inject other errors of the FAT32
+library. Static checks on the sources: the texts of the windows, and the
+places of the calls of RMB$INIT, RMB$RESTORE and RMB_C64_POST.
 
 Every scenario is a list of steps that a driver runs one after the other: a
 mount noted by RMB$NOTE, a Space (RMB$FORGET), a switch (RMB_C64_POST), the
@@ -72,6 +76,75 @@ JOBS = W.JOBS
 # The testbed: a driver runs the steps of a scenario from the table TB_OPS
 # (see Step below), the real code, the stubs and the hardware model
 # ---------------------------------------------------------------------------
+STUB_KEYS = r"""; the keys of the windows come from the script TB_KEYPTR
+KEYB$SCAN       INCRB
+                MOVE    TB_KEYN, R0
+                ADD     1, @R0
+                DECRB
+                RET
+KEYB$GETKEY     INCRB
+                MOVE    TB_KEYN, R0
+                ADD     1, @R0
+                MOVE    TB_IOCNT, R0            ; a wait loop calls HANDLE_IO
+                MOVE    TB_IOGK, R1             ; before every key (AGENTS.md
+                CMP     @R0, @R1                ; rule 21)
+                RBRA    _TBK_IO, !Z
+                MOVE    S_NOIO, R8
+                SYSCALL(puts, 1)
+_TBK_IO         MOVE    @R0, @R1
+                MOVE    TB_KEYPTR, R0
+                MOVE    @R0, R1
+                MOVE    @R1++, R8
+                CMP     TB_KEY_END, R8
+                RBRA    _TBK_STUCK, Z
+                MOVE    R1, @R0
+                CMP     TB_KEY_DUMP, R8
+                RBRA    _TBK_RET, !Z
+                RSUB    TB_SCRDUMP, 1
+                XOR     R8, R8
+_TBK_RET        DECRB
+                RET
+_TBK_STUCK      MOVE    S_STUCK, R8             ; a window waits for a key
+                SYSCALL(puts, 1)                ; that the script does not have
+                RSUB    TB_SCRDUMP, 1
+                MOVE    S_DONE, R8
+                SYSCALL(puts, 1)
+                SYSCALL(exit, 1)
+
+"""
+
+STUB_KEYS_VARS = """KEYB_PRESSED    .BLOCK  1
+KEYB_NEWKEYS    .BLOCK  1"""
+
+# HANDLE_IO with the real key scanner: the next state of M2M$KEYBOARD from the
+# keyboard script, and IO$CYC_MID one tick later
+REAL_KEYS_HIO = r"""                MOVE    TB_KS_PTR, R0
+                MOVE    @R0, R1
+                RBRA    _TBH_RET, Z             ; no script
+                MOVE    TB_KS_LEFT, R2
+                CMP     0, @R2
+                RBRA    _TBH_1, !Z
+                CMP     0xFFFF, @R1             ; the next pair
+                RBRA    _TBH_STUCK, Z
+                MOVE    @R1++, R3
+                MOVE    R3, R4
+                NOT     R4, R4                  ; low active
+                MOVE    M2M$KEYBOARD, R3
+                MOVE    R4, @R3
+                MOVE    @R1++, @R2
+                MOVE    R1, @R0
+_TBH_1          SUB     1, @R2
+                MOVE    IO$CYC_MID, R0
+                ADD     1, @R0
+                RBRA    _TBH_RET, 1
+_TBH_STUCK      MOVE    S_STUCK, R8
+                SYSCALL(puts, 1)
+                MOVE    S_DONE, R8
+                SYSCALL(puts, 1)
+                SYSCALL(exit, 1)
+_TBH_RET
+"""
+
 TESTBED = r"""
 #define RELEASE
 #include "{qsysdef}"
@@ -142,10 +215,12 @@ _TB_DONE        MOVE    S_DONE, R8
 TB_JUMP         .DW     0, TB_INIT, TB_REC, TB_SET, TB_MNT_S, TB_CRT_S, TB_CD
                 .DW     TB_ROOT, TB_NOTE, TB_FORGET, TB_POST, TB_RESTORE
                 .DW     TB_KEYS, TB_PRESS, TB_KBD, TB_CFG, TB_DUMP, TB_WPRE
-                .DW     TB_SDCHG, TB_POKE, TB_SCREEN, TB_TELLDUE
+                .DW     TB_SDCHG, TB_POKE, TB_SCREEN, TB_TELLDUE, TB_KSCRIPT
+                .DW     TB_KSCAN, TB_KEYCHK
 
 ; 1: a start of the core: the variables as START_SHELL leaves them
 TB_INIT         RSUB    RMB$INIT, 1
+{keyb_init}
                 XOR     R0, R0
                 MOVE    HANDLE_DEV, R1
                 MOVE    R0, @R1
@@ -253,6 +328,26 @@ _TBNC_BAD       MOVE    R8, R0
                 SYSCALL(puts, 1)
                 MOVE    R0, R8
                 DECRB
+                RET
+
+; 22: the keyboard script of the real key scanner: (keys, calls of HANDLE_IO)
+; pairs, high active, 0xFFFF at the end; 23: a scan of the main loop;
+; 24: what the next one who reads a key gets
+TB_KSCRIPT      MOVE    TB_KS_PTR, R0
+                MOVE    @R7++, @R0
+                MOVE    TB_KS_LEFT, R0
+                MOVE    0, @R0
+                RET
+TB_KSCAN        RSUB    KEYB$SCAN, 1
+                RET
+TB_KEYCHK       RSUB    KEYB$SCAN, 1
+                RSUB    KEYB$GETKEY, 1
+                MOVE    R8, R0
+                MOVE    S_KEY, R8
+                SYSCALL(puts, 1)
+                MOVE    R0, R8
+                RSUB    PRHEX, 1
+                SYSCALL(crlf, 1)
                 RET
 
 ; 21: an exit of HANDLE_MOUNTING without a mount (_HM_SDMOUNTED7)
@@ -420,7 +515,7 @@ _TBD_3          MOVE    S_R, R8
 
 ; DIRTY0..2 NOTED AUTO PRESEL HM_PRESELECT HM_KEYREAD FLD_ST FLD_DEEP SDGEN
 ; NXT0[0] NXT0[1] NXT0[3] NXT1[0] NXT1[1] NXT1[3] MNT0 MNT1 LDF1 PARSE SESS
-; FBRE CSRW VWR TOLD CFGSTART SD_CHANGED SHOW PRESSN PEND
+; FBRE CSRW VWR TOLD CFGSTART SD_CHANGED SHOW PRESSN PEND IOCNT OSM
 TB_DUMPLIST     .DW     RMB_DIRTY, 0, 0, RMB_DIRTY, 1, 0, RMB_DIRTY, 2, 0
                 .DW     RMB_NOTED, 0, 0, RMB_AUTO, 0, 0, RMB_PRESEL, 0, 1
                 .DW     HM_PRESELECT, 0, 1, HM_KEYREAD, 0, 0
@@ -431,7 +526,8 @@ TB_DUMPLIST     .DW     RMB_DIRTY, 0, 0, RMB_DIRTY, 1, 0, RMB_DIRTY, 2, 0
                 .DW     TB_PARSE, 0, 0, TB_SESS, 0, 0, TB_FBRE, 0, 0
                 .DW     TB_CSRW_SET, 0, 0, TB_VWR_SET, 0, 0, RMB_TOLD_SD, 0, 0
                 .DW     RMB_CFG_START, 0, 0, SD_CHANGED, 0, 0, TB_SHOW, 0, 0
-                .DW     TB_PRESSN, 0, 0, RMB_PEND, 0, 0, 0
+                .DW     TB_PRESSN, 0, 0, RMB_PEND, 0, 0, TB_IOCNT, 0, 0
+                .DW     M2M$CSR, 0, 1, 0
 
 ; a string as 4 hex digits per character, "-" if it is empty
 PRSTR           INCRB
@@ -595,7 +691,8 @@ SC$SESSION      INCRB
 ; fails, 5 = the write cache is dirty (HM_PRESELECT stays), 6 = the line is
 ; not selected, 7 = like 1, and the SD card changed (SD_CHANGED), 8 = like
 ; 1, but the drive is not mounted afterwards (vdrives.vhd ignores the strobe
-; while the C64 is in reset). Prints
+; while the C64 is in reset), 9 = like 3, with a call of HANDLE_IO (a key
+; can change meanwhile). Prints
 ; "@P group RMB_AUTO outcome" and the preselected name.
 SC$PRESS_IN     SYSCALL(enter, 1)
                 MOVE    R8, R0                  ; R0: group
@@ -630,7 +727,11 @@ _TBP_1          MOVE    TB_PRESSN, R3
                 RBRA    _TBP_2, !Z
                 MOVE    S_ZERO, R8
 _TBP_2          RSUB    PRSTR, 1
-                CMP     6, R5
+                CMP     9, R5                   ; 9: like 3, and time passes:
+                RBRA    _TBP_N9, !Z             ; one call of HANDLE_IO
+                RSUB    HANDLE_IO, 1
+                MOVE    3, R5
+_TBP_N9         CMP     6, R5
                 RBRA    _TBP_NOSEL, Z
                 CMP     5, R5
                 RBRA    _TBP_RET1, Z
@@ -697,41 +798,37 @@ _TBP_RET        MOVE    R8, @--SP
                 MOVE    @SP++, R8
                 RET
 
-; the keys of the windows come from the script TB_KEYPTR
-KEYB$SCAN       INCRB
-                MOVE    TB_KEYN, R0
-                ADD     1, @R0
-                DECRB
-                RET
-KEYB$GETKEY     INCRB
-                MOVE    TB_KEYN, R0
-                ADD     1, @R0
-                MOVE    TB_KEYPTR, R0
-                MOVE    @R0, R1
-                MOVE    @R1++, R8
-                CMP     TB_KEY_END, R8
-                RBRA    _TBK_STUCK, Z
-                MOVE    R1, @R0
-                CMP     TB_KEY_DUMP, R8
-                RBRA    _TBK_RET, !Z
-                RSUB    TB_SCRDUMP, 1
-                XOR     R8, R8
-_TBK_RET        DECRB
-                RET
-_TBK_STUCK      MOVE    S_STUCK, R8             ; a window waits for a key
-                SYSCALL(puts, 1)                ; that the script does not have
-                RSUB    TB_SCRDUMP, 1
-                MOVE    S_DONE, R8
-                SYSCALL(puts, 1)
-                SYSCALL(exit, 1)
-
+{keyb}
 HANDLE_IO       INCRB
                 MOVE    TB_IOCNT, R0
                 ADD     1, @R0
                 MOVE    TB_IOCNTX, R0
                 ADD     1, @R0
-                DECRB
+{hio_keys}                DECRB
                 RET
+
+; the FAT32 calls of the restore: an error code in TB_CDERR or TB_FOERR is
+; returned once instead of the real call
+f32_cd          MOVE    R0, @--SP
+                MOVE    TB_CDERR, R0
+                CMP     0, @R0
+                RBRA    _TBCD_REAL, Z
+                MOVE    @R0, R9
+                MOVE    0, @R0
+                MOVE    @SP++, R0
+                RET
+_TBCD_REAL      MOVE    @SP++, R0
+                ABRA    {real_cd}, 1
+f32_fopen       MOVE    R0, @--SP
+                MOVE    TB_FOERR, R0
+                CMP     0, @R0
+                RBRA    _TBFO_REAL, Z
+                MOVE    @R0, R10
+                MOVE    0, @R0
+                MOVE    @SP++, R0
+                RET
+_TBFO_REAL      MOVE    @SP++, R0
+                ABRA    {real_fopen}, 1
 
 ; Carry = drive R8 is mounted; R8 unchanged
 VD_MOUNTED      INCRB
@@ -816,6 +913,8 @@ S_P             .ASCII_W "\n@P"
 S_SCR           .ASCII_W "\n@SCR\n"
 S_L             .ASCII_W "@L "
 S_OSM           .ASCII_W "@OSM"
+S_KEY           .ASCII_W "\n@KEY"
+S_NOIO          .ASCII_W "\n@KEY WITHOUT HANDLE_IO\n"
 S_SESS          .ASCII_W "\n@SESSION\n"
 S_SESSEND       .ASCII_W "\n@SESSEND\n"
 S_WPRE0         .ASCII_W "\n@WPRE 0\n"
@@ -847,8 +946,7 @@ TB_OPS
 ; ----------------------------------------------------------------------------
 #include "{screen_vars}"
 #include "{remember_vars}"
-KEYB_PRESSED    .BLOCK  1
-KEYB_NEWKEYS    .BLOCK  1
+{keyb_vars}
 OPTM_ICOUNT     .BLOCK  1
 OPTM_DIRECT     .BLOCK  1
 HM_KEYREAD      .BLOCK  1
@@ -877,8 +975,13 @@ TB_CSRW_SET     .BLOCK  1
 TB_VWR_SET      .BLOCK  1
 TB_SHOW         .BLOCK  1
 TB_PRESSN       .BLOCK  1
-TB_IOCNT        .BLOCK  1                       ; ..up to here
-TB_VARS_N       .EQU    10
+TB_IOCNT        .BLOCK  1
+TB_IOGK         .BLOCK  1                       ; TB_IOCNT at the last key
+TB_CDERR        .BLOCK  1
+TB_FOERR        .BLOCK  1
+TB_KS_PTR       .BLOCK  1                       ; keyboard script (real keys)
+TB_KS_LEFT      .BLOCK  1                       ; ..up to here
+TB_VARS_N       .EQU    15
 TB_COUNTERS                                     ; sampled around RMB$NOTE
 TB_KEYN         .BLOCK  1
 TB_VWRN         .BLOCK  1
@@ -940,15 +1043,29 @@ class Env:
         self.pm, self.pq = W.sysdef_copies(work)
         cfg = re.sub(r"--[^\n]*", "", W.read(W.CONFIG))
         self.n = W.vhdl_natural(cfg, "OPTM_SIZE")
+        # the entries of the Monitor, without f32_cd and f32_fopen: the
+        # testbed wraps them to inject errors of the FAT32 library
+        mon = W.read(W.MONDEF)
+        self.real_cd = int(re.search(r"^f32_cd\s+\.EQU\s+(0x[0-9A-Fa-f]+)", mon, re.M).group(1), 16)
+        self.real_fopen = int(re.search(r"^f32_fopen\s+\.EQU\s+(0x[0-9A-Fa-f]+)", mon, re.M).group(1), 16)
+        self.mondef = os.path.join(work, "monitor_tb.def")
+        open(self.mondef, "w").write("".join(l + "\n" for l in mon.split("\n")
+                                             if not re.match(r"^(f32_cd|f32_fopen)\s", l)))
         self.env = dict(os.environ)
         self.env["PATH"] = os.path.join(os.path.expanduser("~"), ".local", "opt", "noclip", "bin") + \
             os.pathsep + self.env.get("PATH", "")
 
 
-def assemble(env, code, ops, data, name):
+def assemble(env, code, ops, data, name, real_keys=False):
     text, traps = build_code(code)
+    if real_keys:
+        text += "\n; ---- real code: keyboard ----\n" + W.read(W.KEYBOARD)
     src = TESTBED.format(
-        qsysdef=env.pq, mondef=W.MONDEF, msysdef=env.pm, osm_const=env.osm_const, globals=env.globals,
+        qsysdef=env.pq, mondef=env.mondef, msysdef=env.pm, osm_const=env.osm_const, globals=env.globals,
+        keyb="" if real_keys else STUB_KEYS, hio_keys=REAL_KEYS_HIO if real_keys else "",
+        keyb_init="                RSUB    KEYB$INIT, 1" if real_keys else "",
+        keyb_vars=('#include "%s"' % os.path.join(ROM, "keyboard_vars.asm")) if real_keys else STUB_KEYS_VARS,
+        real_cd="0x%04X" % env.real_cd, real_fopen="0x%04X" % env.real_fopen,
         win="0x%04X" % W.WIN, win_end="0x%04X" % W.WIN_END, chr="0x%04X" % W.CHR,
         atr="0x%04X" % W.ATR, cfmb="0x%04X" % W.CFMB, dx=DX, dy=DY, n=env.n,
         trap_entries=W.trap_entries(traps), code=text, ops=ops, data=data,
@@ -1076,7 +1193,7 @@ R_OK, R_NOTFOUND, R_REJECT, R_SD, R_EMPTY = 0, 1, 2, 3, 4
 A_AGAIN, A_OTHER, A_NOTNOW, A_FORGET = 0, 1, 2, 3
 # outcomes of the stub of SC$PRESS_IN
 P_LOAD, P_BROWSE, P_NONE, P_PARSEFAIL, P_DIRTY, P_NOSEL, P_LOAD_SDCHG = 1, 2, 3, 4, 5, 6, 7
-P_NOTED_EMPTY = 8
+P_NOTED_EMPTY, P_NONE_IO = 8, 9
 
 
 class Stuck(Exception):
@@ -1142,6 +1259,13 @@ class Model:
         self.sess = self.fbre = self.csrw = self.vwr = self.show = self.pressn = 0
         self.cfg = 1
         self.sdchg = 0
+        self.io = 0
+        self.osm = 0
+        self.cderr = self.foerr = 0
+        self.ks, self.ks_left = None, 0
+        if self.real:                            # KEYB$INIT
+            self.pressed, self.new = 0xFFFF, 0
+            self.typ = {0x02: [0, 0], 0x01: [0, 0]}
         self.mounted = False
         self.ad = 0
         self.direct = 0
@@ -1188,6 +1312,11 @@ class Model:
     # --- the screen ---
     def osm_off(self):
         self.csrw = 1
+        self.osm = 0
+
+    def osm_on(self):
+        self.csrw = 1
+        self.osm = 1
 
     def frame(self):
         self.vwr = 1
@@ -1228,10 +1357,62 @@ class Model:
         # every window waits for its keys with the full-screen window visible
         self.out.append("@OSM 0004 0000 %04X" % (DX << 8 | DY))
 
-    # --- the key script ---
+    # --- the keys: the script of the stubs, or the real key scanner ---
+    def hio(self):
+        self.io += 1
+        if self.real and self.ks is not None:
+            if self.ks_left == 0:
+                if not self.ks:
+                    raise Stuck()
+                self.kb, self.ks_left = self.ks.pop(0)
+            self.ks_left -= 1
+            self.cyc += 1
+
+    def scan(self):
+        """KEYB$SCAN with the repeat profile KEYB_REP_STD (0.3 s, then 38)"""
+        cur = self.kb
+        self.new |= cur & ~self.pressed & 0xFFFF
+        self.pressed = cur
+        for k in (0x02, 0x01):
+            t = self.typ[k]
+            if not cur & k:
+                t[1] = 0
+            elif t[1] == 0:
+                t[0], t[1] = self.cyc, 1
+            else:
+                interval = [0, 229, 38][min(t[1], 2)]
+                if self.cyc - t[0] >= interval:
+                    self.new |= k
+                    t[0] = self.cyc
+                    if 2 > t[1]:
+                        t[1] += 1
+
+    def getkey(self):
+        for i in range(16):
+            if self.new & (1 << i):
+                self.new &= ~(1 << i)
+                return 1 << i
+        return 0
+
+    def keys_init(self):
+        if self.real:
+            self.new = 0
+        self.hm_keyread = 1
+
+    def keys_done(self):
+        if self.real:
+            self.scan()
+            self.new = 0
+
     def key(self):
+        """one turn of a wait loop: HANDLE_IO, KEYB$SCAN, KEYB$GETKEY"""
+        if self.real:
+            self.hio()
+            self.scan()
+            return self.getkey()
         if not self.keys:
             raise Stuck()
+        self.io += 1
         k = self.keys.pop(0)
         if k == KEY_DUMP:
             self.dump_screen()
@@ -1240,11 +1421,13 @@ class Model:
 
     def tell(self, why):
         """_RMB_TELL: the text, then Space"""
-        self.hm_keyread = 1
+        self.keys_init()
+        self.keys_done()
         self.clrinner()
         self.prints(self.t["RMB_T_LONG"] if why == 1 else self.t["RMB_T_NOSAVE"])
         while self.key() != KEY_SPACE:
             pass
+        self.keys_done()
 
     def why(self, s):
         if not self.switch(s):
@@ -1278,6 +1461,7 @@ class Model:
     def tell_fs(self, w):
         self.osm_off()
         self.frame()
+        self.osm_on()
         self.tell(w)
         self.osm_off()
 
@@ -1319,8 +1503,9 @@ class Model:
         if not w:
             return
         self.tell_fs(w)
-        if not self.direct:
+        if not self.direct:                      # OPTM_SHOW, SCR$OSM_O_ON
             self.show += 1
+            self.osm_on()
 
     # --- the restore ---
     def wanted(self, s):
@@ -1383,11 +1568,17 @@ class Model:
         k = len(rec) - 1 - rec[::-1].index(0x2F)
         folder, name = rec[:k], rec[k + 1:]
         self.sd_used = True
+        if self.cderr:                           # an error of f32_cd
+            code, self.cderr = self.cderr, 0
+            return R_SD, code
         node = tree_lookup(self.root, "".join(map(chr, folder)))
         if node is None or not node["dir"]:
             return R_NOTFOUND, ERR_DIRNOTFOUND
         self.ad = node["cluster"]
         self.fld, self.fst, self.deep = list(folder), 0, 0
+        if self.foerr:                           # an error of f32_fopen
+            code, self.foerr = self.foerr, 0
+            return R_SD, code
         f = [c for c in node["children"] if not c["dir"] and up8(c["name"]) == up8("".join(map(chr, name)))]
         if not f:
             return R_NOTFOUND, ERR_FILENOTFOUND
@@ -1416,6 +1607,9 @@ class Model:
             self.group(s), self.auto, outcome[0],
             "".join("%04X" % b for b in presel) if presel else "-"))
         kind = outcome[0]
+        if kind == P_NONE_IO:                    # the user presses a key
+            self.hio()                           # while the file loads
+            kind = P_NONE
         if kind not in (P_DIRTY, P_NOSEL):
             self.frame()
             self.hm_presel = 0
@@ -1445,7 +1639,8 @@ class Model:
         """_RMB_ASK: the window, the keys, the answer"""
         mode, number, _, _, _ = self.slot(s)
         t = self.t
-        self.hm_keyread = 1
+        self.keys_init()
+        self.keys_done()
         self.osm_off()
         self.frame()
         self.fill_attr(2, COL_TTLE)
@@ -1471,6 +1666,7 @@ class Model:
         self.prints(t["RMB_T_LIST"], at=(1, 19))
         sel = 0
         self.fill_attr(19, COL_INV)
+        self.osm_on()
         while True:
             k = self.key()
             if k == KEY_RETURN:
@@ -1483,6 +1679,7 @@ class Model:
                 self.fill_attr(19 + sel, COL_STD)
                 self.fill_attr(19 + new, COL_INV)
                 sel = new
+        self.keys_done()
         self.osm_off()
         return sel
 
@@ -1492,7 +1689,7 @@ class Model:
                              self.nxt[0], self.nxt[1], self.nxt[3], self.nxt[4], self.nxt[5], self.nxt[7],
                              self.mnt[0], self.mnt[1], self.ldf, self.parse, self.sess, self.fbre,
                              self.csrw, self.vwr, self.told, self.cfgstart, self.sdchg, self.show,
-                             self.pressn, self.pend]
+                             self.pressn, self.pend, self.io, self.osm]
         self.out.append("@S " + " ".join("%04X" % (v & 0xFFFF) for v in vals))
         self.out.append("@F " + ("".join("%04X" % b for b in self.fld) if self.fld else "-"))
         for r in self.rec:
@@ -1504,11 +1701,15 @@ class Model:
 # in the model
 # ---------------------------------------------------------------------------
 class Scenario:
-    def __init__(self, name, c, texts, root, sd_ok=True):
+    def __init__(self, name, c, texts, root, sd_ok=True, real_keys=False):
         self.name, self.c = name, c
+        self.real_keys = real_keys
         self.ops, self.data = [], []
         self.m = Model(c, texts, root, sd_ok)
+        self.m.real = real_keys
         self.m.kbd = 0xFFFF
+        self.m.kb = 0
+        self.m.cyc = 0
         self.m.keys, self.m.script = [], []
         self.m.sd_err = 0xEE10
         self.stuck = False
@@ -1635,6 +1836,27 @@ class Scenario:
     def kbd(self, val):
         self._op(14, val)
         self.m.kbd = val
+        self.m.kb = ~val & 0xFFFF
+
+    def kscript(self, pairs):
+        """the real key scanner: (keys held, for so many calls of HANDLE_IO)"""
+        words = []
+        for k, n in pairs:
+            words += [k, n]
+        lab = self._label(words + [0xFFFF])
+        self._op(22, lab)
+        self.m.ks, self.m.ks_left = [tuple(p) for p in pairs], 0
+
+    def kscan(self):
+        self._op(23)
+        self.m.scan()
+
+    def keychk(self):
+        """what the next reader of a key gets after a window"""
+        self._op(24)
+        if not self.stuck:
+            self.m.scan()
+            self.m.out.append("@KEY %04X" % self.m.getkey())
 
     def cfg(self, val):
         self._op(15, val)
@@ -1675,7 +1897,7 @@ class Scenario:
 def run(env, code, sc, img, name):
     """Assemble and run a scenario. Returns the trace or (None, error)."""
     ops, data = sc.program()
-    folder, err = assemble(env, code, ops, data, name)
+    folder, err = assemble(env, code, ops, data, name, sc.real_keys)
     if err:
         return None, err
     log = os.path.join(folder, "sd.log")
@@ -1683,7 +1905,7 @@ def run(env, code, sc, img, name):
     e["QNICE_SD_LOG"] = log
     try:
         r = subprocess.run([W.EMU, "-a", img, "-b", "0x8000", W.MON, os.path.join(folder, "tb.out")],
-                           stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=600,
+                           stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=120,
                            errors="replace", env=e, cwd=folder)
     except subprocess.TimeoutExpired:
         return None, "emulator timeout"
@@ -2104,6 +2326,28 @@ def scenarios(c, texts, root):
     sc.dump()
     out.append(sc)
 
+    # --- errors of the FAT32 library other than "not found" ---
+    sc = S("restore: f32_cd fails with another error, then works")
+    base(sc)
+    sc.rec(0, "/c64/games/Foo.d64")
+    sc.switch_bit(0, 1)
+    sc.poke("TB_CDERR", 0xEE17, "cderr")
+    sc.press([(P_LOAD,)])
+    sc.keys([KEY_DUMP, KEY_RETURN])             # "SD card (error EE17)", again
+    sc.restore()
+    sc.dump()
+    out.append(sc)
+
+    sc = S("restore: f32_fopen fails with another error")
+    base(sc)
+    sc.rec(2, "/c64/carts/Good.crt")
+    sc.switch_bit(2, 1)
+    sc.poke("TB_FOERR", 0xEE18, "foerr")
+    sc.keys([KEY_DUMP, KEY_RUNSTOP])
+    sc.restore()
+    sc.dump()
+    out.append(sc)
+
     # --- WARN_PRE: no window while the restore loads ---
     sc = S("WARN_PRE: REU and Simulate cartridge, no .crt loaded")
     base(sc)
@@ -2117,7 +2361,72 @@ def scenarios(c, texts, root):
     sc.wpre(1)                                  # the user: window, Space
     sc.m.hm_keyread = 1
     sc.m.vwr = sc.m.csrw = 1
+    sc.m.io += 1
     sc.dump()
+    out.append(sc)
+
+    # --- the real key scanner (keyboard.asm): a key that is held when a
+    # window opens or closes is no new key ---
+    R = lambda name: Scenario(name, c, texts, root, real_keys=True)   # noqa: E731
+    for title, held, ks, press, rec in [
+        ("Return", KEY_RETURN, [(KEY_RETURN, 5), (0, 5), (KEY_DOWN, 2), (0, 2), (KEY_DOWN, 2), (0, 2),
+                                (KEY_RETURN, 2)], [], "/c64/games/Nofile.d64"),
+        # Run/Stop held at the start skips the restore: here it goes down
+        # while the file loads (outcome 9 calls HANDLE_IO once)
+        ("Run/Stop", 0, [(KEY_RUNSTOP, 5), (0, 3), (KEY_DOWN, 1), (0, 1), (KEY_DOWN, 1), (0, 1),
+                         (KEY_DOWN, 1), (0, 1), (KEY_RETURN, 1)], [(P_NONE_IO,)], "/c64/games/Foo.d64"),
+        ("Cursor down", KEY_DOWN, [(KEY_DOWN, 3), (0, 3), (KEY_RETURN, 2)], [(P_NONE,), (P_LOAD,)],
+         "/c64/games/Foo.d64"),
+    ]:
+        sc = R("real keys: %s held when the window of the restore opens" % title)
+        base(sc)
+        sc.rec(0, rec)
+        sc.switch_bit(0, 1)
+        sc.kbd(0xFFFF)
+        sc.kscan()                              # the main loop: no key
+        sc.kbd(0xFFFF & ~held)                  # pressed and held
+        sc.kscript(ks)
+        sc.press(press)
+        sc.restore()
+        sc.dump()
+        sc.keychk()
+        out.append(sc)
+
+    sc = R("real keys: Space held when the small window opens")
+    base(sc)
+    sc.switch_bit(0, 1)
+    sc.mounted(0, 1)                            # filled, no record: window
+    sc.kbd(0xFFFF)
+    sc.kscan()
+    sc.kbd(0xFFFF & ~KEY_SPACE)
+    sc.kscript([(KEY_SPACE, 3), (0, 3), (KEY_RETURN, 2), (0, 2), (KEY_SPACE, 2)])
+    sc.post(0, 1)
+    sc.dump()
+    sc.keychk()
+    out.append(sc)
+
+    sc = R("real keys: a second key held when the window of the restore closes")
+    base(sc)
+    sc.rec(0, "/c64/games/Nofile.d64")
+    sc.switch_bit(0, 1)
+    sc.kbd(0xFFFF)
+    sc.kscan()
+    sc.kscript([(0, 2), (KEY_DOWN, 1), (0, 1), (KEY_DOWN, 1), (0, 1), (KEY_RETURN | KEY_SPACE, 2)])
+    sc.restore()                                # Not now with Return, and
+    sc.dump()                                   # Space does not reach the next
+    sc.keychk()                                 # reader
+    out.append(sc)
+
+    sc = R("real keys: a second key held when the small window closes")
+    base(sc)
+    sc.switch_bit(0, 1)
+    sc.mounted(0, 1)
+    sc.kbd(0xFFFF)
+    sc.kscan()
+    sc.kscript([(0, 2), (KEY_SPACE | KEY_RUNSTOP, 2)])
+    sc.post(0, 1)
+    sc.dump()
+    sc.keychk()
     out.append(sc)
     return out
 
@@ -2463,6 +2772,28 @@ MUTANTS = [
      "_RMBK_W1        CMP     0x7777, R6"),
     ("ask_no_title_color", "remember", "RSUB    WARN$OPEN, 1            ; frame and title line",
      "RSUB    FRAME_FULLSCR, 1"),
+    ("tell_no_handle_io", "remember", "_RMBTL_KEY      RSUB    HANDLE_IO, 1", "_RMBTL_KEY      MOVE    R0, R0"),
+    ("ask_no_handle_io", "remember", "_RMBK_KEY       RSUB    HANDLE_IO, 1", "_RMBK_KEY       MOVE    R0, R0"),
+    ("tell_no_keys_done_at_open", "remember", "_RMB_TELL       SYSCALL(enter, 1)" + I +
+     "RSUB    _WARN_KEYS_INIT, 1      ; also sets HM_KEYREAD" + I +
+     "RSUB    _WARN_KEYS_DONE, 1      ; a held key is no new key",
+     "_RMB_TELL       SYSCALL(enter, 1)" + I + "RSUB    _WARN_KEYS_INIT, 1      ; also sets HM_KEYREAD"),
+    ("ask_no_keys_done_at_open", "remember", "MOVE    R10, R5                 ; R5: error code" + I +
+     "RSUB    _WARN_KEYS_INIT, 1      ; also sets HM_KEYREAD" + I +
+     "RSUB    _WARN_KEYS_DONE, 1      ; a held key is no new key",
+     "MOVE    R10, R5                 ; R5: error code" + I + "RSUB    _WARN_KEYS_INIT, 1      ; also sets HM_KEYREAD"),
+    ("tell_no_keys_done_at_close", "remember", "RBRA    _RMBTL_KEY, !Z" + I + "RSUB    _WARN_KEYS_DONE, 1",
+     "RBRA    _RMBTL_KEY, !Z"),
+    ("ask_no_keys_done_at_close", "remember", "_RMBK_DONE      RSUB    _WARN_KEYS_DONE, 1",
+     "_RMBK_DONE      MOVE    R0, R0"),
+    ("ask_not_visible", "remember", "RSUB    _RMB_MARK, 1" + I + "RSUB    SCR$OSM_M_ON, 1",
+     "RSUB    _RMB_MARK, 1"),
+    ("ask_not_hidden", "remember", "_RMBK_DONE      RSUB    _WARN_KEYS_DONE, 1" + I + "RSUB    SCR$OSM_OFF, 1",
+     "_RMBK_DONE      RSUB    _WARN_KEYS_DONE, 1"),
+    ("auto_cd_error_not_found", "remember", "RBRA    _RMBA_NF, Z" + I + "RBRA    _RMBA_SD, 1\n_RMBA_CDOK",
+     "RBRA    _RMBA_NF, Z" + I + "RBRA    _RMBA_NF, 1\n_RMBA_CDOK"),
+    ("auto_fopen_error_not_found", "remember", "RBRA    _RMBA_NF, Z" + I + "RBRA    _RMBA_SD, 1\n_RMBA_OPEN",
+     "RBRA    _RMBA_NF, Z" + I + "RBRA    _RMBA_NF, 1\n_RMBA_OPEN"),
     ("path_40_per_line", "remember", "SUB     4, R3                   ; R3: characters per line",
      "SUB     5, R3                   ; R3: characters per line"),
     ("path_6_lines", "remember", "RMB_PATH_LINES  .EQU 7", "RMB_PATH_LINES  .EQU 6"),
