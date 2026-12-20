@@ -744,10 +744,12 @@ the core (`RMB_SLOT_TEXT`).
 | `RMB_R_SD` | any other error of the FAT32 library, also when the card does not mount | The SD card cannot be read (error `<code>`). The code is in hex. |
 | `RMB_R_EMPTY` | the file was accepted, but the slot is still empty afterwards | The file was found but could not be used. |
 
-`RMB_R_EMPTY` covers what the checks cannot see, for example a `.crt` that the
+`RMB_R_EMPTY` covers what the checks cannot see. One case is a `.crt` that the
 parser rejects. There `HANDLE_MOUNTING` first shows its own message and opens
 the file browser, as after a manual load of such a file. When the user leaves
-the browser and the slot is still empty, the window follows.
+the browser and the slot is still empty, the window follows. The other case is
+a mount while somebody holds the reset button: `vdrives.vhd` ignores the strobe,
+and the drive stays empty.
 
 "Try again" runs the same attempt once more. "Select another file" opens the
 file browser of the menu line, as a manual mount or load; if the slot is still
