@@ -735,8 +735,6 @@ _RMBT_ASK       MOVE    R7, R8
                 ; another file: a manual load in the file browser of the
                 ; menu line, with the warning windows; if the slot is still
                 ; empty afterwards, the window comes back
-                MOVE    RMB_NOTED, R0
-                MOVE    0, @R0
                 MOVE    R6, R8
                 RSUB    SC$PRESS_IN, 1
                 MOVE    R7, R8
@@ -910,8 +908,11 @@ _RMBA_RET       MOVE    R8, @--SP
                 MOVE    @SP++, R8
                 RET
 
-; Did the last mount or load fill this slot? RMB$NOTE was called for it and
-; the slot is filled now (a .crt whose parser failed is not).
+; Did the last mount or load fill this slot? RMB$NOTE was called for it, and
+; the slot is filled now: vdrives.vhd ignores the strobe of a mount while the
+; C64 is in reset (the reset button was pressed meanwhile), and then the drive
+; is empty after the note. A note of an earlier attempt of the same slot that
+; is left in RMB_NOTED does no harm: that slot is still empty.
 ; Input:  R8: slot
 ; Output: Carry=1: yes; all registers stay unchanged
 _RMB_DONE       SYSCALL(enter, 1)
