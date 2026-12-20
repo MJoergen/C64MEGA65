@@ -353,9 +353,10 @@ _HLP_START      MOVE    OPTM_START, R8
                 ; a) If SAVE_SETTINGS (config.vhd) is true and the file CFG_FILE
                 ;    exists, is exactly OPTM_SIZE + OPTM_FLAGS + RMB_CFG_BYTES
                 ;    bytes in size and its first byte is not 0xFF, then each
-                ;    byte of the file that is 1 represents a set bit (byte 0 =
-                ;    bit 0): first the menu items, then the invisible settings.
-                ;    The records of the remembered files follow (RMB$READ).
+                ;    byte of the file that is 1 represents a set bit (byte 0
+                ;    = bit 0): first the menu items, then the invisible
+                ;    settings. The records of the remembered files follow
+                ;    (RMB$READ).
                 ;
                 ; b) Otherwise we use the standard selectors (OPTM_G_STDSEL in
                 ;    config.vhd); all invisible settings are 0.

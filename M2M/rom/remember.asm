@@ -1084,7 +1084,7 @@ _RMBFD_RET      MOVE    R2, @--SP
 ; Is the switch of a slot on?
 ; Input: R8: slot; Output: Carry=1: yes; all registers stay unchanged
 _RMB_SWITCH     SYSCALL(enter, 1)
-                RSUB    RMB_SLOT, 1             ; R10: menu index of the switch
+                RSUB    RMB_SLOT, 1             ; R10: menu line of the switch
                 MOVE    R10, R8
                 RSUB    M2M$GET_SETTING, 1      ; R9: 1 = on
                 MOVE    R9, @--SP
@@ -1155,7 +1155,8 @@ _RMB_RET_C1     OR      0x0004, SR              ; set Carry
 ; SYSCALL(puts, 1). A line has at most 42 characters.
 ;STRROM_BEGIN
 RMB_T_INTRO1    .ASCII_W "\n\n The core remembers this "
-RMB_T_INTRO2    .ASCII_W " it when it starts, but this time\n it did not work:\n\n"
+RMB_T_INTRO2    .ASCII_P " it when it starts, but this time\n"
+                .ASCII_W " it did not work:\n\n"
 RMB_T_NOTFOUND  .ASCII_W " The file was not found."
 RMB_T_EMPTY     .ASCII_W " The file was found but could not be used."
 RMB_T_SD1       .ASCII_W " The SD card cannot be read (error "
