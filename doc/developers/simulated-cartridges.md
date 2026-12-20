@@ -507,6 +507,10 @@ In "Simulate cartridge" mode:
 Without the reset, `cartridge.vhd` would keep its state: an EasyFlash, for
 example, would still show its RAM at `$DF00`.
 
+Space also makes the core forget the `.crt` if "Cartridge (CRT)" of "Advanced
+Settings" remembers it, but only if the cartridge really is unloaded afterwards
+([The on-screen menu](menu.md), section "Remembered files").
+
 In "Use hardware slot" mode the C64 does not see the simulated cartridge, so
 the Shell only unloads it and does not reset. Switching back to "Simulate
 cartridge" resets the C64 anyway (`OSM_SEL_POST`).
@@ -541,7 +545,10 @@ until the next soft reset. Types 0, 15 and 17 set EXROM and GAME in every
 clock cycle and come back when the hard reset is over. An 8K or 16K cartridge
 is then too late for the Kernal's test for `CBM80`, but an Ultimax cartridge
 of type 0 comes back under the running Kernal. After a long press the Shell
-starts again and unloads the cartridge.
+starts again and unloads the cartridge (`CRTROM_INIT`). With "Cartridge (CRT)"
+of "Advanced Settings" on, it loads the same file again at the end of its start,
+and the cartridge starts with the reset of that load ([The on-screen
+menu](menu.md), section "Remembered files").
 
 ## Loading a .prg file
 
@@ -560,6 +567,9 @@ the `PRG:` line of the menu is the first manually loadable "CRT/ROM" in
    leaves (`$2B-$32`, `$AE/$AF`, device 8 in `$BA`), and `keyboard.vhd` types
    `RUN` and Return. The start of BASIC is always `$0801`, so a machine
    language program without a BASIC line does not start by itself.
+
+The core never remembers a `.prg`: the line `PRG:` is no slot of the
+[remembered files](menu.md#remembered-files).
 
 ## Adding a cartridge type
 
