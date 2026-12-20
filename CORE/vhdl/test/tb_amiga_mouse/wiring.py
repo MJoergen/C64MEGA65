@@ -8,9 +8,10 @@
 # GHDL (shells are the real entity declarations with empty architectures):
 #   * the four board files analyze and elaborate against shells of the entities they instantiate
 #   * differential analysis against the base commit of framework.vhd, qnice_wrapper.vhd and the board
-#     files, with a stub of the Xilinx library xpm that declares xpm_cdc_array_single, so that GHDL
-#     checks the port maps of the clock domain crossings including the widths of the actuals: no
-#     diagnostic that the base does not show, apart from "not found" for missing entities
+#     files, with a stub of the Xilinx library xpm that declares xpm_cdc_array_single and
+#     xpm_cdc_single, so that GHDL checks the port maps of the clock domain crossings including the
+#     widths of the actuals: no diagnostic that the base does not show, apart from "not found" for
+#     missing entities
 # Static checks (what GHDL cannot see):
 #   * i_qnice2main: src_in and dest_out slices match, are contiguous from 0 and add up to WIDTH; each
 #     source keeps the destination of the base commit, except the paddle values, which are gone
@@ -92,6 +93,20 @@ package vcomponents is
          src_in   : in  std_logic_vector(WIDTH - 1 downto 0)
       );
    end component xpm_cdc_array_single;
+   component xpm_cdc_single is
+      generic (
+         DEST_SYNC_FF   : integer := 4;
+         INIT_SYNC_FF   : integer := 0;
+         SIM_ASSERT_CHK : integer := 0;
+         SRC_INPUT_REG  : integer := 1
+      );
+      port (
+         dest_out : out std_logic;
+         dest_clk : in  std_logic;
+         src_clk  : in  std_logic;
+         src_in   : in  std_logic
+      );
+   end component xpm_cdc_single;
 end package vcomponents;
 """
 IDX = None

@@ -82,6 +82,20 @@ package vcomponents is
          src_in   : in  std_logic_vector(WIDTH - 1 downto 0)
       );
    end component xpm_cdc_array_single;
+   component xpm_cdc_single is
+      generic (
+         DEST_SYNC_FF   : integer := 4;
+         INIT_SYNC_FF   : integer := 0;
+         SIM_ASSERT_CHK : integer := 0;
+         SRC_INPUT_REG  : integer := 1
+      );
+      port (
+         dest_out : out std_logic;
+         dest_clk : in  std_logic;
+         src_clk  : in  std_logic;
+         src_in   : in  std_logic
+      );
+   end component xpm_cdc_single;
 end package vcomponents;
 """
 
@@ -418,10 +432,17 @@ def static_checks(tree, base):
         return collections.Counter(" ".join(l.split()).rstrip(",").rstrip() for l in strip_comments(text).splitlines()
                                    if re.search(rf"\b{nm}\b", l, re.I))
     drv = []
+    fw_in = {p.lower() for p in re.findall(r"^\s*(\w+)\s*:\s*in\b", strip_comments(base["framework"]), re.M | re.I)}
     for nm in sorted(names):
         lb, ln = lines_of(base["framework"], nm), lines_of(fw, nm)
-        if lb != ln:
-            diff = sorted((ln - lb).elements()) or sorted((lb - ln).elements())
+        added, removed = ln - lb, lb - ln
+        # a new association that only reads an input port of framework (the clock of a new instance, for
+        # example) cannot change what reaches i_joy_debouncer
+        if nm.lower() in fw_in:
+            added = collections.Counter({l: n for l, n in added.items()
+                                         if not re.fullmatch(rf"\w+ => {nm}", l, re.I)})
+        if added or removed:
+            diff = sorted(added.elements()) or sorted(removed.elements())
             drv.append(f"framework.vhd: the lines that name {nm} differ from the base commit: {diff[0]!r}")
     ports = [p for p in names if re.search(rf"^\s*{p}\s*:\s*in\b", strip_comments(base["framework"]), re.M | re.I)]
     for b in BOARDS:
