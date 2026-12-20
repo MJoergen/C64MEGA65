@@ -21,6 +21,10 @@
 --   * in a window that the reset button started, reset_hard_core_i equals
 --     "not hard_reset_n", which is the wiring of the base commit
 -- Coverage counters make sure that the interesting cases happened.
+-- The QNICE clock of the units under test is tied to '0': the pieces of the
+-- reset logic run on clk_main_i, and a piece that is moved to another clock
+-- stops here. tb_drive_reset cannot see that, because its QNICE clock is
+-- faster than the core clock.
 --
 -- Prints "TB: RESULT PASS" or "TB: RESULT FAIL".
 --

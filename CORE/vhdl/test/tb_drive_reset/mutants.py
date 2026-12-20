@@ -10,7 +10,8 @@ parts of run.sh that failed and the first error, or "SURVIVED". A text that is n
 once stops the runner: the mutant needs an update.
 Environment: JOBS (mutants in parallel, default 2), RUN_JOBS (simulations of each run of run.sh,
 default 3), GHDL, NVC.
-Ends with "RESULT: PASS" (exit status 0) or "RESULT: FAIL" (exit status 1). About 6 minutes.
+Ends with "RESULT: PASS" (exit status 0) or "RESULT: FAIL" (exit status 1). About 4 minutes with
+JOBS=3 and RUN_JOBS=2.
 
 done by sy2002 in 2026 and licensed under GPL v3
 """
@@ -80,6 +81,14 @@ MUTANTS = {
 }
 
 
+# Mutants that cannot change the behavior: they run, and a pass is not counted as a survivor
+EQUIVALENT = {
+    "power_on_one": "hard_reset_n powers on as '1', so the first clock edge sets drive_hard_reset to "
+                    "drive_hard_reset_i or clears it, and before that edge reset_hard_core_i is "
+                    "masked by hard_reset_n; the power-on value of drive_hard_reset is never visible",
+}
+
+
 def run_quick(main, mega):
     env = dict(os.environ, MAIN_VHD=main, MEGA65_VHD=mega, JOBS=RUN_JOBS)
     r = subprocess.run(["bash", os.path.join(HERE, "run.sh"), "quick"], env=env, capture_output=True,
@@ -91,8 +100,10 @@ def verdict(out):
     m = re.search(r"^RESULT: (PASS|FAIL.*)$", out, re.M)
     if not m:
         return "NO RESULT", ""
-    first = next((l.strip() for l in out.splitlines() if "TB_ERROR" in l or l.strip().startswith(">")
-                  or l.strip().startswith("i_main:")), "")
+    lines = [l.strip() for l in out.splitlines()]
+    first = next((l for l in lines if "TB_ERROR" in l), "") or \
+            next((l for l in lines if l.startswith("i_main:") and "(expected" in l), "") or \
+            next((l for l in lines if l.startswith(">")), "")
     first = re.sub(r"^.*?TB_ERROR", "TB_ERROR", first)
     return m.group(1), first[:150]
 
@@ -134,10 +145,14 @@ def main():
             elif res.startswith("FAIL"):
                 parts = res[len("FAIL:"):].strip()
                 print(f"{name:24s} killed by {parts}; {first}")
+            elif res == "PASS" and name in EQUIVALENT:
+                print(f"{name:24s} EQUIVALENT: {EQUIVALENT[name]}")
             else:
                 print(f"{name:24s} SURVIVED ({res})")
                 survivors.append(name)
-    print(f"survivors: {' '.join(survivors) if survivors else 'none'}")
+    eq = [n for n in names if n in EQUIVALENT]
+    print(f"survivors: {' '.join(survivors) if survivors else 'none'}" +
+          (f" (documented equivalents: {' '.join(eq)})" if eq else ""))
     if survivors or broken:
         print("RESULT: FAIL")
         sys.exit(1)
