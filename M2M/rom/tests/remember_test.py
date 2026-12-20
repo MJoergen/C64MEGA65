@@ -29,13 +29,14 @@ script; the scenarios "real keys" use the real keyboard.asm instead, and
 HANDLE_IO sets M2M$KEYBOARD from a script), HANDLE_IO, VD_MOUNTED, the
 status of the CRT/ROM device, VD_MENGRP, CRTROM_M_GI and FB_RE_INIT. The
 testbed wraps f32_cd and f32_fopen to inject other errors of the FAT32
-library. Static checks on the sources: the texts of the windows, and the
+library, and f32_fwrite to see what RMB$WRITE saves. Static checks on the sources: the texts of the windows, and the
 places of the calls of RMB$INIT, RMB$RESTORE and RMB_C64_POST.
 
 Every scenario is a list of steps that a driver runs one after the other: a
 mount noted by RMB$NOTE, a Space (RMB$FORGET), a switch (RMB_C64_POST), the
-restore (RMB$RESTORE) with keys for its window, and dumps of the state (the
-records, the dirty flags, the path of the folder, VD_NXT_INFO, the counters
+restore (RMB$RESTORE) with keys for its window, a save (RMB$DIRTY, RMB$WRITE,
+RMB$SAVED), and dumps of the state (the records, also the memory behind their
+zero, the dirty flags, the path of the folder, VD_NXT_INFO, the counters
 of sessions, calls of FB_RE_INIT and writes to M2M$CSR) and of the screen. An
 independent model in Python computes the expected trace. The SD card log of
 the emulator (QNICE_SD_LOG) shows that nothing reads the card when nothing is
@@ -221,7 +222,7 @@ TB_JUMP         .DW     0, TB_INIT, TB_REC, TB_SET, TB_MNT_S, TB_CRT_S, TB_CD
                 .DW     TB_ROOT, TB_NOTE, TB_FORGET, TB_POST, TB_RESTORE
                 .DW     TB_KEYS, TB_PRESS, TB_KBD, TB_CFG, TB_DUMP, TB_WPRE
                 .DW     TB_SDCHG, TB_POKE, TB_SCREEN, TB_TELLDUE, TB_KSCRIPT
-                .DW     TB_KSCAN, TB_KEYCHK
+                .DW     TB_KSCAN, TB_KEYCHK, TB_SAVEOP, TB_RAWREC
 
 ; 1: a start of the core: the variables as START_SHELL leaves them
 TB_INIT         RSUB    RMB$INIT, 1
@@ -445,6 +446,76 @@ TB_POKE         MOVE    @R7++, R0
 
 ; 20: the screen right now
 TB_SCREEN       RSUB    TB_SCRDUMP, 1
+                RET
+
+; 25: a save as ROSM_SAVE does it: RMB$DIRTY, RMB$WRITE (f32_fwrite writes
+; into TB_WBUF), RMB$SAVED. Prints the Carry of RMB$DIRTY, the number of
+; bytes, and per record the number of bytes that are not zero behind its
+; first zero byte and the bytes up to it
+TB_SAVEOP       MOVE    TB_WCNT, R0
+                MOVE    0, @R0
+                RSUB    TB_REGS_IN, 1
+                RSUB    RMB$DIRTY, 1
+                MOVE    SR, R3                  ; R3: the Carry
+                RSUB    TB_REGS_OUT, 1
+                MOVE    S_SAVE, R8
+                SYSCALL(puts, 1)
+                MOVE    R3, R8
+                SHR     2, R8
+                AND     1, R8
+                RSUB    PRHEX, 1
+                MOVE    0x1234, R8              ; the file handle
+                RSUB    TB_REGS_IN, 1
+                RSUB    RMB$WRITE, 1
+                RSUB    TB_REGS_OUT, 1
+                MOVE    TB_WCNT, R8
+                MOVE    @R8, R8
+                RSUB    PRHEX, 1
+                SYSCALL(crlf, 1)
+                MOVE    TB_WBUF, R2             ; R2: the record
+                MOVE    3, R3                   ; R3: records left
+_TBSV_REC       XOR     R5, R5                  ; R5: 1 = behind the zero
+                XOR     R1, R1                  ; R1: bytes not zero there
+                MOVE    R2, R4
+                MOVE    256, R0
+_TBSV_B         CMP     0, @R4++
+                RBRA    _TBSV_NZ, !Z
+                MOVE    1, R5
+                RBRA    _TBSV_N, 1
+_TBSV_NZ        CMP     0, R5
+                RBRA    _TBSV_N, Z
+                ADD     1, R1
+_TBSV_N         SUB     1, R0
+                RBRA    _TBSV_B, !Z
+                MOVE    S_W, R8
+                SYSCALL(puts, 1)
+                MOVE    R1, R8
+                RSUB    PRHEX, 1
+                MOVE    S_BLANK, R8
+                SYSCALL(puts, 1)
+                MOVE    R2, R8
+                RSUB    PRSTR, 1
+                MOVE    R4, R2
+                SUB     1, R3
+                RBRA    _TBSV_REC, !Z
+                RSUB    TB_REGS_IN, 1
+                RSUB    RMB$SAVED, 1
+                RSUB    TB_REGS_OUT, 1
+                RET
+
+; 26: slot: the first 24 words of its record as they are in the memory, also
+; behind a zero
+TB_RAWREC       MOVE    S_RAW, R8
+                SYSCALL(puts, 1)
+                MOVE    @R7++, R8
+                RSUB    _RMB_REC, 1
+                MOVE    R8, R0
+                MOVE    24, R1
+_TBRW_1         MOVE    @R0++, R8
+                RSUB    PRHEX, 1
+                SUB     1, R1
+                RBRA    _TBRW_1, !Z
+                SYSCALL(crlf, 1)
                 RET
 
 ; The register contract: R8..R12 and the register bank stay as they are
@@ -697,7 +768,8 @@ SC$SESSION      INCRB
 ; not selected, 7 = like 1, and the SD card changed (SD_CHANGED), 8 = like
 ; 1, but the drive is not mounted afterwards (vdrives.vhd ignores the strobe
 ; while the C64 is in reset), 9 = like 3, with a call of HANDLE_IO (a key
-; can change meanwhile). Prints
+; can change meanwhile), 10 = like 2, but the drive is not mounted
+; afterwards or the parser of the .crt fails after the note. Prints
 ; "@P group RMB_AUTO outcome" and the preselected name.
 SC$PRESS_IN     SYSCALL(enter, 1)
                 MOVE    R8, R0                  ; R0: group
@@ -748,8 +820,10 @@ _TBP_N9         CMP     6, R5
                 CMP     4, R5
                 RBRA    _TBP_PARSE, Z
                 CMP     2, R5
+                RBRA    _TBP_BRW, Z
+                CMP     10, R5
                 RBRA    _TBP_LOAD, !Z
-                MOVE    @R4++, R9               ; 2: the folder of the file
+_TBP_BRW        MOVE    @R4++, R9               ; 2: the folder of the file
                 RSUB    RMB$CD_PATH, 1          ; browser and the name
                 MOVE    @R4++, R6
                 MOVE    TB_PRESSPTR, R3
@@ -766,6 +840,8 @@ _TBP_LOAD1      MOVE    R1, R8                  ; the load worked
                 RBRA    _TBP_CRT, !Z
                 CMP     8, R5                   ; 8: vdrives.vhd ignored the
                 RBRA    _TBP_NXT, Z             ; strobe (C64 in reset)
+                CMP     10, R5
+                RBRA    _TBP_NXT, Z
                 MOVE    TB_MNT, R3              ; a drive: mounted, and
                 ADD     R1, R3                  ; VD_NXT_INFO as HANDLE_MOUNTING
                 MOVE    1, @R3                  ; writes it
@@ -782,7 +858,9 @@ _TBP_NXT        MOVE    R1, R3
                 MOVE    FB_STACK, R4
                 MOVE    @R4, @R3
                 RBRA    _TBP_RET1, 1
-_TBP_CRT        MOVE    CRTROM_MAN_LDF, R3      ; the .crt is loaded
+_TBP_CRT        CMP     10, R5                  ; 10: the parser fails
+                RBRA    _TBP_PARSE, Z
+                MOVE    CRTROM_MAN_LDF, R3      ; the .crt is loaded
                 ADD     R1, R3
                 MOVE    1, @R3
                 MOVE    TB_PARSE, R3
@@ -834,6 +912,19 @@ f32_fopen       MOVE    R0, @--SP
                 RET
 _TBFO_REAL      MOVE    @SP++, R0
                 ABRA    {real_fopen}, 1
+
+; f32_fwrite of RMB$WRITE: the bytes go into TB_WBUF
+f32_fwrite      INCRB
+                MOVE    TB_WCNT, R0
+                MOVE    @R0, R1
+                ADD     1, @R0
+                CMP     TB_WBUF_N, R1
+                RBRA    _TBFW_RET, !N
+                ADD     TB_WBUF, R1
+                MOVE    R9, @R1
+_TBFW_RET       XOR     R9, R9                  ; no error
+                DECRB
+                RET
 
 ; Carry = drive R8 is mounted; R8 unchanged
 VD_MOUNTED      INCRB
@@ -931,6 +1022,9 @@ S_STUCK         .ASCII_W "\n@STUCK\n"
 S_FATAL         .ASCII_W "\n@FATAL"
 S_BADW          .ASCII_W "\n@BADWRITE\n"
 S_EMPTY         .ASCII_W "-"
+S_SAVE          .ASCII_W "\n@SAVE"
+S_W             .ASCII_W "@W"
+S_RAW           .ASCII_W "\n@RAW"
 S_ZERO          .DW     0
 S_BLANK         .ASCII_W " "
 
@@ -996,6 +1090,9 @@ TB_CNT_SAVE     .BLOCK  4
 HANDLE_DEV      .BLOCK  FAT32$DEV_STRUCT_SIZE
 CONFIG_FILE     .BLOCK  FAT32$FDH_STRUCT_SIZE
 _DIRBR_FH       .BLOCK  FAT32$FDH_STRUCT_SIZE
+TB_WCNT         .BLOCK  1
+TB_WBUF_N       .EQU    768
+TB_WBUF         .BLOCK  768
 TB_END          .BLOCK  1
 """
 
@@ -1055,7 +1152,7 @@ class Env:
         self.real_fopen = int(re.search(r"^f32_fopen\s+\.EQU\s+(0x[0-9A-Fa-f]+)", mon, re.M).group(1), 16)
         self.mondef = os.path.join(work, "monitor_tb.def")
         open(self.mondef, "w").write("".join(l + "\n" for l in mon.split("\n")
-                                             if not re.match(r"^(f32_cd|f32_fopen)\s", l)))
+                                             if not re.match(r"^(f32_cd|f32_fopen|f32_fwrite)\s", l)))
         self.env = dict(os.environ)
         self.env["PATH"] = os.path.join(os.path.expanduser("~"), ".local", "opt", "noclip", "bin") + \
             os.pathsep + self.env.get("PATH", "")
@@ -1199,7 +1296,7 @@ R_OK, R_NOTFOUND, R_REJECT, R_SD, R_EMPTY = 0, 1, 2, 3, 4
 A_AGAIN, A_OTHER, A_NOTNOW, A_FORGET = 0, 1, 2, 3
 # outcomes of the stub of SC$PRESS_IN
 P_LOAD, P_BROWSE, P_NONE, P_PARSEFAIL, P_DIRTY, P_NOSEL, P_LOAD_SDCHG = 1, 2, 3, 4, 5, 6, 7
-P_NOTED_EMPTY, P_NONE_IO = 8, 9
+P_NOTED_EMPTY, P_NONE_IO, P_BROWSE_EMPTY = 8, 9, 10
 
 
 class Stuck(Exception):
@@ -1249,6 +1346,10 @@ class Model:
 
     # --- a start of the core ---
     def init(self):
+        if not hasattr(self, "raw"):             # the memory of the records
+            self.raw = [[0] * 256 for _ in range(3)]
+        for r in self.raw:                       # RMB$INIT: word 0 only
+            r[0] = 0
         self.rec = [[], [], []]
         self.dirty = [0, 0, 0]
         self.fld, self.fst, self.deep = [], 2, 0
@@ -1451,7 +1552,12 @@ class Model:
     def drop(self, s):
         if self.rec[s]:
             self.rec[s] = []
+            self.raw[s][0] = 0
             self.dirty[s] = 1
+
+    def set_rec(self, s, path):
+        self.rec[s] = list(path)
+        self.raw[s][:len(path) + 1] = list(path) + [0]
 
     # --- the hooks ---
     def note_frame(self, number, mode, name):
@@ -1484,7 +1590,7 @@ class Model:
             if self.fst == 0 and len(self.fld) + 1 + len(name) <= 255:
                 new = self.fld + [0x2F] + name
                 if new != self.rec[s]:
-                    self.rec[s] = new
+                    self.set_rec(s, new)
                     self.dirty[s] = 1
             else:
                 self.drop(s)
@@ -1502,9 +1608,8 @@ class Model:
         if group not in groups:
             return
         s = groups.index(group)
-        if not self.filled(s):
-            if val == 0:
-                self.drop(s)
+        if not self.filled(s):                   # on or off: forget
+            self.drop(s)
             return
         if val == 0:
             return
@@ -1545,6 +1650,8 @@ class Model:
             if reason == R_OK:
                 return
             while True:
+                if not self.rec[s]:              # nothing left to restore
+                    return
                 a = self.ask(s, reason, code)
                 if a == A_AGAIN:
                     break
@@ -1553,9 +1660,12 @@ class Model:
                 if a == A_FORGET:
                     self.drop(s)
                     return
-                self.press(s, None)             # RMB_NOTED is not cleared
+                self.noted = 0
+                self.press(s, None)
                 if self.done(s):
                     return
+                if (self.noted & 0xFF) == s + 1:  # a file was chosen: the
+                    reason, code = R_EMPTY, 0     # window names it
 
     def done(self, s):
         return (self.noted & 0xFF) == s + 1 and self.filled(s)
@@ -1622,17 +1732,19 @@ class Model:
         if kind not in (P_DIRTY, P_NOSEL):
             self.frame()
             self.hm_presel = 0
-        if kind in (P_LOAD, P_BROWSE, P_LOAD_SDCHG, P_NOTED_EMPTY):
-            if kind == P_BROWSE:
+        if kind in (P_LOAD, P_BROWSE, P_LOAD_SDCHG, P_NOTED_EMPTY, P_BROWSE_EMPTY):
+            if kind in (P_BROWSE, P_BROWSE_EMPTY):
                 self.cd(outcome[1])
                 name, auto = outcome[2], False
             else:
                 name, auto = presel, True
             self.note(number, mode, name, auto)
             if mode == 0:
-                if kind != P_NOTED_EMPTY:
+                if kind not in (P_NOTED_EMPTY, P_BROWSE_EMPTY):
                     self.mnt[number] = 1
                 self.nxt[4 * number:4 * number + 4] = [self.sdgen, self.ad & 0xFFFF, self.ad >> 16, 0]
+            elif kind == P_BROWSE_EMPTY:
+                self.ldf, self.parse = 1, 3
             else:
                 self.ldf, self.parse = 1, 2
             if kind == P_LOAD_SDCHG:
@@ -1708,6 +1820,18 @@ class Model:
         for r in self.rec:
             self.out.append("@R " + ("".join("%04X" % b for b in r) if r else "-"))
 
+    def save(self):
+        """ROSM_SAVE: RMB$DIRTY, RMB$WRITE, RMB$SAVED"""
+        d = any(self.dirty[s] and self.switch(s) for s in range(3))
+        self.out.append("@SAVE %04X %04X" % (1 if d else 0, 768))
+        for s in range(3):
+            r = self.rec[s] if self.switch(s) else []
+            self.out.append("@W 0000 " + ("".join("%04X" % b for b in r) if r else "-"))
+        self.dirty = [0, 0, 0]
+
+    def rawrec(self, s):
+        self.out.append("@RAW " + " ".join("%04X" % w for w in self.raw[s][:24]))
+
 
 # ---------------------------------------------------------------------------
 # Scenarios: every call adds a step to the table of the testbed and runs it
@@ -1777,7 +1901,17 @@ class Scenario:
     def rec(self, s, path):
         lab = self._label(path_bytes(path) + [0])
         self._op(2, s, lab)
-        self.m.rec[s] = path_bytes(path)
+        self.m.set_rec(s, path_bytes(path))
+
+    def save(self):
+        self._op(25)
+        if not self.stuck:
+            self.m.save()
+
+    def rawrec(self, s):
+        self._op(26, s)
+        if not self.stuck:
+            self.m.rawrec(s)
 
     def mounted(self, drive, val):
         self._op(4, drive, val)
@@ -1828,13 +1962,13 @@ class Scenario:
     def press(self, outcomes):
         words, script = [], []
         for o in outcomes:
-            if o[0] == P_BROWSE:
+            if o[0] in (P_BROWSE, P_BROWSE_EMPTY):
                 fl = self._label(path_bytes(o[1]) + [0])
                 nl = self._label(path_bytes(o[2]) + [0])
                 words.append(o[0])
                 words.append(("LAB", fl))
                 words.append(("LAB", nl))
-                script.append((P_BROWSE, path_bytes(o[1]), path_bytes(o[2])))
+                script.append((o[0], path_bytes(o[1]), path_bytes(o[2])))
             else:
                 words.append(o[0])
                 script.append((o[0],))
@@ -2067,7 +2201,7 @@ def scenarios(c, texts, root):
     sc.post(1, 0)                               # off, filled: kept
     sc.post(2, 0)                               # off, parser failed: dropped
     sc.dump()
-    sc.post(0, 1)                               # on, empty: nothing
+    sc.post(0, 1)                               # on, empty, no record: nothing
     sc.post(1, 1)                               # on, filled, record: nothing
     sc.dump()
     sc.forget(1, 0)                             # the record of drive 9 empty
@@ -2080,6 +2214,25 @@ def scenarios(c, texts, root):
     sc.poke("OPTM_DIRECT", 0, "direct")
     sc.post_other(K["C64_OPTM_G_MOUNT_8"], K["C64_OSM_RMB_CRT"], 1)   # another group
     sc.dump()
+    out.append(sc)
+
+    sc = S("rule: noted with the switch off, the drive emptied, then switched on")
+    base(sc)
+    sc.cd("/c64/games")
+    sc.note(0, 0, "Foo.d64")                    # switch off: the record stays
+    sc.mounted(0, 1)
+    sc.save()                                   # switch off: a zero record
+    sc.mounted(0, 0)                            # the hardware unmounts it
+    sc.post(0, 1)                               # on, empty: forgotten
+    sc.dump()
+    sc.rawrec(0)
+    sc.save()                                   # dirty: a zero record
+    sc.note(0, 0, "Foo.d64")
+    sc.mounted(0, 1)
+    sc.post(0, 0)                               # off and on again while the
+    sc.post(0, 1)                               # drive is filled: kept
+    sc.dump()
+    sc.save()
     out.append(sc)
 
     sc = S("rule: RMB_C64_POST and the other groups of the menu")
@@ -2134,7 +2287,7 @@ def scenarios(c, texts, root):
 
     # --- the restore: nothing to do (SPEC 1.3) ---
     sc = S("restore: nothing to restore touches nothing")
-    base(sc)
+    base(sc, modes=(0, 1))                      # both drives there
     sc.rec(0, "/c64/games/Foo.d64")             # switch off
     sc.rec(2, "/c64/carts/Good.crt")
     sc.switch_bit(1, 1)                         # switch on, no record
@@ -2289,11 +2442,60 @@ def scenarios(c, texts, root):
     base(sc)
     sc.rec(0, "/c64/games/Foo.d64")
     sc.switch_bit(0, 1)
-    sc.press([(P_NOTED_EMPTY,), (P_NONE,)])     # RMB_NOTED still has the note
+    sc.press([(P_NOTED_EMPTY,), (P_NONE,)])     # nothing chosen: the reason
     sc.keys([KEY_DOWN, KEY_RETURN, KEY_DUMP, KEY_RUNSTOP])
     sc.restore()                                # the window comes back
     sc.dump()
     out.append(sc)
+
+    # Select another file, the user chooses a file, and the slot stays empty
+    # all the same (the strobe of the mount was ignored, the parser failed)
+    sc = S("restore: select another file, not remembered, the drive stays empty")
+    base(sc)
+    sc.rec(0, "/c64/nofolder/Foo.d64")
+    sc.switch_bit(0, 1)
+    too_long = "/c64/%s/%s" % (LONG_DIR, LONG_SUB) + "".join("/%s %d" % (LONG_SUB, i) for i in range(3))
+    sc.press([(P_BROWSE_EMPTY, too_long, "x.d64")])
+    sc.keys([KEY_DOWN, KEY_RETURN, KEY_DUMP, KEY_SPACE, KEY_RETURN, KEY_RUNSTOP])
+    sc.restore()                                # the window of RMB$NOTE, then
+    sc.dump()                                   # nothing to restore any more:
+    sc.rawrec(0)                                # no window, the record keeps
+    sc.save()                                   # its zero
+    out.append(sc)
+
+    sc = S("restore: select another file, the drive stays empty: the window names it")
+    base(sc)
+    sc.rec(0, "/c64/nofolder/Foo.d64")
+    sc.switch_bit(0, 1)
+    sc.press([(P_BROWSE_EMPTY, "/c64", "Bar.d81")])
+    sc.keys([KEY_DOWN, KEY_RETURN, KEY_DUMP, KEY_RUNSTOP])
+    sc.restore()                                # the new path, "found but
+    sc.dump()                                   # could not be used"; Not now
+    sc.save()
+    out.append(sc)
+
+    sc = S("restore: select another .crt, its parser fails: the window names it")
+    base(sc)
+    sc.rec(2, "/c64/carts/Huge.crt")
+    sc.switch_bit(2, 1)
+    sc.press([(P_BROWSE_EMPTY, "/c64/carts", "Good.crt")])
+    sc.keys([KEY_DOWN, KEY_RETURN, KEY_DUMP, KEY_RUNSTOP])
+    sc.restore()
+    sc.dump()
+    out.append(sc)
+
+    # the note of the first "Select another file" must not count for the
+    # second one, where the user leaves the file browser
+    sc = S("restore: select another file twice, the second time nothing")
+    base(sc)
+    sc.rec(0, "/c64/nofolder/Foo.d64")
+    sc.switch_bit(0, 1)
+    sc.poke("TB_FOERR", 0xEE18, "foerr")       # the first f32_fopen: 2nd try
+    sc.press([(P_BROWSE_EMPTY, "/c64/games", "Foo.d64"), (P_NONE,)])
+    sc.keys([KEY_DOWN, KEY_RETURN, KEY_RETURN, KEY_DUMP, KEY_DOWN, KEY_RETURN, KEY_DUMP, KEY_RUNSTOP])
+    sc.restore()                                # not found, another file (still
+    sc.dump()                                   # empty), try again: SD error,
+    out.append(sc)                              # another file: none, SD error
 
     sc = S("restore: the highlight stops at both ends")
     base(sc)
@@ -2785,8 +2987,9 @@ MUTANTS = [
      "MOVE    0, @R8"),
     ("forget_wrong_mode", "remember", "RMB$FORGET      SYSCALL(enter, 1)" + I + "RSUB    _RMB_FIND, 1",
      "RMB$FORGET      SYSCALL(enter, 1)" + I + "XOR     R9, R9" + I + "RSUB    _RMB_FIND, 1"),
-    ("switch_off_empty_kept", "remember", "RSUB    _RMB_DROP, 1            ; off and empty: forget",
-     "MOVE    R0, R0"),
+    ("switch_empty_kept", "remember", "RSUB    _RMB_DROP, 1            ; empty: forget", "MOVE    R0, R0"),
+    ("switch_on_empty_kept", "remember", "RSUB    _RMB_DROP, 1            ; empty: forget",
+     "CMP     0, R9" + I + "RBRA    _RMBSW_RET, !Z" + I + "RSUB    _RMB_DROP, 1            ; empty: forget"),
     ("switch_off_filled_dropped", "remember", "RBRA    _RMBSW_RET, Z           ; off and filled: keep it",
      "RSUB    _RMB_DROP, Z" + I + "RBRA    _RMBSW_RET, Z"),
     ("switch_no_redraw", "remember", "RBRA    _RMBSW_RET, !Z" + I + "RSUB    OPTM_SHOW, 1",
@@ -2804,6 +3007,7 @@ MUTANTS = [
     ("restore_always_session", "remember", "CMP     RMB_FILES, R1" + I + "RBRA    _RMBRS_ANY, !Z" + I +
      "RBRA    _RMBRS_RET, 1", "CMP     RMB_FILES, R1" + I + "RBRA    _RMBRS_ANY, !Z" + I + "RBRA    _RMBRS_GO, 1"),
     ("wanted_device_ignored", "remember", "MOVE    R11, R6", "MOVE    1, R6"),
+    ("wanted_empty_record", "remember", "CMP     0, @R8" + I + "RBRA    _RMBWT_RET, Z", "CMP     0, @R8"),
     ("session_no_step_3", "remember", "CMP     4, R7" + I + "RBRA    _RMBSS_STEP, !Z",
      "CMP     3, R7" + I + "RBRA    _RMBSS_STEP, !Z"),
     ("session_steps_ignored", "remember", "CMP     R7, R12" + I + "RBRA    _RMBSS_NEXT, !Z",
@@ -2868,8 +3072,14 @@ MUTANTS = [
     ("path_40_per_line", "remember", "SUB     4, R3                   ; R3: characters per line",
      "SUB     5, R3                   ; R3: characters per line"),
     ("path_6_lines", "remember", "RMB_PATH_LINES  .EQU 7", "RMB_PATH_LINES  .EQU 6"),
-    ("try_other_no_window_again", "remember", "RSUB    _RMB_DONE, 1" + I + "RBRA    _RMBT_ASK, !C",
-     "RSUB    _RMB_DONE, 1" + I + "RBRA    _RMBT_RET, !C"),
+    ("try_other_no_window_again", "remember", "RBRA    _RMBT_RET, C" + I + "MOVE    RMB_NOTED, R0",
+     "RBRA    _RMBT_RET, 1" + I + "MOVE    RMB_NOTED, R0"),
+    ("try_empty_record_asks", "remember", "CMP     0, @R8" + I + "RBRA    _RMBT_RET, Z", "CMP     0, @R8"),
+    ("try_other_noted_kept", "remember", "MOVE    RMB_NOTED, R0" + I + "MOVE    0, @R0" + I + "MOVE    R6, R8",
+     "MOVE    R6, R8"),
+    ("try_left_named_empty", "remember", "RBRA    _RMBT_ASK, !Z           ; no: the browser was left",
+     "MOVE    R0, R0"),
+    ("try_chosen_old_reason", "remember", "MOVE    RMB_R_EMPTY, R4", "MOVE    R4, R4"),
     ("try_forget_kept", "remember", "_RMBT_FORGET    MOVE    R7, R8" + I + "RSUB    _RMB_DROP, 1",
      "_RMBT_FORGET    MOVE    R7, R8"),
     ("up_long_stays_long", "remember", "SUB     1, @R1" + I + "RBRA    _RMBUP_RET, !Z",

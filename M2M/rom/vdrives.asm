@@ -590,7 +590,9 @@ VD_DRV_WRITE    INCRB
 ;
 ; Needs to run in an invisible options menu session (OPTM_DIRECT set, OSM
 ; hidden), because HANDLE_MOUNTING uses OPTM_SET. The full-screen window shows
-; the progress bar while loading. HANDLE_IO is not called meanwhile.
+; the progress bar while loading. HANDLE_IO is not called meanwhile, except by
+; the window that tells that the new image cannot be remembered (RMB$TELL_DUE,
+; after VD_STROBE_IM).
 ;
 ; Input:
 ;   R8: Virtual drive number

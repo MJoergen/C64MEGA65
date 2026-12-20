@@ -8,9 +8,10 @@
 ; of the config file, behind the menu bytes and the invisible settings, and
 ; at the next start of the core the restore mounts or loads it again, in one
 ; invisible menu session (SC$SESSION) and through the code of a manual mount.
-; Only the user forgets a file: Space on its menu line, or "Forget this file"
-; in the window that appears when the restore does not work. What a reset
-; does to a drive changes nothing here.
+; Only the user forgets a file: Space on its menu line, "Forget this file"
+; in the window that appears when the restore does not work, or a change of
+; its switch while the slot is empty. What a reset does to a drive changes
+; nothing here.
 ;
 ; The core defines the slots in the callback RMB_SLOT and their texts in
 ; RMB_SLOT_TEXT. The file browser changes the folder of HANDLE_DEV step by
@@ -509,10 +510,10 @@ _RMBF_RET       SYSCALL(leave, 1)
                 RET
 
 ; RMB$SWITCH: The user switched the switch of a slot (OSM_SEL_POST of the
-; core). Off: if the slot is empty, its record is dropped, so that switching
-; on again does not bring back a file that is not there; if it is filled, the
-; record stays. On: if the file in the slot cannot be remembered, a window
-; says so, and then the menu is shown again.
+; core). If the slot is empty, its record is dropped, on or off, so that the
+; next start does not bring back a file that is not there. If it is filled,
+; the record stays, and when switched on and the file cannot be remembered, a
+; window says so, and then the menu is shown again.
 ; Input:  R8: slot
 ;         R9: 1 = switched on, 0 = switched off
 ; Output: All registers stay unchanged
@@ -520,9 +521,7 @@ RMB$SWITCH      SYSCALL(enter, 1)
                 MOVE    R8, R7                  ; R7: slot
                 RSUB    _RMB_FILLED, 1
                 RBRA    _RMBSW_FULL, C
-                CMP     0, R9
-                RBRA    _RMBSW_RET, !Z          ; on and empty: nothing to do
-                RSUB    _RMB_DROP, 1            ; off and empty: forget
+                RSUB    _RMB_DROP, 1            ; empty: forget
                 RBRA    _RMBSW_RET, 1
 _RMBSW_FULL     CMP     0, R9
                 RBRA    _RMBSW_RET, Z           ; off and filled: keep it
@@ -635,8 +634,8 @@ RMB$RESTORE     SYSCALL(enter, 1)
                 MOVE    CONFIG_FILE, R0         ; no config file: nothing
                 CMP     0, @R0                  ; is remembered
                 RBRA    _RMBRS_RET, Z
-                MOVE    RMB_CFG_START, R0       ; HANDLE_IO (ROSM_INTEGRITY)
-                MOVE    1, @R0                  ; did not run since the start
+                MOVE    RMB_CFG_START, R0       ; CONFIG_FILE is still set:
+                MOVE    1, @R0                  ; same SD card as at start
 
                 XOR     R1, R1                  ; R1: slot
 _RMBRS_ANY      MOVE    R1, R8
@@ -709,7 +708,8 @@ _RMBWT_RET      MOVE    R6, @--SP
                 SYSCALL(leave, 1)
                 RBRA    _RMB_RET_C, 1
 
-; Restore one slot; if it does not work, ask the user what to do
+; Restore one slot; if it does not work, ask the user what to do. An empty
+; record has nothing left to restore, so _RMB_AUTO never gets one.
 ; Input: R8: slot; all registers stay unchanged
 _RMB_TRY        SYSCALL(enter, 1)
                 MOVE    R8, R7                  ; R7: slot
@@ -723,7 +723,11 @@ _RMBT_AGAIN     MOVE    R7, R8
                 MOVE    R8, R4                  ; R4: reason
                 MOVE    R9, R5                  ; R5: error code
 
-_RMBT_ASK       MOVE    R7, R8
+_RMBT_ASK       MOVE    R7, R8                  ; record empty: nothing to
+                RSUB    _RMB_REC, 1             ; restore any more
+                CMP     0, @R8
+                RBRA    _RMBT_RET, Z
+                MOVE    R7, R8
                 MOVE    R4, R9
                 MOVE    R5, R10
                 RSUB    _RMB_ASK, 1             ; R8: answer
@@ -736,13 +740,25 @@ _RMBT_ASK       MOVE    R7, R8
 
                 ; another file: a manual load in the file browser of the
                 ; menu line, with the warning windows; if the slot is still
-                ; empty afterwards, the window comes back
+                ; empty afterwards, the window comes back. If the user chose
+                ; a file, it names that file: RMB_R_EMPTY.
+                MOVE    RMB_NOTED, R0
+                MOVE    0, @R0
                 MOVE    R6, R8
                 RSUB    SC$PRESS_IN, 1
                 MOVE    R7, R8
                 RSUB    _RMB_DONE, 1
-                RBRA    _RMBT_ASK, !C
-                RBRA    _RMBT_RET, 1
+                RBRA    _RMBT_RET, C
+                MOVE    RMB_NOTED, R0           ; RMB$NOTE for this slot?
+                MOVE    @R0, R0
+                AND     0x00FF, R0
+                MOVE    R7, R1
+                ADD     1, R1
+                CMP     R0, R1
+                RBRA    _RMBT_ASK, !Z           ; no: the browser was left
+                MOVE    RMB_R_EMPTY, R4
+                XOR     R5, R5
+                RBRA    _RMBT_ASK, 1
 
 _RMBT_FORGET    MOVE    R7, R8
                 RSUB    _RMB_DROP, 1
@@ -754,7 +770,7 @@ _RMBT_RET       SYSCALL(leave, 1)
 ; to find the card mounted and SD_CHANGED clear: with a preselected file its
 ; own mount would lose the folder. And LOAD_IMAGE stops with a fatal error if
 ; it cannot open the file, so everything that we can catch is caught here.
-; Input:  R8: slot
+; Input:  R8: slot, its record is not empty
 ; Output: R8: reason (RMB_R_*), RMB_R_OK if the slot is filled
 ;         R9: error code of the FAT32 library for RMB_R_SD
 _RMB_AUTO       SYSCALL(enter, 1)

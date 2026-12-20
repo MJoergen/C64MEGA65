@@ -21,8 +21,8 @@ RMB_PRESEL      .BLOCK 1                        ; file name that the restore
                                                 ; gives to HANDLE_MOUNTING
 RMB_NOTED       .BLOCK 1                        ; slot + 1 of the last mount
                                                 ; or load, bit 15: automatic
-RMB_CFG_START   .BLOCK 1                        ; 1: there was a config file
-                                                ; when the core started
+RMB_CFG_START   .BLOCK 1                        ; 1: CONFIG_FILE was set when
+                                                ; the restore ran
 RMB_TOLD_SD     .BLOCK 1                        ; 1: the user knows that the
                                                 ; settings are not saved
 RMB_PEND        .BLOCK 1                        ; window that RMB$NOTE found

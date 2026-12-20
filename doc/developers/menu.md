@@ -470,7 +470,7 @@ and only the user makes the core forget a file:
 | a file is mounted or loaded on the slot: in the menu, with a shortcut, with "Next disk", or in the window of the restore | the path of the new file |
 | <kbd>Space</kbd> on the menu line of the slot unmounts the drive or unloads the `.crt` | empty |
 | "Forget this file" in the window of the restore | empty |
-| the user switches the switch off while the slot is empty | empty |
+| the user switches the switch on or off while the slot is empty | empty |
 | the user switches the switch off while the slot is filled | stays |
 | a reset unmounts the drive ("Unmount on reset"), a `.prg` is loaded, a long press of the reset button, power-off | stays |
 | <kbd>Space</kbd> does nothing, because a drive holds unsaved data | stays |
@@ -488,9 +488,10 @@ menu session, visible or invisible, and is saved at its end.
 
 The record follows the slot also while the switch is off. Only the config file
 gets 256 zero bytes for a slot whose switch is off. So switching the switch on
-remembers the file that is in the slot at that moment. Switching it off while
-the slot is empty drops the record, so that switching it on again does not bring
-back a file that is not in the slot.
+remembers the file that is in the slot at that moment. Every change of the
+switch while the slot is empty drops the record: a reset may have unmounted the
+drive since the file was noted, and the next start must not bring back a file
+that was not in the slot when the user decided.
 
 ### The records in the config file
 
@@ -567,7 +568,7 @@ or empty.
 | `_HM_SDMOUNTED6A` in `HANDLE_MOUNTING`: `LOAD_IMAGE` has accepted the file | `RMB$NOTE` | the path of the folder, `/` and the name of the file; empty if the path of the folder is not exact or the result is longer than 255 characters |
 | `_HM_MOUNTED_C`: Space unmounts the drive | `_HM_FORGET`, `RMB$FORGET` | empty |
 | `_HM_UNLOADED`: Space on a loaded `.crt` | `_HM_FORGET`, `RMB$FORGET` | empty, but only if `CRTROM_MAN_LDF` is 0 afterwards: `UNLOAD_CRTROM` also reports "handled" when it ignored Space because a drive holds unsaved data |
-| `RMB_C64_POST`, called by `OSM_SEL_POST`: a switch changed | `RMB$SWITCH` | switched off while the slot is empty: empty |
+| `RMB_C64_POST`, called by `OSM_SEL_POST`: a switch changed | `RMB$SWITCH` | switched on or off while the slot is empty: empty |
 | `_RMB_TRY`: "Forget this file" | `_RMB_DROP` | empty |
 
 `RMB$NOTE` finds the slot with `RMB_SLOT` and returns at once for everything
@@ -753,7 +754,10 @@ and the drive stays empty.
 
 "Try again" runs the same attempt once more. "Select another file" opens the
 file browser of the menu line, as a manual mount or load; if the slot is still
-empty afterwards, the window comes back. "Not now" goes on without the file, and
+empty afterwards, the window comes back. If the user chose a file there, the
+window shows its path with `RMB_R_EMPTY`; if the path of that file cannot be
+remembered, the record is empty and the restore of the slot ends, because
+nothing is left to try. "Not now" goes on without the file, and
 the record stays, so the next start asks again. "Forget this file" empties the
 record, and the switch stays on. <kbd>Cursor up</kbd> and <kbd>Cursor
 down</kbd> move the highlight, <kbd>Return</kbd> chooses, and

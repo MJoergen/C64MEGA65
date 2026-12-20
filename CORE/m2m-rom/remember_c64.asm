@@ -8,8 +8,8 @@
 ; The order of the restore at the start: first the disks of the drives whose
 ; "Unmount on reset" is off, then the .crt, then the disks of the drives whose
 ; "Unmount on reset" is on. Loading a .crt resets the C64, and this reset
-; unmounts the drives that have the switch on. The cartridge starts with the
-; disks of the first step in place (GEOS needs this).
+; unmounts the drives that have "Unmount on reset" on. The cartridge starts
+; with the disks of the first step in place (GEOS needs this).
 ; Details: doc/developers/menu.md, section "Remembered files"
 ;
 ; done by sy2002 in 2026 and licensed under GPL v3
