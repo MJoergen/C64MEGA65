@@ -491,7 +491,7 @@ the 1581 benches in `CORE/vhdl/test/tb_physical_1581_*/`, the regression in
 | clocks, NTSC, mode-change reset (`clk.vhd`, `video_modes_pkg.vhd`, `hr_core_speed`, `mode_change_reset_proc`) | `tb_ntsc`: `run.sh` (raster, dividers), `run_w1.sh` (clocks, `hr_core_speed`), `run_w2.sh` (mode records, display windows, crop, menu), `run_w3.sh` (mode-change reset) |
 | reset button and its rails (`reset_manager.vhd`, `i_main2sys` and `i_reset_manager` in `framework.vhd`, `prevent_reset_o` of `main.vhd`) | `tb_reset_manager`; `tb_capslock` (`wiring`) for new ports of `framework` or `MEGA65_Core` |
 | resets of `main.vhd` and what they do to the disk images (`hard_reset_proc`, `drive_hard_reset_proc`, `combined_reset_proc`, `prevent_reset`, `vdrives_inst`, the resets of `vdrives.vhd`) | `tb_drive_reset` and once its `mutants.py`, `tb_ntsc/run_w3.sh` |
-| loading a `.prg` or a `.crt` in the Shell (`HANDLE_MOUNTING`, `LOAD_IMAGE`, `WARN$WAIT`) | `load_wait_test.py`, `mount_reject_test.py`, `crt_unload_test.py`, `warnings_test.py` |
+| loading a `.prg` or a `.crt` in the Shell (`HANDLE_MOUNTING`, `LOAD_IMAGE`, `PREP_LOAD_IMAGE`, `HANDLE_CRTROM_M` and what they call, `WARN$WAIT`) | `load_wait_test.py`, `mount_reject_test.py`, `crt_unload_test.py`, `warnings_test.py` |
 | VIC-II | `tb_vic_timing` (`run.sh diff` with the new file for an upstream version), `tb_ntsc` |
 | RAM writes and the CPU port (`ramDout`, `lastVicDi`, `cpu_6510.vhd`) | `tb_cpuport`, `tb_turbo` |
 | HDMI pipeline, genlock, raw modes, display windows | `tb_hdmi_raw_menu`, `tb_hdmi_raw_clock`, `tb_hdmi_raw_wiring`, `tb_hdmi_genlock`, `tb_hdmi_raw` (complete sets only for the genlock or the scaler), `tb_ntsc/run_w2.sh`, `old_modes_diff.sh` |
