@@ -593,7 +593,9 @@ SC$SESSION      INCRB
 ; loaded, 2 = (folder, name) the user picks this file in the file browser,
 ; 3 = nothing (Run/Stop in the file browser), 4 = the parser of the .crt
 ; fails, 5 = the write cache is dirty (HM_PRESELECT stays), 6 = the line is
-; not selected, 7 = like 1, and the SD card changed (SD_CHANGED). Prints
+; not selected, 7 = like 1, and the SD card changed (SD_CHANGED), 8 = like
+; 1, but the drive is not mounted afterwards (vdrives.vhd ignores the strobe
+; while the C64 is in reset). Prints
 ; "@P group RMB_AUTO outcome" and the preselected name.
 SC$PRESS_IN     SYSCALL(enter, 1)
                 MOVE    R8, R0                  ; R0: group
@@ -656,10 +658,12 @@ _TBP_LOAD1      MOVE    R1, R8                  ; the load worked
                 RSUB    TB_NOTE_CHK, 1
                 CMP     0, R2
                 RBRA    _TBP_CRT, !Z
+                CMP     8, R5                   ; 8: vdrives.vhd ignored the
+                RBRA    _TBP_NXT, Z             ; strobe (C64 in reset)
                 MOVE    TB_MNT, R3              ; a drive: mounted, and
                 ADD     R1, R3                  ; VD_NXT_INFO as HANDLE_MOUNTING
                 MOVE    1, @R3                  ; writes it
-                MOVE    R1, R3
+_TBP_NXT        MOVE    R1, R3
                 ADD     R3, R3
                 ADD     R3, R3
                 ADD     VD_NXT_INFO, R3
@@ -1072,6 +1076,7 @@ R_OK, R_NOTFOUND, R_REJECT, R_SD, R_EMPTY = 0, 1, 2, 3, 4
 A_AGAIN, A_OTHER, A_NOTNOW, A_FORGET = 0, 1, 2, 3
 # outcomes of the stub of SC$PRESS_IN
 P_LOAD, P_BROWSE, P_NONE, P_PARSEFAIL, P_DIRTY, P_NOSEL, P_LOAD_SDCHG = 1, 2, 3, 4, 5, 6, 7
+P_NOTED_EMPTY = 8
 
 
 class Stuck(Exception):
@@ -1354,8 +1359,7 @@ class Model:
                 if a == A_FORGET:
                     self.drop(s)
                     return
-                self.noted = 0
-                self.press(s, None)
+                self.press(s, None)             # RMB_NOTED is not cleared
                 if self.done(s):
                     return
 
@@ -1415,7 +1419,7 @@ class Model:
         if kind not in (P_DIRTY, P_NOSEL):
             self.frame()
             self.hm_presel = 0
-        if kind in (P_LOAD, P_BROWSE, P_LOAD_SDCHG):
+        if kind in (P_LOAD, P_BROWSE, P_LOAD_SDCHG, P_NOTED_EMPTY):
             if kind == P_BROWSE:
                 self.cd(outcome[1])
                 name, auto = outcome[2], False
@@ -1423,7 +1427,8 @@ class Model:
                 name, auto = presel, True
             self.note(number, mode, name, auto)
             if mode == 0:
-                self.mnt[number] = 1
+                if kind != P_NOTED_EMPTY:
+                    self.mnt[number] = 1
                 self.nxt[4 * number:4 * number + 4] = [self.sdgen, self.ad & 0xFFFF, self.ad >> 16, 0]
             else:
                 self.ldf, self.parse = 1, 2
@@ -1842,6 +1847,22 @@ def scenarios(c, texts, root):
     sc.dump()
     out.append(sc)
 
+    sc = S("rule: RMB_C64_POST and the other groups of the menu")
+    base(sc)
+    sc.rec(1, "/c64/Bar.d81")
+    sc.rec(2, "/c64/carts/Good.crt")
+    for s in range(3):
+        sc.switch_bit(s, 1)
+    sc.mounted(0, 1)                            # filled, no record: "on" would
+    for g, i in (("C64_OPTM_G_KERNAL_MODES", "C64_OSM_KERNAL_STD"),  # show a window,
+                 ("C64_OPTM_G_HDMI_FILTER", "C64_OSM_HDMI_FLT_SCANLINES"),  # "off"
+                 ("C64_OPTM_G_MOUNT_CRT", "C64_OSM_SIM_CRT")):              # drop a record
+        sc.post_other(K[g], K[i], 1)
+        sc.post_other(K[g], K[i], 0)
+        sc.post_other(K[g], K[i], 1)
+    sc.dump()
+    out.append(sc)
+
     sc = S("rule: the .crt unloaded while its parser still reports OK")
     base(sc)
     sc.rec(2, "/c64/carts/Good.crt")
@@ -2019,6 +2040,26 @@ def scenarios(c, texts, root):
     sc.dump()
     out.append(sc)
 
+    sc = S("restore: noted, but the drive is empty afterwards; try again")
+    base(sc)
+    sc.rec(0, "/c64/games/deep/deeper/Disk 1.d64")
+    sc.switch_bit(0, 1)
+    sc.press([(P_NOTED_EMPTY,), (P_LOAD,)])
+    sc.keys([KEY_DUMP, KEY_RETURN])             # "found but could not be used"
+    sc.restore()
+    sc.dump()
+    out.append(sc)
+
+    sc = S("restore: noted, drive empty, select another file left empty")
+    base(sc)
+    sc.rec(0, "/c64/games/Foo.d64")
+    sc.switch_bit(0, 1)
+    sc.press([(P_NOTED_EMPTY,), (P_NONE,)])     # RMB_NOTED still has the note
+    sc.keys([KEY_DOWN, KEY_RETURN, KEY_DUMP, KEY_RUNSTOP])
+    sc.restore()                                # the window comes back
+    sc.dump()
+    out.append(sc)
+
     sc = S("restore: the highlight stops at both ends")
     base(sc)
     sc.rec(0, "/c64/games/Nofile.d64")
@@ -2110,6 +2151,7 @@ def main():
         c["OPTM_ICOUNT_N"] = env.n
         texts = texts_of_sources()
         fails += static_checks(texts)
+        fails += wiring_checks()
         img_ok = os.path.join(work, "sd.img")
         root = Image().build(img_ok, TREE)
         img_bad = os.path.join(work, "bad.img")
@@ -2187,6 +2229,139 @@ def static_checks(texts):
         print("PASS: static: the texts of the windows: lines of at most 42 characters, the layout of the "
               "window of the restore")
     return len(errors)
+
+
+# ---------------------------------------------------------------------------
+# The calls of the remembered files in the Shell and in the core (static, on
+# the sources, like the check of WARN_INIT in warnings_test.py)
+# ---------------------------------------------------------------------------
+def firmware_sources():
+    """{path relative to the repository: text} of every .asm file of the
+    Shell and of the core, without the tests"""
+    out = {}
+    for top in ("M2M/rom", "CORE/m2m-rom"):
+        for d, dirs, files in os.walk(os.path.join(REPO, top)):
+            dirs[:] = sorted(x for x in dirs if x != "tests")
+            for f in sorted(files):
+                if f.endswith(".asm"):
+                    path = os.path.join(d, f)
+                    out[os.path.relpath(path, REPO)] = W.read(path)
+    return out
+
+
+def code_lines(text):
+    """The lines without their comments (a ";" outside of a string)"""
+    out = []
+    for line in text.split("\n"):
+        q, cut = False, len(line)
+        for i, ch in enumerate(line):
+            if ch == '"':
+                q = not q
+            elif ch == ";" and not q:
+                cut = i
+                break
+        out.append(line[:cut].rstrip())
+    return out
+
+
+def wiring_errors(src):
+    """RMB$INIT in START_SHELL before HELP_MENU_INIT; RMB$RESTORE behind
+    LOG_PREP (after START_CONNECT) and before MAIN_LOOP; RMB_C64_POST as the
+    first instruction of OSM_SEL_POST; each of them called once and nowhere
+    else (their definitions and the stubs without RELEASE are labels)"""
+    errors = []
+    uses = {"RMB$INIT": [], "RMB$RESTORE": [], "RMB_C64_POST": []}
+    for path, text in sorted(src.items()):
+        for n, line in enumerate(code_lines(text)):
+            for name in uses:
+                for m in re.finditer(r"(?<![\w$])%s(?![\w$])" % re.escape(name), line):
+                    if m.start() == 0:
+                        continue                        # its definition
+                    uses[name].append((path, n, line.strip()))
+    want = {"RMB$INIT": ("M2M/rom/shell.asm", "RSUB RMB$INIT, 1"),
+            "RMB$RESTORE": ("M2M/rom/shell.asm", "RSUB RMB$RESTORE, 1"),
+            "RMB_C64_POST": ("CORE/m2m-rom/m2m-rom.asm", "RSUB RMB_C64_POST, 1")}
+    for name, (path, call) in want.items():
+        got = [(p, n, " ".join(l.split())) for p, n, l in uses[name]]
+        if len(got) != 1 or got[0][0] != path or got[0][2] != call:
+            errors.append("%s is called %s, expected once as %r in %s" % (
+                name, ", ".join("%s:%d %r" % (p, n + 1, l) for p, n, l in got) or "nowhere", call, path))
+    sh = [" ".join(l.split()) for l in code_lines(src["M2M/rom/shell.asm"])]
+
+    def at(prefix, start=0):
+        return next((i for i in range(start, len(sh)) if sh[i].startswith(prefix)), None)
+    start, main = at("START_SHELL "), at("MAIN_LOOP ")
+    init, hmi = at("RSUB RMB$INIT, 1"), at("RSUB HELP_MENU_INIT, 1")
+    conn = at("START_CONNECT ")
+    logp = at("RSUB LOG_PREP, 1", conn or 0)
+    rest = at("RSUB RMB$RESTORE, 1")
+    if None in (start, main, init, hmi) or not start < init < hmi < main:
+        errors.append("shell.asm: RSUB RMB$INIT, 1 is not in START_SHELL in front of RSUB HELP_MENU_INIT, 1")
+    if None in (conn, logp, rest, main) or not conn < logp < rest < main:
+        errors.append("shell.asm: RSUB RMB$RESTORE, 1 is not behind RSUB LOG_PREP, 1 of START_CONNECT and in "
+                      "front of MAIN_LOOP")
+    co = [" ".join(l.split()) for l in code_lines(src["CORE/m2m-rom/m2m-rom.asm"])]
+    post = next((i for i, l in enumerate(co) if l.startswith("OSM_SEL_POST ")), None)
+    if post is None or co[post] != "OSM_SEL_POST INCRB":
+        errors.append("m2m-rom.asm: OSM_SEL_POST INCRB not found")
+    else:
+        first = next((l for l in co[post + 1:] if l), None)
+        if first != "RSUB RMB_C64_POST, 1":
+            errors.append("m2m-rom.asm: the first instruction of OSM_SEL_POST is %r, expected "
+                          "RSUB RMB_C64_POST, 1" % first)
+    return errors
+
+
+L16 = " " * 16
+WIRING_MUTANTS = [
+    ("init_missing", "M2M/rom/shell.asm", L16 + "RSUB    RMB$INIT, 1             ; remembered files (#32)\n", ""),
+    ("init_behind_help_menu_init", "M2M/rom/shell.asm",
+     L16 + "RSUB    RMB$INIT, 1             ; remembered files (#32)\n" + L16 + "RSUB    HELP_MENU_INIT, 1",
+     L16 + "RSUB    HELP_MENU_INIT, 1\n" + L16 + "RSUB    RMB$INIT, 1"),
+    ("init_also_in_help_menu", "M2M/rom/options.asm", "HELP_MENU       SYSCALL(enter, 1)\n",
+     "HELP_MENU       SYSCALL(enter, 1)\n" + L16 + "RSUB    RMB$INIT, 1\n"),
+    ("restore_missing", "M2M/rom/shell.asm", L16 + "RSUB    RMB$RESTORE, 1\n", ""),
+    ("restore_behind_main_loop", "M2M/rom/shell.asm",
+     (L16 + "RSUB    RMB$RESTORE, 1\n", "MAIN_LOOP       RSUB    HANDLE_IO, 1"),
+     ("", "MAIN_LOOP       RSUB    HANDLE_IO, 1\n" + L16 + "RSUB    RMB$RESTORE, 1")),
+    ("restore_before_start_connect", "M2M/rom/shell.asm",
+     (L16 + "RSUB    RMB$RESTORE, 1\n", "START_CONNECT   RSUB    WAIT333MS, 1"),
+     ("", L16 + "RSUB    RMB$RESTORE, 1\nSTART_CONNECT   RSUB    WAIT333MS, 1")),
+    ("restore_also_in_main_loop", "M2M/rom/shell.asm", L16 + "RSUB    CHECK_DEBUG, 1",
+     L16 + "RSUB    RMB$RESTORE, 1\n" + L16 + "RSUB    CHECK_DEBUG, 1"),
+    ("post_missing", "CORE/m2m-rom/m2m-rom.asm", L16 + "RSUB    RMB_C64_POST, 1\n", ""),
+    ("post_behind_first_cmp", "CORE/m2m-rom/m2m-rom.asm",
+     (L16 + "RSUB    RMB_C64_POST, 1\n", L16 + "CMP     C64_OPTM_G_HDMI_FILTER, R8\n"),
+     ("", L16 + "CMP     C64_OPTM_G_HDMI_FILTER, R8\n" + L16 + "RSUB    RMB_C64_POST, 1\n")),
+    ("post_also_in_sel_pre", "CORE/m2m-rom/m2m-rom.asm", "OSM_SEL_PRE     INCRB\n",
+     "OSM_SEL_PRE     INCRB\n" + L16 + "RSUB    RMB_C64_POST, 1\n"),
+]
+
+
+def wiring_checks():
+    src = firmware_sources()
+    errors = wiring_errors(src)
+    for e in errors:
+        print("FAIL: static: " + e)
+    bad = len(errors)
+    for name, path, old, new in WIRING_MUTANTS:
+        olds, news = (old, new) if isinstance(old, tuple) else ((old,), (new,))
+        text = src[path]
+        ok = True
+        for o, n in zip(olds, news):
+            if text.count(o) != 1:
+                print("FAIL: static: mutant %s: its text is found %d times: adapt the mutant" % (name, text.count(o)))
+                ok = False
+                break
+            text = text.replace(o, n)
+        if ok and not wiring_errors(dict(src, **{path: text})):
+            print("FAIL: static: mutant %s not caught" % name)
+            ok = False
+        bad += 0 if ok else 1
+    if not bad:
+        print("PASS: static: RMB$INIT, RMB$RESTORE and RMB_C64_POST are called once, at their places "
+              "(%d mutants caught)" % len(WIRING_MUTANTS))
+    return bad
 
 
 # mutants: (name, part, old, new); old must occur exactly once in the part
@@ -2269,13 +2444,15 @@ MUTANTS = [
      "RBRA    _RMBA_REJ, !Z", "RSUB    PREP_LOAD_IMAGE, 1"),
     ("auto_no_rmb_auto", "remember", "MOVE    RMB_AUTO, R1" + I + "MOVE    1, @R1",
      "MOVE    RMB_AUTO, R1" + I + "MOVE    0, @R1"),
-    ("auto_preselect_kept", "remember", "MOVE    HM_PRESELECT, R0        ; not used: the write cache" + I +
-     "MOVE    R1, @R0", "MOVE    HM_PRESELECT, R0        ; not used: the write cache"),
+    ("auto_preselect_kept", "remember", "MOVE    HM_PRESELECT, R0        ; not used, e.g. the write" + I +
+     "MOVE    R1, @R0", "MOVE    HM_PRESELECT, R0        ; not used, e.g. the write"),
     ("auto_level_wrong", "remember", "ADD     2, R0                   ; R0: bottom of the stack",
      "ADD     1, R0                   ; R0: bottom of the stack"),
     ("auto_level_for_manual", "remember", "AND     0x8000, R0" + I + "RBRA    _RMBA_OK, Z",
      "AND     0x8000, R0"),
     ("done_noted_ignored", "remember", "CMP     R0, R1" + I + "RBRA    _RMBDO_RET, !Z", "CMP     R0, R1"),
+    ("done_filled_ignored", "remember", "RSUB    _RMB_FILLED, 1" + I + "RBRA    _RMBDO_RET, !C",
+     "MOVE    R0, R0"),
     ("ask_runstop_forgets", "remember", "_RMBK_STOP      MOVE    RMB_A_NOTNOW, R0",
      "_RMBK_STOP      MOVE    RMB_A_FORGET, R0"),
     ("ask_no_lower_end", "remember", "CMP     RMB_A_FORGET, R0" + I + "RBRA    _RMBK_KEY, Z",
@@ -2305,6 +2482,8 @@ MUTANTS = [
     ("slot_crt_always_there", "remember_c64", "MOVE    R9, R11", "MOVE    1, R11"),
     ("slot_text_drive_9_as_8", "remember_c64", "ADD     R0, R8" + I + "ADD     R0, R8",
      "ADD     R0, R8" + I + "MOVE    R8, R8"),
+    ("post_other_groups_to_crt", "remember_c64", "CMP     C64_OPTM_G_RMB_CRT, R0" + I + "RBRA    _RMBCP_RET, !Z",
+     "CMP     C64_OPTM_G_RMB_CRT, R0"),
     ("post_drives_swapped", "remember_c64", "MOVE    1, R1" + I + "CMP     C64_OPTM_G_RMB_DRV9, R0",
      "MOVE    0, R1" + I + "CMP     C64_OPTM_G_RMB_DRV9, R0"),
     ("warn_pre_no_bypass", "warn_c64", "MOVE    RMB_AUTO, R0" + I + "CMP     0, @R0" + I + "RBRA    _WRNP_OK, !Z",
