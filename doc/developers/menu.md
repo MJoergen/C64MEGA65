@@ -798,7 +798,8 @@ and `ROSM_SAVE` leaves the records in the file as they are.
   holds the new image, but the drive still believes that it has the old one,
   and a request of the drive would read or write the wrong image. This is why
   `RMB$NOTE` only notes its window and `RMB$TELL_DUE` shows it at the end.
-  `mount_reject_test.py` checks the order.
+  `mount_reject_test.py` checks where the hooks are called, and
+  `remember_test.py` what they do inside.
 * A new place that changes the active folder of `HANDLE_DEV` has to keep the
   path up to date (`RMB$CD_PATH`, `RMB$ROOT`, or the state unknown). Otherwise
   the next mount writes a wrong path into the record, and the next start mounts

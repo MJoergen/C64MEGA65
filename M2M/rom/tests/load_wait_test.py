@@ -12,8 +12,11 @@ and asks VD_ANY_DIRTY. With unsaved data the release firmware opens the window
 saved, then it draws the empty window of the progress bar and loads. Space,
 Run/Stop and Enter leave the window like Run/Stop in the file browser. The
 firmware without RELEASE waits without a window. If HANDLE_IO noticed a new SD
-card, the Shell mounts it and opens the file browser again. Mounting a disk
-image does exactly what it did before.
+card, the Shell mounts it and opens the file browser again. A preselected file
+(HM_PRESELECT, the restore of the remembered files) skips the file browser
+once and waits in the same way; after a new SD card the browser opens and
+nothing is loaded by that name. Mounting a disk image does exactly what it did
+before.
 
 The script cuts the real code out of the sources on every run: HANDLE_MOUNTING
 and LOAD_IMAGE (shell.asm), all of warnings.asm and keyboard.asm, VD_ANY_DIRTY
@@ -203,16 +206,18 @@ NEVER = 0x7FFF                           # a call of HANDLE_IO that never comes
 #   dirty        per drive (from, until): unsaved data from that call of
 #                HANDLE_IO up to the call before until (0 = already now)
 #   keys         (call of HANDLE_IO, keys held from then on)
+#   pre          the file in HM_PRESELECT (the restore of the remembered
+#                files, "Next disk"), None: the file browser picks it
 #   base         also compared with the base firmware
 #   note         what the case shows
 HM, F9 = 1, 2
 
 
 def case(kind=HM, mode=1, id=0, direct=0, script=("TEST.PRG",), ldf=(0, 0), mnt=(0, 0), held=0, newk=0,
-         sdc=0, dirty=((0, 0), (0, 0)), keys=(), base=False, note=""):
+         sdc=0, dirty=((0, 0), (0, 0)), keys=(), pre=None, base=False, note=""):
     return dict(kind=kind, mode=mode, id=id, direct=direct, script=list(script), ldf=list(ldf), mnt=list(mnt),
-                held=held, newk=newk, sdc=sdc, dirty=[tuple(d) for d in dirty], keys=list(keys), base=base,
-                note=note)
+                held=held, newk=newk, sdc=sdc, dirty=[tuple(d) for d in dirty], keys=list(keys), pre=pre,
+                base=base, note=note)
 
 
 R, SP, RS, LT = KEY["RETURN"], KEY["SPACE"], KEY["RUNSTOP"], KEY["LEFT"]
@@ -259,6 +264,19 @@ CASES_RELEASE = [
     # F9: the wait of WARN_PRE before a setting
     case(kind=F9, dirty=D0(0, 4), note="F9 WARN_PRE waits"),
     case(kind=F9, keys=[(2, SP)], dirty=D1(0, NEVER), note="F9 WARN_PRE, Space"),
+    # F10: a preselected .crt, as the restore of the remembered files loads it in its invisible session
+    case(id=1, pre="GOOD.CRT", script=[], direct=1, base=True, note="F10 preselected, nothing to save: no browser"),
+    case(id=1, pre="GOOD.CRT", script=[], direct=1, dirty=D0(0, 5), note="F10 preselected, waits for drive 8"),
+    case(id=1, pre="GOOD.CRT", script=[], direct=1, keys=[(2, SP)], dirty=D0(0, NEVER),
+         note="F10 preselected, Space: nothing loaded"),
+    case(id=1, pre="GOOD.CRT", script=[], direct=1, ldf=(0, 1), keys=[(3, RS)], dirty=D1(0, NEVER),
+         note="F10 preselected, Run/Stop: nothing loaded"),
+    case(id=1, pre="GOOD.CRT", script=[], direct=1, keys=[(2, R)], dirty=D0(0, NEVER),
+         note="F10 preselected, Return: nothing loaded"),
+    case(id=1, pre="GOOD.CRT", script=[RUNSTOP], direct=1, sdc=1,
+         note="F10 preselected, new SD card at the first HANDLE_IO: browser"),
+    case(id=1, pre="GOOD.CRT", script=["GOOD.CRT"], direct=1, sdc=3, dirty=D0(0, 5),
+         note="F10 preselected, new SD card while waiting: the browser picks the file"),
 ]
 
 CASES_NOREL = [
@@ -369,6 +387,8 @@ _CASE           MOVE    @R6++, R0               ; R0: kind
                 MOVE    @R6++, @R4
                 MOVE    TB_KEYS, R4
                 MOVE    @R6++, @R4
+                MOVE    HM_PRESELECT, R4
+                MOVE    @R6++, @R4
 
                 MOVE    TB_IO, R4               ; the state at the start
                 MOVE    0, @R4
@@ -478,7 +498,8 @@ _DONE           MOVE    S_DONE, R8
                 SYSCALL(exit, 1)
 
 ; the state after a case: calls of HANDLE_IO, load flags, mount status,
-; SD_CHANGED, HANDLE_DEV, keyboard, HM_KEYREAD, the menu line slots
+; SD_CHANGED, HANDLE_DEV, keyboard, HM_KEYREAD, 1 if HM_PRESELECT is still
+; set, the menu line slots
 TB_STATE        INCRB
                 MOVE    S_IOCOUNT, R8
                 SYSCALL(puts, 1)
@@ -495,7 +516,13 @@ _TST_1          MOVE    @R0++, R1
                 MOVE    @R1, R8
                 RSUB    PRHEX, 1
                 RBRA    _TST_1, 1
-_TST_2          SYSCALL(crlf, 1)
+_TST_2          XOR     R8, R8                  ; the address of a name is not
+                MOVE    HM_PRESELECT, R1        ; known to the model: 0 or 1
+                CMP     0, @R1
+                RBRA    _TST_5, Z
+                MOVE    1, R8
+_TST_5          RSUB    PRHEX, 1
+                SYSCALL(crlf, 1)
                 MOVE    S_AFTER, R8             ; what the menu reads next:
                 SYSCALL(puts, 1)                ; one scan, one key
                 RSUB    KEYB$SCAN, 1
@@ -1318,9 +1345,10 @@ def testbed(code, work, cases, release):
             kl += [call, mask]
         keylists.append("KEYS_%d .DW %s" % (n, words(kl + [0xFFFF])))
         (d0f, d0u), (d1f, d1u) = c["dirty"]
-        rows.append("                .DW     %s, SCRIPT_%d, %s, KEYS_%d"
+        rows.append("                .DW     %s, SCRIPT_%d, %s, KEYS_%d, %s"
                     % (words([c["kind"], n, c["mode"], c["id"], KEY_SELECT, c["direct"]]), n,
-                       words(c["ldf"] + c["mnt"] + [c["held"], c["newk"], c["sdc"], d0f, d0u, d1f, d1u]), n))
+                       words(c["ldf"] + c["mnt"] + [c["held"], c["newk"], c["sdc"], d0f, d0u, d1f, d1u]), n,
+                       "0x0000" if c["pre"] is None else label(c["pre"])))
     code = dict(code)
     if not release:
         code["warn"] = "; warnings.asm is not part of the firmware without RELEASE"
@@ -1366,6 +1394,7 @@ class Model:
         self.ldf, self.mnt = list(c["ldf"]), list(c["mnt"])
         self.dev = 1
         self.keyread = 0
+        self.pre = c["pre"]                  # HM_PRESELECT
         self.slots = {k: (v, 1) for k, v in OLDNAMES.items()}
         for _, m in c["keys"]:
             assert not m & (KEY["UP"] | KEY["DOWN"]), "the model has no key repeat"
@@ -1493,15 +1522,19 @@ class Model:
         self.emit("GOTOXY 0001 0001")
         self.emit("OSM_M_ON")
         while True:                                           # _HM_SDMOUNTED2
-            self.keyread = 1
-            self.pressed, self.newk = c["held"], c["newk"]   # as the file browser leaves them
-            assert script, "case %r: the file browser is called once more than the script has entries" % c["note"]
-            name = script.pop(0)
-            if name is RUNSTOP:
-                self.emit("SELECT RUNSTOP")
-                self.back_to_menu(mode, cid)
-                return
-            self.emit("SELECT " + name)
+            if self.pre is not None:                          # _HM_PRESEL: no file browser, once
+                name, self.pre = self.pre, None
+            else:
+                self.keyread = 1
+                self.pressed, self.newk = c["held"], c["newk"]   # as the file browser leaves them
+                assert script, "case %r: the file browser is called once more than the script has entries" \
+                    % c["note"]
+                name = script.pop(0)
+                if name is RUNSTOP:
+                    self.emit("SELECT RUNSTOP")
+                    self.back_to_menu(mode, cid)
+                    return
+                self.emit("SELECT " + name)
             self.emit("LOG FILE " + name)
             if mode == 1 and not self.base:
                 self.handle_io()
@@ -1548,7 +1581,8 @@ class Model:
             self.emit("REGS %04X %04X %04X B11B C12C SP 0000 BANK 0000" % (c["id"], KEY_SELECT, c["mode"]))
         self.emit("IOCOUNT %04X" % self.io)
         self.emit("STATE " + " ".join("%04X" % v for v in self.ldf + self.mnt + [self.sd, self.dev, self.pressed,
-                                                                                  self.newk, self.keyread]))
+                                                                                  self.newk, self.keyread,
+                                                                                  int(self.pre is not None)]))
         self.scan()                                           # what the menu reads next
         self.emit("AFTER %04X" % self.getkey())
         for i, k in enumerate([(0, 0), (0, 1), (1, 0), (1, 1)]):
@@ -1644,7 +1678,8 @@ def compare_base(new, base, cases):
             for x, y in zip(a[n] + ["<end>"], b[n] + ["<end>"]):
                 if x != y:
                     return "case %d (%s) differs from BASE: %r instead of %r" % (n, c["note"], x[:80], y[:80])
-        want = ["IO 0001"] if c["mode"] == 1 and c["script"] and c["script"][0] is not RUNSTOP else []
+        first = c["pre"] if c["pre"] is not None else (c["script"] or [RUNSTOP])[0]
+        want = ["IO 0001"] if c["mode"] == 1 and first is not RUNSTOP else []
         if io_lines(new, n) != want:
             return "case %d (%s): calls of HANDLE_IO %s instead of %s" % (n, c["note"], io_lines(new, n), want)
     return None
@@ -1854,6 +1889,18 @@ MUTANTS = [
                                              "_WARNW_DONE     MOVE    R0, R0"))),
     ("text_changed", replace("warn", ('" Loading this file resets the C64, but a\\n"',
                                       '" Loading this file resets the C64 but a\\n"'))),
+    # the preselected name is used up only behind the wait: a new SD card would load it by name
+    ("preselect_used_up_after_wait", replace("hm", ("_HM_PRESEL      XOR     @R9, @R9",
+                                                    "_HM_PRESEL      MOVE    R9, R9"),
+                                             ("_HM_SDMOUNTED3L MOVE    SP, R6",
+                                              "_HM_SDMOUNTED3L MOVE    HM_PRESELECT, R6" + I + "MOVE    0, @R6" + I
+                                              + "MOVE    SP, R6"))),
+    # a preselected file is loaded without the wait (R6 is free from _HM_PRESEL to _HM_SDMOUNTED3L)
+    ("no_wait_when_preselected", replace("hm", ("_HM_PRESEL      XOR     @R9, @R9",
+                                                "_HM_PRESEL      XOR     @R9, @R9" + I + "MOVE    0xFFFF, R6"),
+                                         ("RBRA    _HM_SDMOUNTED3L, !Z     ; no: virtual drive",
+                                          "RBRA    _HM_SDMOUNTED3L, !Z     ; no: virtual drive" + I
+                                          + "CMP     0xFFFF, R6" + I + "RBRA    _HM_SDMOUNTED3L, Z"))),
 ]
 
 

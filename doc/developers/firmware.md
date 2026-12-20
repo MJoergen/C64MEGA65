@@ -463,8 +463,10 @@ without hardware](testing.md)) the scenario `r2` takes the stack pointer down
 to `0xF905`. The general stack begins right below the stack of the file
 browser, at `0xFBDE` (`0xFEE0`, minus the two words that `START_SHELL` pushes,
 minus `B_STACK_SIZE`), so this is 729 of the 768 words. The restore of the
-remembered files goes less deep: with a path of 255 characters its lowest
-point is `0xFA10`, in `f32_cd`.
+remembered files goes less deep: a disk image with a path of 255 characters
+takes it down to `0xFA10`, in `f32_cd`. The restore of a `.crt` can also enter
+`WARN$WAIT` below `SC$PRESS_IN`: that is the chain of a shortcut that loads a
+`.crt`, without the redraw of the visible menu.
 
 The 768 words are only a number for the log: `STACK_SIZE` reserves nothing. The
 real limit is the end of the file browser heap at `HEAP` + 29173, today 828

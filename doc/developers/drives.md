@@ -682,7 +682,7 @@ without the DOS routine that switches the LED on
   would read or write the wrong image. So a window that waits with `HANDLE_IO`
   comes at the end of `HANDLE_MOUNTING` (`RMB$TELL_DUE`, see [The on-screen
   menu](menu.md), section "Remembered files"). `mount_reject_test.py` checks
-  the order.
+  where the hooks are called, and `remember_test.py` what they do inside.
 * **One set of mount registers.** `img_size`, `img_type` and `img_readonly` are
   shared by all drives. Never strobe two drives at once with different values.
 * **The write-back trusts the file handle.** Anything that changes
