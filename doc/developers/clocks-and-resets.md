@@ -759,10 +759,10 @@ everything.
 ## Known limits
 
 * The reset manager and `main.vhd` see the unsaved data in two clock domains,
-  up to about 0.2 µs apart. A short press whose debounced start falls into the moment
-  when the drive LED turns yellow can still reset the HyperRAM side while
-  `main.vhd` drops the reset of the C64. A press at the moment when the LED
-  turns green can be ignored. Read from the code, not simulated.
+  up to about 0.2 µs apart. A short press whose debounced start falls into the
+  moment when the drive LED turns yellow can still reset the HyperRAM side
+  while `main.vhd` drops the reset of the C64. A press at the moment when the
+  LED turns green can be ignored. Read from the code, not simulated.
 * Soft resets during a write-back are dropped, not delayed. The Shell waits on
   its own before it resets; the user has to press the button again.
 * JiffyDOS without its ROM file gives a black screen. This is intended:
