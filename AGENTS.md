@@ -421,17 +421,16 @@ M2M/QNICE/emulator/qnice -b 0x8000 \
   Python model, mutants.
 
 **Simulators.** The VHDL benches use GHDL 5.1 (`GHDL`, default
-`/usr/local/bin/ghdl`) and nvc 1.21 (`NVC`) where speed matters: `tb_vic_timing`,
-`tb_turbo`, `tb_cpuport` and `tb_drive_reset` need nvc, `tb_hdmi_raw`,
-`tb_actionreplay` and the full-system simulation of the Shell use it when it is
-there. The WD1772 benches
-in `rtl/iec_drive/` run with Icarus Verilog. Some benches need more: `tb_rrnet`
-and `tb_sw_cartridge_wrapper` the clone of `MJoergen/65c02` next to the
-repository and cc65 (the second also the xpm library of
-`fransschreuder/xpm_vhdl`); `tb_actionreplay` the cartridge image (`AR_CRT`);
-`tb_ef3reset` the EasyFlash 3 sources (`EF3_SRC`). Many benches take a base
-commit or a reference text from git (`tb_cartquiet`, `tb_idun`, `tb_turbo`,
-`tb_paddles`, `tb_joyports`, `tb_amiga_mouse`, `tb_hdmi_raw_menu`,
+`/usr/local/bin/ghdl`) and nvc 1.21 (`NVC`) where speed matters:
+`tb_vic_timing`, `tb_turbo`, `tb_cpuport` and `tb_drive_reset` need nvc,
+`tb_hdmi_raw`, `tb_actionreplay` and the full-system simulation of the Shell use
+it when it is there. The WD1772 benches in `rtl/iec_drive/` run with Icarus
+Verilog. Some benches need more: `tb_rrnet` and `tb_sw_cartridge_wrapper` the
+clone of `MJoergen/65c02` next to the repository and cc65 (the second also the
+xpm library of `fransschreuder/xpm_vhdl`); `tb_actionreplay` the cartridge image
+(`AR_CRT`); `tb_ef3reset` the EasyFlash 3 sources (`EF3_SRC`). Many benches take
+a base commit or a reference text from git (`tb_cartquiet`, `tb_idun`,
+`tb_turbo`, `tb_paddles`, `tb_joyports`, `tb_amiga_mouse`, `tb_hdmi_raw_menu`,
 `tb_hdmi_raw_clock`, `tb_reset_manager`, `tb_drive_reset`, `load_wait_test.py`,
 the `wiring` parts) and need a clone with history.
 
