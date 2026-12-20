@@ -191,16 +191,14 @@ def main():
         w = screen(run, "a_window")
         check(has_row(w, " This file cannot be remembered"), "the window that the path cannot be remembered",
               " | ".join(t for t, _ in w if t.strip())[:200])
-        # the window comes after the strobe of the mount (vdrives, device 0101, register 0)
+        # the window comes after the strobe of the mount (vdrives, device 0101, register 0);
+        # its text comes from the string ROM, so a read of device 0007 lies between two
+        # characters: look at the writes to the video RAM (device 0000) only
         log = open(os.path.join(run, "win.log")).read().split("\n")
         strobe = max(i for i, l in enumerate(log) if l.startswith("W 0101 0000000 0001"))
-        text = "This file cannot"
-        first = None
-        for i in range(len(log) - len(text)):
-            if all(log[i + k].startswith("W 0000 ") and int(log[i + k].split()[3], 16) & 0xFF == ord(text[k])
-                   for k in range(len(text))):
-                first = i
-                break
+        vram = [(i, int(l.split()[3], 16) & 0xFF) for i, l in enumerate(log) if l.startswith("W 0000 ")]
+        k = bytes(c for _, c in vram).find(b"This file cannot")
+        first = vram[k][0] if k >= 0 else None
         check(first is not None and strobe < first, "the window is drawn after the strobe of the mount",
               "strobe at entry %d, window text at entry %s" % (strobe, first))
         m = screen(run, "a_menu")
