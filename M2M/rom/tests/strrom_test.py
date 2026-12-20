@@ -98,6 +98,7 @@ HANDLE_AWARE = {
     "SCR$PRINTSTRXY",   # screen.asm, calls SCR$PRINTSTR
     "FATAL",            # shell.asm, prints with SCR$PRINTSTR and puts
     "FATAL_IDX",        # shell.asm, enters FATAL
+    "WARN$WAIT",        # warnings.asm, passes R8 unchanged to SCR$PRINTSTR
 }
 
 # Routines that read characters through R8 or use R8 as a buffer pointer.
@@ -1210,6 +1211,24 @@ def check_aware_routines(b):
             any(mentions_r8(ops) for _, ops in code):
         errors.append("SCR$PRINTSTRXY no longer passes R8 unchanged to "
                       "SCR$PRINTSTR")
+    # WARN$WAIT prints the text of its window, R8, with SCR$PRINTSTR. Before
+    # that it only calls _WARN_KEYS_INIT, which does not use R8, and
+    # WARN$OPEN, which restores R8 with SYSCALL(leave, 1).
+    code = body("WARN$WAIT")
+    call = ("RSUB", ["SCR$PRINTSTR", "1"])
+    frame = [("ASUB", ["enter", "1"]), ("RSUB", ["_WARN_KEYS_INIT", "1"]),
+             ("RSUB", ["WARN$OPEN", "1"])]
+    if call not in code or code[:code.index(call)] != frame:
+        errors.append("WARN$WAIT no longer passes R8 unchanged to "
+                      "SCR$PRINTSTR")
+    if any(mentions_r8(ops) for _, ops in body("_WARN_KEYS_INIT")):
+        errors.append("_WARN_KEYS_INIT uses R8; WARN$WAIT relies on it")
+    code = body("WARN$OPEN")
+    if code[:1] != [("ASUB", ["enter", "1"])] or \
+            code[-2:-1] != [("ASUB", ["leave", "1"])] or \
+            any(mn == "MOVE" and ops == ["@R13++", "R15"] for mn, ops in code[:-1]):
+        errors.append("WARN$OPEN does not restore R8 with SYSCALL(leave, 1); "
+                      "WARN$WAIT relies on it")
     for mn, ops in body("SCR$CLRINNER"):
         if any(re.search(r"(?<![A-Za-z0-9_$])R(8|9)(?![A-Za-z0-9_$])", o)
                for o in ops):

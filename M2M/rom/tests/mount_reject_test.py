@@ -756,6 +756,11 @@ FATAL           MOVE    R9, R10
                 MOVE    @R8, SP
                 RBRA    _FATALRET, 1
 
+; VD_ANY_DIRTY: no drive holds unsaved data, so a CRT/ROM is loaded without
+; waiting (load_wait_test.py tests the wait)
+VD_ANY_DIRTY    AND     0xFFFB, SR
+                RET
+
 SCR$OSM_O_ON
 SCR$OSM_OFF
 FRAME_FULLSCR
@@ -1178,9 +1183,10 @@ def unfix_handle_mounting(code):
     if not m:
         return None
     hm = hm[:m.start(1)] + hm[m.end(1):]
-    a = re.search(r"\n[ \t]+MOVE[ \t]+R8, R2[^\n]*\n(?=\n[ \t]+; load the disk image)", hm)
-    if not a:
+    a = list(re.finditer(r"\n[ \t]+MOVE[ \t]+R8, R2[ \t]+; R2: file name\n", hm))
+    if len(a) != 1:
         return None
+    a = a[0]
     return dict(code, hm=hm[:a.end()] + m.group(1) + hm[a.end():])
 
 
