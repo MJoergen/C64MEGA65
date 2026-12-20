@@ -52,7 +52,11 @@ the switch "Unmount on reset" off (default: on), the image stays mounted when
 the C64 is reset by a short press of the reset button or by a menu setting
 ([issue #81](https://github.com/MJoergen/C64MEGA65/issues/81),
 [issue #93](https://github.com/MJoergen/C64MEGA65/issues/93)). A hard reset (a
-long press, or loading a `.prg`) unmounts both drives in any case.
+long press, or loading a `.prg`) unmounts both drives in any case. With the
+switch "Disk in drive 8" or "Disk in drive 9" of "Advanced Settings" on, the
+core mounts the last image of that drive again when it starts, also when a
+reset has unmounted it ([The on-screen menu](menu.md), section "Remembered
+files").
 
 A drive does not write to the SD card right away. Writes go into a copy of the
 image in RAM, and the Shell writes the image back a few seconds later. Until
@@ -293,7 +297,8 @@ The user selects `8:<Mount Drive>` or presses the keyboard shortcut "Mount drive
 belongs to drive 0 and calls `HANDLE_MOUNTING` in `shell.asm`:
 
 1. The drive is mounted and holds unsaved data: nothing happens.
-2. Space on a mounted drive: unmount it with `VD_STROBE_IM` and size 0. Done.
+2. Space on a mounted drive: unmount it with `VD_STROBE_IM` and size 0, and
+   forget the remembered image of the drive. Done.
 3. Otherwise: open the file browser in the full-screen window. `FILTER_FILES` in
    `m2m-rom.asm` shows folders and files that end in `.D64` or `.D81`.
 4. The user picks a file. `LOAD_IMAGE` opens it with a scratch file handle
@@ -318,16 +323,21 @@ belongs to drive 0 and calls `HANDLE_MOUNTING` in `shell.asm`:
    write-back would otherwise overwrite the rejected file.
 6. An accepted file is opened with the handle of the drive, and `LOAD_IMAGE`
    copies it byte by byte into the mount buffer, with a progress bar.
-7. The name goes into the menu line, the window closes, and `VD_STROBE_IM` in
+7. The Shell notes the path of the image for the remembered files (`RMB$NOTE`).
+   The name goes into the menu line, the window closes, and `VD_STROBE_IM` in
    `vdrives.asm` writes `VD_SIZE_L`, `VD_SIZE_H`, `VD_RO` (always 0) and
    `VD_TYPE`, then sets and clears the bit of the drive in `VD_IMG_MOUNT`. This
    is the MiSTer protocol: the drive takes size, read-only flag and type at the
    rising edge of its `img_mounted` bit.
 8. The Shell remembers the folder for "Next disk" (`VD_NXT_INFO`), logs the
-   mount on the serial console and draws the menu.
+   mount on the serial console, shows the window "This file cannot be
+   remembered" if it is due (`RMB$TELL_DUE`) and draws the menu.
 
 In the hardware, `vdrives.vhd` turns the strobe into a level, `drive_mounted_o`
 (size 0 clears it), which releases the reset of a drive in "If mounted" mode.
+While the C64 is in reset, `write_qnice_registers` holds the mount registers at
+0 and ignores every write of the Shell, so a strobe during a reset is lost. This
+is why the Shell mounts the remembered images only after the C64 has started.
 `iec_drive.sv` stores the image type in `dtype` and so selects the engine. The
 1541 reports "no disk" for about two seconds (`ch_timeout`, 2^25 cycles of the
 16 MHz clock enable) and flickers its write protect sensor, as a real 1541 sees
@@ -424,7 +434,12 @@ What a reset does to the image: `vdrives.vhd` gets the reset of the C64
 (`reset_core_i`), a flag for a hard reset (`reset_hard_core_i`) and the switches
 "Unmount on reset" (`unmount_on_reset_i`). A reset unmounts drive `i` if its
 switch is on or if the reset is a hard reset. A drive that keeps its image keeps
-its dirty flag and the state of its write-back, too.
+its dirty flag and the state of its write-back, too. The Shell does not notice
+the unmount at once (it reads `VD_DRV_MOUNT` only while the menu is open), and a
+remembered image stays remembered: it comes back at the next start of the core.
+A change of the drive mode unmounts nothing: the drive is only held in reset
+("Off") or handed over to the internal 1581, and its image is still mounted
+when it comes back.
 
 There is a trap with "Always": the drive keeps running unmounted and remembers
 its disk from the last `img_mounted` strobe, so after a reset that unmounted the
@@ -672,6 +687,7 @@ There is no bench that simulates a whole drive together with `vdrives.vhd`.
 | the image path of `fdc1772.v` | `tb_fdc1772_image_golden.sv` in `CORE/C64_MiSTerMEGA65/rtl/iec_drive/`: a register-level transcript of mount, seek, Write Sector, Read Sector and steps, compared with `tb_fdc1772_image_golden.txt`; how to run it is in its header. `mutants_fdc1772.py` next to it, once at the end |
 | the physical parts of `fdc1772.v`, `physical_1581/` | the benches of [The 1581 Book](the-1581-book.md) |
 | mounting, `<Saving>`, "Next disk", shortcuts | `M2M/rom/tests/`: `mount_reject_test.py`, `saving_text_test.py`, `next_disk_test.py`, `shortcuts_test.py`, plus `make_rom.sh` and `bankdepth_test.py` |
+| the remembered images, the hooks in `HANDLE_MOUNTING` and `VD_NEXT_DISK` | `M2M/rom/tests/`: `remember_test.py`, `remember_path_test.py`, `mount_reject_test.py` |
 | JiffyDOS ROMs, the boot check | `M2M/rom/tests/jiffy_test.py` |
 | the IEC warning window, drive modes in the menu | `M2M/rom/tests/warnings_test.py`, `menu_test.py verify` and `run` |
 | `main.vhd` in general | one cheap bench that compiles `main.vhd` (for example `tb_drive_led`) |
@@ -740,6 +756,9 @@ OPEN 15,8,15:INPUT#15,A,B$,C,D:PRINT A;B$;C;D
   acknowledge turns the LED yellow) is not held back. `vdrives.vhd` ignores the
   register writes of the Shell during the reset, so with "Unmount on reset" off
   the kept image can end up with a half-copied track.
+* Only an image on the SD card of the config file, with a path of at most 255
+  characters, can be remembered ([The on-screen menu](menu.md), section
+  "Remembered files").
 * Two drives, with the fixed numbers 8 and 9 (`C_VDNUM`).
 * No parallel cable (`PARPORT => 0`, so no DolphinDOS) and no fast serial bus of
   the C128 (`iec_fclk_i` of the 1581 is tied to 1).
