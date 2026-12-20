@@ -753,7 +753,8 @@ There is no bench for the whole reset tree. The benches check its parts:
 | `CORE/vhdl/test/tb_ntsc/run_w1.sh` | `generics`: `clk.vhd` against `ntsc_clocks.py --final`; `speed`: the `hr_core_speed` process, including a wrong polarity that must fail; `clk`: `clk.vhd` with models of the MMCMs |
 | `CORE/vhdl/test/tb_ntsc/run_w3.sh` | `mode_change_reset_proc`, `hard_reset_proc` and `cart_soft_reset` with write-backs before, during and after a switch, power-on in PAL and in NTSC |
 | `CORE/vhdl/test/tb_cartquiet/run.sh`, `tb_ef3reset/run.sh` | the Expansion Port in reset and the EasyFlash 3 reset (`tb_ef3reset` needs `EF3_SRC`) |
-| `M2M/rom/tests/warnings_test.py`, `crt_unload_test.py` | the resets that the Shell makes |
+| `M2M/rom/tests/warnings_test.py`, `crt_unload_test.py`, `load_wait_test.py` | the resets that the Shell makes, and its wait for the drives before a setting resets the C64 and before a `.crt` or a `.prg` is loaded |
+| `CORE/vhdl/test/tb_drive_reset/run.sh` | `hard_reset_proc`, `drive_hard_reset_proc` and `combined_reset_proc` with the real `vdrives.vhd`: the long press unmounts every disk image, the PRG loader only those of a drive with "Unmount on reset" on, and a drive that keeps its image keeps its unsaved data |
 | `CORE/vhdl/test/tb_reset_manager/run.sh` | the reset manager against the one without `hold_core_reset_i`: short and long press, a press that begins with unsaved data, the power-on reset; the path of `prevent_reset` from `main.vhd` through `framework.vhd` |
 
 The benches in `tb_ntsc` and the benches of the Expansion Port copy processes

@@ -694,6 +694,8 @@ There is no bench that simulates a whole drive together with `vdrives.vhd`.
 | the image path of `fdc1772.v` | `tb_fdc1772_image_golden.sv` in `CORE/C64_MiSTerMEGA65/rtl/iec_drive/`: a register-level transcript of mount, seek, Write Sector, Read Sector and steps, compared with `tb_fdc1772_image_golden.txt`; how to run it is in its header. `mutants_fdc1772.py` next to it, once at the end |
 | the physical parts of `fdc1772.v`, `physical_1581/` | the benches of [The 1581 Book](the-1581-book.md) |
 | mounting, `<Saving>`, "Next disk", shortcuts | `M2M/rom/tests/`: `mount_reject_test.py`, `saving_text_test.py`, `next_disk_test.py`, `shortcuts_test.py`, plus `make_rom.sh` and `bankdepth_test.py` |
+| the wait for the drives before a `.prg` or a `.crt` is loaded | `M2M/rom/tests/load_wait_test.py` |
+| "Unmount on reset", the hard reset flag of `vdrives.vhd`, the reset processes of `main.vhd` | `CORE/vhdl/test/tb_drive_reset/run.sh` (30 seconds, needs nvc), once its `mutants.py` |
 | JiffyDOS ROMs, the boot check | `M2M/rom/tests/jiffy_test.py` |
 | the IEC warning window, drive modes in the menu | `M2M/rom/tests/warnings_test.py`, `menu_test.py verify` and `run` |
 | `main.vhd` in general | one cheap bench that compiles `main.vhd` (for example `tb_drive_led`) |
