@@ -93,6 +93,7 @@ NAMES = {
     "Kernal > JiffyDOS": ["Kernal > JiffyDOS"],
     "Advanced Settings > Keyboard Shortcuts": ["Advanced Settings > Keyboard Shortcuts"],
     "Advanced Settings > RR-Net": ["Advanced Settings > RR-Net"],
+    "Advanced Settings > Remember": ["Advanced Settings > Remember"],
     "GEOS clock": ["Advanced Settings > GEOS Real-Time-Clock"],
     "Amiga mouse": ["Advanced Settings > Mouse > Port %d: Amiga" % n for n in (1, 2)],
     "Atari CX30 paddles": ["Advanced Settings > Paddles > Port %d: Atari CX30" % n for n in (1, 2)],

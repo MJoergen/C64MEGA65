@@ -186,7 +186,8 @@ constant HELP_3 : string :=
 
    " Drive 9 is off until you select a mode. A\n" &
    " reset ejects the disks. To keep them,\n" &
-   " switch off ""Unmount on reset"".\n\n" &
+   " switch off ""Unmount on reset"". Advanced\n" &
+   " Settings > Remember mounts them at start.\n\n" &
 
    " Drive LED:\n" &
    " Green          Reading or writing\n" &
@@ -199,7 +200,7 @@ constant HELP_3 : string :=
    " Select ""IEC: Use hardware port"". If your\n" &
    " drive is number 8, set drive 8 to Off.\n" &
 
-   "\n\n Cursor left/right: Page      Space: Close";
+   "\n Cursor left/right: Page      Space: Close";
 
 constant HELP_4 : string :=
 
@@ -214,7 +215,9 @@ constant HELP_4 : string :=
    " Cartridge files (CRT):\n" &
    " CRT:<Load> starts a cartridge. Space on\n" &
    " this line ejects it. Games cannot save\n" &
-   " into a CRT file.\n\n" &
+   " into a CRT file. Advanced Settings >\n" &
+   " Remember loads it at every start. Hold\n" &
+   " Run/Stop at the start to skip this.\n\n" &
 
    " With the CRT file of an Action Replay, a\n" &
    " Final Cartridge III or a Super Snapshot,\n" &
@@ -229,7 +232,7 @@ constant HELP_4 : string :=
    " Connects the C64 to your network. Switch\n" &
    " it on for network software only.\n" &
 
-   "\n\n\n Cursor left/right: Page      Space: Close";
+   "\n Cursor left/right: Page      Space: Close";
 
 constant HELP_5 : string :=
 
