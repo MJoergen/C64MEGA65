@@ -676,6 +676,13 @@ without the DOS routine that switches the LED on
   `LOAD_IMAGE`, not `PREP_LOAD_IMAGE`, and not the loop in `HANDLE_CRTROM_M`
   that waits for the parser. Otherwise `main.vhd` drops the reset of a `.crt`
   again, and the reset of a `.prg` loses data. `load_wait_test.py` checks it.
+* **And not between the copy of a disk image and its strobe.** From the copy in
+  `LOAD_IMAGE` until `VD_STROBE_IM`, the mount buffer holds the new image, but
+  the drive still believes that it has the old one, and a request of the drive
+  would read or write the wrong image. So a window that waits with `HANDLE_IO`
+  comes at the end of `HANDLE_MOUNTING` (`RMB$TELL_DUE`, see [The on-screen
+  menu](menu.md), section "Remembered files"). `mount_reject_test.py` checks
+  the order.
 * **One set of mount registers.** `img_size`, `img_type` and `img_readonly` are
   shared by all drives. Never strobe two drives at once with different values.
 * **The write-back trusts the file handle.** Anything that changes
