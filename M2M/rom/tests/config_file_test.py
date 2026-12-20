@@ -496,6 +496,7 @@ MUTANTS = [
     ("write_255_bytes", "rmb", "MOVE    RMB_PATH_SIZE, R4       ; R4: bytes to write", "MOVE    255, R4"),
     ("dirty_ignores_switch", "rmb", "RSUB    _RMB_SWITCH, 1\n                RBRA    _RMBD_2, !C", ""),
     ("saved_keeps_dirty", "rmb", "_RMBSV_1        MOVE    0, @R0++", "_RMBSV_1        ADD     1, R0"),
+    ("saved_first_only", "rmb", "_RMBSV_1        MOVE    0, @R0++", "_RMBSV_1        MOVE    0, @R0"),
     ("init_one_word_short", "rmb", "MOVE    RMB_FILES, R2\n                ADD     8, R2",
      "MOVE    RMB_FILES, R2\n                ADD     7, R2"),
     ("init_folder_exact", "rmb", "MOVE    RMB_FLD_ST, R0\n                MOVE    RMB_ST_UNKNOWN, @R0", ""),
@@ -774,6 +775,9 @@ def main():
                 ("start", True), ("rem",), ("vdirty", 1), ("save",), ("rec", 0, P3), ("dirty",), ("save",),
                 ("set", F(3), 1), ("save",), ("vdirty", 0), ("save",), ("start", True), ("recs",),
                 ("rem",), ("set", sw[1], 0), ("rec", 1, P1), ("vdirty", 1), ("save",)]),
+            ("records: a save clears the changes of every slot", True, menu((0, 1, 2)) + recs(P1, P2, P3), [
+                ("start", True), ("rem",), ("rec", 1, P3), ("rec", 2, P1), ("dirty",), ("save",), ("dirty",),
+                ("vdirty", 1), ("save",), ("vdirty", 0), ("start", True), ("recs",)]),
             ("records: RMB$INIT on RAM with old content", True, loaded_r, [
                 ("start", True), ("recs",), ("rec", 0, P3), ("initchk",), ("recs",), ("dirty",)]),
             ("records: all switches and records", True, made, [
