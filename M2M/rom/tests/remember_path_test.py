@@ -884,6 +884,8 @@ RMB_SLOT        XOR     R12, R12
 _RMBSL_RET      RET
 
 ; what this test must never reach
+SAVE_DEVSEL     RBRA    TB_UNEXP, 1             ; only the restore uses them
+RESTORE_DEVSEL  RBRA    TB_UNEXP, 1
 TB_UNEXP        MOVE    S_UNEXP, R8
                 SYSCALL(puts, 1)
                 MOVE    S_DONE, R8
