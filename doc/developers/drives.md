@@ -656,6 +656,12 @@ without the DOS routine that switches the LED on
   instance and the gate fails.
 * **`HANDLE_IO` must keep running.** Shell code that loops for a long time
   without calling it starves the drives.
+* **But not while a `.prg` or a `.crt` is loaded.** A drive gets unsaved data
+  only through `HANDLE_IO`. So nothing may call it between the wait in
+  `HANDLE_MOUNTING` (`_HM_SDMOUNTED3`) and the reset of the load: not
+  `LOAD_IMAGE`, not `PREP_LOAD_IMAGE`, and not the loop in `HANDLE_CRTROM_M`
+  that waits for the parser. Otherwise `main.vhd` drops the reset of a `.crt`
+  again, and the reset of a `.prg` loses data. `load_wait_test.py` checks it.
 * **One set of mount registers.** `img_size`, `img_type` and `img_readonly` are
   shared by all drives. Never strobe two drives at once with different values.
 * **The write-back trusts the file handle.** Anything that changes

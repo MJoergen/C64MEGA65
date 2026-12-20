@@ -215,8 +215,11 @@ obvious from the code.
     the general stack, which nothing checks. Chapter: firmware.md, "Memory: what
     can run full".
 21. **`HANDLE_IO` must keep running.** Shell code that loops for a long time
-    without calling it starves the virtual drives. Chapter: drives.md, "Things
-    that break easily".
+    without calling it starves the virtual drives. The one exception: no call
+    of it between the wait in `HANDLE_MOUNTING` and the reset of a `.prg` or
+    `.crt` load (`LOAD_IMAGE`, `PREP_LOAD_IMAGE`, `HANDLE_CRTROM_M`), or a drive
+    gets unsaved data again and the reset is dropped or loses it. Chapter:
+    drives.md, "Things that break easily".
 22. **Benches cut code out of the sources.** The benches of the Expansion Port
     build their unit from named processes of `main.vhd` and
     `fpga64_sid_iec.vhd` and tie everything else to a default. A new signal

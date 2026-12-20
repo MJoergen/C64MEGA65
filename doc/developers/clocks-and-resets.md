@@ -453,7 +453,8 @@ what this window is good for.
 
 `hard_reset_n` has three users:
 
-* `cpu_data_in_proc`: hides the cartridge from the Kernal, see
+* `cpu_data_in_proc`: hides the cartridge from the Kernal, and
+  `handle_cold_start_proc` notes the end of the first window for it, see
   [The CBM80 trick](#the-cbm80-trick),
 * `cartridge_inst` (its `rst_i`): a simulated cartridge goes back to the neutral
   state ([Simulated cartridges](simulated-cartridges.md)),
@@ -529,8 +530,8 @@ while a drive holds unsaved data, so that it does not reset the HyperRAM side,
 from which the Shell writes the disk images back (see
 [The reset button: short and long press](#the-reset-button-short-and-long-press)).
 Holding the button longer does not help either, unless it becomes a long press
-(next paragraph). The user has to wait until the drive LED is green and press
-again.
+(see below). The user has to wait until the drive LED is green and press again.
+
 The Shell knows the rule: before a menu setting resets the C64, and before it
 loads a `.crt` or a `.prg`, a window waits until the drives have saved their
 data ([The on-screen menu](menu.md), section "Warning windows").
@@ -568,20 +569,21 @@ up.
 
 Loading a `.prg` is a hard reset: `prg_loader.vhd` raises `core_reset_o`, which
 `mega65.vhd` ORs into `reset_hard_i`. So a cartridge does not start (a
-simulated one stays loaded and starts again with the next soft reset). The
-drives do not take part in the hard reset: `main.vhd` has the input
-`drive_hard_reset_i` for the hard resets that unmount every disk image,
-`mega65.vhd` connects the long press and the start of the clocks to it, but not
-the PRG loader, and `drive_hard_reset_proc` gives `hard_reset_n` to
-`vdrives_inst` only for a hard reset in which this input took part. For the
-drives a PRG load is therefore an ordinary reset, and "Unmount on reset"
-decides ([issue #275](https://github.com/MJoergen/C64MEGA65/issues/275)).
+simulated one stays loaded and starts again with the next soft reset). For the
+drives this hard reset is an ordinary reset, and "Unmount on reset" decides
+([issue #275](https://github.com/MJoergen/C64MEGA65/issues/275)): `main.vhd`
+has the input `drive_hard_reset_i` for the hard resets that unmount every disk
+image, `mega65.vhd` connects the long press and the start of the clocks to it,
+but not the PRG loader, and `drive_hard_reset_proc` gives `hard_reset_n` to
+`vdrives_inst` only for a hard reset in which this input took part.
 
-Both loads do not go together with unsaved disk data: `main.vhd` would drop the
+Neither load goes together with unsaved disk data: `main.vhd` would drop the
 soft reset of the `.crt`, and the hard reset of the `.prg` would throw away the
 data of a drive that it unmounts. So the Shell waits until the drives have
 saved their data, right after the user has picked the file
-(`HANDLE_MOUNTING` in `M2M/rom/shell.asm`). Details of both:
+(`HANDLE_MOUNTING` in `M2M/rom/shell.asm`). From there to the reset no code of
+the Shell may call `HANDLE_IO`, or a drive could report unsaved data again.
+Details of both:
 [Simulated cartridges](simulated-cartridges.md), sections "Resets" and
 "Loading a .prg file", and [Disk drives](drives.md), section "Drive modes and
 resets".
