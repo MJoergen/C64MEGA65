@@ -24,8 +24,10 @@ for every call into the rest of the Shell, the core and the SD card: every
 call of HANDLE_IO (which also plays the keys of the case and can report a new
 SD card), the file browser, the screen functions, the writes to the CRT/ROM
 device. The stub of SCR$PRINTSTR prints the text and what the window shows in
-the attribute RAM (the title color of WARN$OPEN). A drive holds unsaved data
-from one call of HANDLE_IO up to another one.
+the attribute RAM (the title color of WARN$OPEN). The hooks of the remembered
+files (RMB$ROOT, RMB$NOTE, RMB$TELL_DUE, RMB$FORGET) print nothing and return
+at once: mount_reject_test.py tests them. A drive holds unsaved data from one
+call of HANDLE_IO up to another one.
 
 Three testbeds run: the release firmware, the firmware without RELEASE (no
 warnings.asm), and HANDLE_MOUNTING and LOAD_IMAGE of the base commit BASE
@@ -1101,6 +1103,14 @@ _OPTM_GK_MNT    MOVE    R8, @--SP
                 SYSCALL(crlf, 1)
                 MOVE    @SP++, R8
                 RET
+
+; The hooks of the remembered files (GitHub issue #32) return at once and keep
+; every register, as the real routines do. mount_reject_test.py and
+; remember_test.py test them, and so the traces stay comparable with BASE.
+RMB$ROOT
+RMB$NOTE
+RMB$TELL_DUE
+RMB$FORGET      RET
 
 ; FATAL: print, then back to the driver with its SP and register bank
 FATAL           MOVE    R9, R10
