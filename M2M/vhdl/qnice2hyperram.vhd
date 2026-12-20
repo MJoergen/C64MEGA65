@@ -8,11 +8,12 @@ use ieee.numeric_std_unsigned.all;
 -- This module runs in the QNICE clock domain.
 --
 -- CAUTION: The QNICE CPU is stalled while s_qnice_wait_o is high, so a lost
--- Avalon response freezes the Shell. And it happens: every press of the reset
--- button resets the HyperRAM clock domain (see hr_rst in clk_m2m.vhd), while
--- QNICE keeps running, and an access in flight loses its command or its read
--- response. So a watchdog re-issues a read that has waited far longer than
--- any HyperRAM latency. The CPU just waits until the reset is over.
+-- Avalon response freezes the Shell. And it happens: a press of the reset
+-- button resets the HyperRAM clock domain (see hr_rst in clk_m2m.vhd; not
+-- while a virtual drive holds unsaved data), while QNICE keeps running, and
+-- an access in flight loses its command or its read response. So a watchdog
+-- re-issues a read that has waited far longer than any HyperRAM latency. The
+-- CPU just waits until the reset is over.
 --
 -- done by MJoergen and sy2002 in 2023 - 2026 and licensed under GPL v3
 
