@@ -532,7 +532,7 @@ _TB_DR_RET      MOVE    R4, R10
                 RET
 
 WAIT_FOR_SD     RET
-RMB$CD_PATH     RET                             ; remember.asm: keeps registers
+RMB$CD_PATH     RET                             ; stub of remember.asm
 WAIT1SEC        RET
 FILTER_FILES    XOR     R8, R8
                 RET
