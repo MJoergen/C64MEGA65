@@ -758,8 +758,12 @@ the record stays, so the next start asks again. "Forget this file" empties the
 record, and the switch stays on. <kbd>Cursor up</kbd> and <kbd>Cursor
 down</kbd> move the highlight, <kbd>Return</kbd> chooses, and
 <kbd>Run/Stop</kbd> means "Not now". Like the warning windows, the window calls
-`HANDLE_IO` while it waits, sets `HM_KEYREAD`, and ignores keys that were
-pressed before it opened (`_WARN_KEYS_INIT`, `_WARN_KEYS_DONE`). Each file that
+`HANDLE_IO` while it waits and sets `HM_KEYREAD`. A key that was pressed before
+the window opened, or that is still held then, does not answer it:
+`_WARN_KEYS_INIT` drops the new keys, and `_WARN_KEYS_DONE` scans the keyboard
+once and drops what it finds. At the start of the core and after a long load the
+last scan of the keyboard is old, and a held key would otherwise answer the
+window at once. The small windows of `_RMB_TELL` do the same. Each file that
 fails gets its own window, in the order of the restore.
 
 ### The firmware in RAM
@@ -811,26 +815,51 @@ by the same amount (see [The general stack](firmware.md#the-general-stack)).
 
 ### How to test the remembered files
 
-* `remember_test.py` (about 4 minutes): the real `remember.asm` and
+* `remember_test.py` (about 5 minutes): the real `remember.asm` and
   `remember_c64.asm` with the FAT32 library on a card image. What changes a
   record, the switches, the small windows, the restore with its order, every
   reason and every answer of its window, <kbd>Run/Stop</kbd>, no warning window
-  during the restore, and nothing at all when nothing is to be restored.
+  during the restore, and nothing at all when nothing is to be restored. Some
+  scenarios use the real `keyboard.asm` with keys that are held when a window
+  opens. Static checks find the calls in `START_SHELL`, `HANDLE_MOUNTING` and
+  `OSM_SEL_POST`.
 * `remember_path_test.py`: the path with the real file browser and "Next disk"
   on nested folders with long names; every record is opened again as an absolute
   path. A second build without the path code shows that the browser behaves the
   same.
 * `config_file_test.py`: the records in the config file, well formed and
-  malformed, and a blocked save that is tried again.
+  malformed, a blocked save that is tried again, and the bytes of the menu
+  lines and the invisible settings in front of the records.
 * `mount_reject_test.py` and `crt_unload_test.py`: the hooks in
   `HANDLE_MOUNTING`, and that the small window comes after `VD_STROBE_IM`.
 * `menu_test.py verify` and `run` for the menu lines, and `bankdepth_test.py`:
   the restore at the start is a deep call chain (see [Register
   banks](firmware.md#register-banks)).
+* The scenarios `rmb_*` of the full-system simulation in
+  `M2M/rom/tests/fullsystem/` (cards from `make_sd_rmb.py`, judged by
+  `rmbcheck.py`): the restore with the real `HANDLE_MOUNTING`, its window, the
+  save of a mount, a path that is too long. This is the only test where the
+  restore meets the real mount code. It is slow, so run it once at the end of a
+  change. Its model of the drives keeps a mount during a reset, so the order of
+  the restore shows only in the log of the serial line.
 
 On the hardware: remember a disk in drive 8 and a `.crt`, switch the MEGA65 off
 and on, and both are back; then rename the file on the card and answer the
 window each way once.
+
+### Known limits of the remembered files
+
+* After "Next disk" on a drive whose record is empty (its image could not be
+  remembered), the path of the folder is unknown. It stays unknown while the
+  user browses on from that list, into subfolders and back with `..`. So the
+  next files of that drive are not remembered either, until the file browser
+  starts anew in `/c64`.
+* A record does not say on which SD card the file is. The restore looks on the
+  card that is active at the start, and that is the card of the config file.
+* If a `.crt` passes the size check, but its parser fails during the restore,
+  `HANDLE_MOUNTING` opens its file browser inside the automatic attempt. A file
+  that the user picks there is loaded while `RMB_AUTO` is still set, so
+  `WARN_PRE` shows no warning window for it.
 
 ## Warning windows
 
