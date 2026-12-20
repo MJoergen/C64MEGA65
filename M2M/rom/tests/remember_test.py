@@ -142,7 +142,7 @@ _TB_DONE        MOVE    S_DONE, R8
 TB_JUMP         .DW     0, TB_INIT, TB_REC, TB_SET, TB_MNT_S, TB_CRT_S, TB_CD
                 .DW     TB_ROOT, TB_NOTE, TB_FORGET, TB_POST, TB_RESTORE
                 .DW     TB_KEYS, TB_PRESS, TB_KBD, TB_CFG, TB_DUMP, TB_WPRE
-                .DW     TB_SDCHG, TB_POKE, TB_SCREEN
+                .DW     TB_SDCHG, TB_POKE, TB_SCREEN, TB_TELLDUE
 
 ; 1: a start of the core: the variables as START_SHELL leaves them
 TB_INIT         RSUB    RMB$INIT, 1
@@ -213,14 +213,51 @@ TB_CD           MOVE    @R7++, R9
 TB_ROOT         RSUB    RMB$ROOT, 1
                 RET
 
-; 8: number, mode, name: a mount or load succeeded (HANDLE_MOUNTING: its
-; full-screen window is on the screen)
+; 8: number, mode, name: a mount or load succeeded, as in HANDLE_MOUNTING:
+; RMB$NOTE while the full-screen window of the load is on the screen, then
+; the window is hidden and RMB$TELL_DUE runs at the exit (_HM_SDMOUNTED7)
 TB_NOTE         RSUB    FRAME_FULLSCR, 1
                 MOVE    @R7++, R8
                 MOVE    @R7++, R9
                 MOVE    @R7++, R10
                 RSUB    TB_REGS_IN, 1
+                RSUB    TB_NOTE_CHK, 1
+                RSUB    TB_REGS_OUT, 1
+                RSUB    SCR$OSM_OFF, 1
+                RSUB    TB_REGS_IN, 1
+                RSUB    RMB$TELL_DUE, 1
+                RSUB    TB_REGS_OUT, 1
+                RET
+
+; RMB$NOTE must neither wait (HANDLE_IO, key scanner) nor draw: the drive
+; still has its old image while it runs
+TB_NOTE_CHK     INCRB
+                MOVE    TB_COUNTERS, R0
+                MOVE    TB_CNT_SAVE, R1
+                MOVE    4, R2
+_TBNC_1         MOVE    @R0++, @R1++
+                SUB     1, R2
+                RBRA    _TBNC_1, !Z
                 RSUB    RMB$NOTE, 1
+                MOVE    TB_COUNTERS, R0
+                MOVE    TB_CNT_SAVE, R1
+                MOVE    4, R2
+_TBNC_2         CMP     @R0++, @R1++
+                RBRA    _TBNC_BAD, !Z
+                SUB     1, R2
+                RBRA    _TBNC_2, !Z
+                DECRB
+                RET
+_TBNC_BAD       MOVE    R8, R0
+                MOVE    S_NOTESIDE, R8
+                SYSCALL(puts, 1)
+                MOVE    R0, R8
+                DECRB
+                RET
+
+; 21: an exit of HANDLE_MOUNTING without a mount (_HM_SDMOUNTED7)
+TB_TELLDUE      RSUB    TB_REGS_IN, 1
+                RSUB    RMB$TELL_DUE, 1
                 RSUB    TB_REGS_OUT, 1
                 RET
 
@@ -245,14 +282,26 @@ TB_POST         MOVE    @R7++, R10              ; group
                 RSUB    TB_REGS_OUT, 1
                 RET
 
-; 11: the restore at the start
-TB_RESTORE      MOVE    0x1111, R8
+; 11: the restore at the start; the selection of the device window stays
+TB_RESTORE      MOVE    M2M$RAMROM_DEV, R0
+                MOVE    0x0A5A, @R0
+                MOVE    M2M$RAMROM_4KWIN, R0
+                MOVE    0x0123, @R0
+                MOVE    0x1111, R8
                 MOVE    0x2222, R9
                 MOVE    0x3333, R10
                 RSUB    TB_REGS_IN, 1
                 RSUB    RMB$RESTORE, 1
                 RSUB    TB_REGS_OUT, 1
-                RET
+                MOVE    M2M$RAMROM_DEV, R0
+                CMP     0x0A5A, @R0
+                RBRA    _TBRS_BAD, !Z
+                MOVE    M2M$RAMROM_4KWIN, R0
+                CMP     0x0123, @R0
+                RBRA    _TBRS_RET, Z
+_TBRS_BAD       MOVE    S_DEVSEL, R8
+                SYSCALL(puts, 1)
+_TBRS_RET       RET
 
 ; 12: keys for the windows; 13: what the mount code does at each call
 TB_KEYS         MOVE    TB_KEYPTR, R0
@@ -371,7 +420,7 @@ _TBD_3          MOVE    S_R, R8
 
 ; DIRTY0..2 NOTED AUTO PRESEL HM_PRESELECT HM_KEYREAD FLD_ST FLD_DEEP SDGEN
 ; NXT0[0] NXT0[1] NXT0[3] NXT1[0] NXT1[1] NXT1[3] MNT0 MNT1 LDF1 PARSE SESS
-; FBRE CSRW VWR TOLD CFGSTART SD_CHANGED SHOW PRESSN
+; FBRE CSRW VWR TOLD CFGSTART SD_CHANGED SHOW PRESSN PEND
 TB_DUMPLIST     .DW     RMB_DIRTY, 0, 0, RMB_DIRTY, 1, 0, RMB_DIRTY, 2, 0
                 .DW     RMB_NOTED, 0, 0, RMB_AUTO, 0, 0, RMB_PRESEL, 0, 1
                 .DW     HM_PRESELECT, 0, 1, HM_KEYREAD, 0, 0
@@ -382,7 +431,7 @@ TB_DUMPLIST     .DW     RMB_DIRTY, 0, 0, RMB_DIRTY, 1, 0, RMB_DIRTY, 2, 0
                 .DW     TB_PARSE, 0, 0, TB_SESS, 0, 0, TB_FBRE, 0, 0
                 .DW     TB_CSRW_SET, 0, 0, TB_VWR_SET, 0, 0, RMB_TOLD_SD, 0, 0
                 .DW     RMB_CFG_START, 0, 0, SD_CHANGED, 0, 0, TB_SHOW, 0, 0
-                .DW     TB_PRESSN, 0, 0, 0
+                .DW     TB_PRESSN, 0, 0, RMB_PEND, 0, 0, 0
 
 ; a string as 4 hex digits per character, "-" if it is empty
 PRSTR           INCRB
@@ -435,6 +484,19 @@ _TBSD_2         MOVE    @R2++, R8
                 ADD     1, R1
                 CMP     32, R1
                 RBRA    _TBSD_1, !Z
+                MOVE    S_OSM, R8               ; is the window visible?
+                SYSCALL(puts, 1)
+                MOVE    M2M$CSR, R8
+                MOVE    @R8, R8
+                AND     M2M$CSR_OSM, R8
+                RSUB    PRHEX, 1
+                MOVE    M2M$OSM_XY, R8
+                MOVE    @R8, R8
+                RSUB    PRHEX, 1
+                MOVE    M2M$OSM_DXDY, R8
+                MOVE    @R8, R8
+                RSUB    PRHEX, 1
+                SYSCALL(crlf, 1)
                 SYSCALL(leave, 1)
                 RET
 
@@ -466,6 +528,8 @@ _TBW_W1         CMP     M2M$VRAM_ATTR, R2
 _TBW_W2         MOVE    @R0, @R1
                 MOVE    TB_VWR_SET, R1
                 MOVE    1, @R1
+                MOVE    TB_VWRN, R1
+                ADD     1, @R1
                 RBRA    _TBW_RET, 1
 _TBW_BADW       MOVE    R8, @--SP               ; a write into another device
                 MOVE    S_BADW, R8
@@ -476,6 +540,8 @@ _TBW_REG        CMP     M2M$CSR, R0
                 RBRA    _TBW_R1, !Z
                 MOVE    TB_CSRW_SET, R1
                 MOVE    1, @R1
+                MOVE    TB_CSRWN, R1
+                ADD     1, @R1
                 RBRA    _TBW_RET, 1
 _TBW_R1         CMP     M2M$CFM_ADDR, R0
                 RBRA    _TBW_R2, !Z
@@ -587,7 +653,7 @@ _TBP_LOAD       CMP     7, R5                   ; 7: the load worked and the
 _TBP_LOAD1      MOVE    R1, R8                  ; the load worked
                 MOVE    R2, R9
                 MOVE    R6, R10
-                RSUB    RMB$NOTE, 1
+                RSUB    TB_NOTE_CHK, 1
                 CMP     0, R2
                 RBRA    _TBP_CRT, !Z
                 MOVE    TB_MNT, R3              ; a drive: mounted, and
@@ -617,7 +683,9 @@ _TBP_PARSE      MOVE    CRTROM_MAN_LDF, R3      ; status OK, the parser failed
                 MOVE    1, @R3
                 MOVE    TB_PARSE, R3
                 MOVE    CRTROM_CSR_PT_ERR, @R3
-_TBP_RET1       MOVE    1, R8
+_TBP_RET1       RSUB    SCR$OSM_OFF, 1          ; the exit of HANDLE_MOUNTING:
+                RSUB    RMB$TELL_DUE, 1         ; the window of RMB$NOTE
+                MOVE    1, R8
                 RBRA    _TBP_RET, 1
 _TBP_NOSEL      XOR     R8, R8
 _TBP_RET        MOVE    R8, @--SP
@@ -626,8 +694,14 @@ _TBP_RET        MOVE    R8, @--SP
                 RET
 
 ; the keys of the windows come from the script TB_KEYPTR
-KEYB$SCAN       RET
+KEYB$SCAN       INCRB
+                MOVE    TB_KEYN, R0
+                ADD     1, @R0
+                DECRB
+                RET
 KEYB$GETKEY     INCRB
+                MOVE    TB_KEYN, R0
+                ADD     1, @R0
                 MOVE    TB_KEYPTR, R0
                 MOVE    @R0, R1
                 MOVE    @R1++, R8
@@ -649,6 +723,8 @@ _TBK_STUCK      MOVE    S_STUCK, R8             ; a window waits for a key
 
 HANDLE_IO       INCRB
                 MOVE    TB_IOCNT, R0
+                ADD     1, @R0
+                MOVE    TB_IOCNTX, R0
                 ADD     1, @R0
                 DECRB
                 RET
@@ -673,7 +749,11 @@ CRTROM_CSR_R    MOVE    0x7777, R10
 _TBCR_RET       RET
 
 ; the lines of the drives and of the CRT/ROMs: group (with flags) and index
-VD_MENGRP       MOVE    R8, R9
+VD_MENGRP       MOVE    M2M$RAMROM_DEV, R9      ; the config device, like
+                MOVE    M2M$CONFIG, @R9         ; the real routine
+                MOVE    M2M$RAMROM_4KWIN, R9
+                MOVE    M2M$CFG_OPTM_GROUPS, @R9
+                MOVE    R8, R9
                 ADD     2, R9
                 ADD     R8, R9
                 MOVE    C64_OPTM_G_MOUNT_8, R10
@@ -682,7 +762,11 @@ VD_MENGRP       MOVE    R8, R9
                 OR      0x8800, R8
                 OR      0x0004, SR
                 RET
-CRTROM_M_GI     MOVE    R8, R9
+CRTROM_M_GI     MOVE    M2M$RAMROM_DEV, R9      ; the config device, like
+                MOVE    M2M$CONFIG, @R9         ; the real routine
+                MOVE    M2M$RAMROM_4KWIN, R9
+                MOVE    M2M$CFG_OPTM_GROUPS, @R9
+                MOVE    R8, R9
                 ADD     27, R9
                 CMP     0, R8
                 RBRA    _TBGI_1, !Z
@@ -727,11 +811,14 @@ S_R             .ASCII_W "@R "
 S_P             .ASCII_W "\n@P"
 S_SCR           .ASCII_W "\n@SCR\n"
 S_L             .ASCII_W "@L "
+S_OSM           .ASCII_W "@OSM"
 S_SESS          .ASCII_W "\n@SESSION\n"
 S_SESSEND       .ASCII_W "\n@SESSEND\n"
 S_WPRE0         .ASCII_W "\n@WPRE 0\n"
 S_WPRE1         .ASCII_W "\n@WPRE 1\n"
 S_REGS          .ASCII_W "\n@REGS CHANGED\n"
+S_NOTESIDE      .ASCII_W "\n@NOTE WAITS OR DRAWS\n"
+S_DEVSEL        .ASCII_W "\n@DEVSEL CHANGED\n"
 S_STUCK         .ASCII_W "\n@STUCK\n"
 S_FATAL         .ASCII_W "\n@FATAL"
 S_BADW          .ASCII_W "\n@BADWRITE\n"
@@ -788,6 +875,12 @@ TB_SHOW         .BLOCK  1
 TB_PRESSN       .BLOCK  1
 TB_IOCNT        .BLOCK  1                       ; ..up to here
 TB_VARS_N       .EQU    10
+TB_COUNTERS                                     ; sampled around RMB$NOTE
+TB_KEYN         .BLOCK  1
+TB_VWRN         .BLOCK  1
+TB_CSRWN        .BLOCK  1
+TB_IOCNTX       .BLOCK  1
+TB_CNT_SAVE     .BLOCK  4
 HANDLE_DEV      .BLOCK  FAT32$DEV_STRUCT_SIZE
 CONFIG_FILE     .BLOCK  FAT32$FDH_STRUCT_SIZE
 _DIRBR_FH       .BLOCK  FAT32$FDH_STRUCT_SIZE
@@ -1033,6 +1126,7 @@ class Model:
         self.fld, self.fst, self.deep = [], 2, 0
         self.noted = self.auto = self.presel = 0
         self.told = self.cfgstart = 0
+        self.pend = 0
         self.hm_presel = 0
         self.hm_keyread = 0
         self.sdgen = 0
@@ -1126,6 +1220,8 @@ class Model:
         for y in range(1, 32):
             self.out.append("@L " + "".join("%04X" % self.scr[y][x] for x in range(1, 44)) +
                             " %04X" % self.atr[y][1])
+        # every window waits for its keys with the full-screen window visible
+        self.out.append("@OSM 0004 0000 %04X" % (DX << 8 | DY))
 
     # --- the key script ---
     def key(self):
@@ -1162,10 +1258,26 @@ class Model:
 
     # --- the hooks ---
     def note_frame(self, number, mode, name):
+        """TB_NOTE: like HANDLE_MOUNTING"""
         self.frame()
         self.note(number, mode, name, False)
+        self.osm_off()
+        self.tell_due()
+
+    def tell_due(self):
+        """RMB$TELL_DUE: the window of RMB$NOTE in a full-screen window"""
+        w, self.pend = self.pend, 0
+        if w:
+            self.tell_fs(w)
+
+    def tell_fs(self, w):
+        self.osm_off()
+        self.frame()
+        self.tell(w)
+        self.osm_off()
 
     def note(self, number, mode, name, auto):
+        self.pend = 0
         s = self.find(number, mode)
         if s is None:
             return
@@ -1178,9 +1290,7 @@ class Model:
                     self.dirty[s] = 1
             else:
                 self.drop(s)
-        w = self.why(s)
-        if w:
-            self.tell(w)
+        self.pend = self.why(s)
 
     def forget(self, number, mode):
         s = self.find(number, mode)
@@ -1203,10 +1313,7 @@ class Model:
         w = self.why(s)
         if not w:
             return
-        self.osm_off()
-        self.frame()
-        self.tell(w)
-        self.osm_off()
+        self.tell_fs(w)
         if not self.direct:
             self.show += 1
 
@@ -1325,6 +1432,9 @@ class Model:
         elif kind == P_PARSEFAIL:
             self.ldf, self.parse = 1, 3
         self.auto = 0
+        if kind != P_NOSEL:                      # the exit of HANDLE_MOUNTING
+            self.osm_off()
+            self.tell_due()
 
     def ask(self, s, reason, code):
         """_RMB_ASK: the window, the keys, the answer"""
@@ -1377,7 +1487,7 @@ class Model:
                              self.nxt[0], self.nxt[1], self.nxt[3], self.nxt[4], self.nxt[5], self.nxt[7],
                              self.mnt[0], self.mnt[1], self.ldf, self.parse, self.sess, self.fbre,
                              self.csrw, self.vwr, self.told, self.cfgstart, self.sdchg, self.show,
-                             self.pressn]
+                             self.pressn, self.pend]
         self.out.append("@S " + " ".join("%04X" % (v & 0xFFFF) for v in vals))
         self.out.append("@F " + ("".join("%04X" % b for b in self.fld) if self.fld else "-"))
         for r in self.rec:
@@ -1534,6 +1644,11 @@ class Scenario:
         self._op(19, label, val)
         setattr(self.m, attr, val)
 
+    def tell_due(self):
+        """an exit of HANDLE_MOUNTING without a mount"""
+        self._op(21)
+        self._run(self.m.tell_due)
+
     def screen(self):
         self._op(20)
         if not self.stuck:
@@ -1623,7 +1738,9 @@ def scenarios(c, texts, root):
     sc.poke("RMB_DIRTY", 0, "dirty0")
     sc.m.dirty[0] = 0
     sc.forget(0, 0)                             # already empty: not dirty
-    sc.note(0, 1, "x.prg")                      # the PRG line is no slot
+    sc.poke("RMB_PEND", 1, "pend")              # a stale window from before
+    sc.note(0, 1, "x.prg")                      # the PRG line is no slot, and
+    sc.dump()                                   # no stale window
     sc.forget(0, 1)
     sc.cd("carts")
     sc.note(1, 1, "Good.crt")                   # the .crt: slot 2
@@ -1654,6 +1771,8 @@ def scenarios(c, texts, root):
     sc.dump()
     sc.keys([0, KEY_RETURN, KEY_DUMP, KEY_SPACE])
     sc.note(0, 0, "x.d64")                      # window: too long
+    sc.dump()
+    sc.tell_due()                               # another exit: no second window
     sc.dump()
     sc.cd("..")
     sc.cd("..")
@@ -2083,6 +2202,16 @@ MUTANTS = [
      "CMP     @R1, R6" + I + "RBRA    _RMBN_USER, 1"),
     ("note_no_window", "remember", "_RMBN_TELL      MOVE    R7, R8" + I + "RSUB    _RMB_WHY, 1",
      "_RMBN_TELL      MOVE    R7, R8" + I + "XOR     R8, R8"),
+    ("note_tells_again", "remember", "MOVE    RMB_PEND, R0" + I + "MOVE    R8, @R0",
+     "CMP     0, R8" + I + "RBRA    _RMBN_RET, Z" + I + "RSUB    _RMB_TELL, 1"),
+    ("note_no_clear", "remember", "MOVE    RMB_PEND, R0            ; no window due so far" + I + "MOVE    0, @R0",
+     "MOVE    RMB_PEND, R0            ; no window due so far"),
+    ("tell_due_twice", "remember", "MOVE    0, @R0                  ; only once", "MOVE    R0, R0"),
+    ("tell_due_not_visible", "remember", "_RMBTD_RET, Z" + I + "MOVE    0, @R0                  ; only once" + I +
+     "RSUB    _RMB_TELL_FS, 1", "_RMBTD_RET, Z" + I + "MOVE    0, @R0                  ; only once" + I +
+     "RSUB    _RMB_TELL, 1"),
+    ("restore_no_restore_devsel", "remember", "_RMBRS_RET      MOVE    SP, R8" + I + "RSUB    RESTORE_DEVSEL, 1",
+     "_RMBRS_RET      MOVE    SP, R8"),
     ("note_unknown_folder_ok", "remember", "CMP     RMB_ST_EXACT, @R0" + I + "RBRA    _RMBN_NONE, !Z",
      "CMP     RMB_ST_EXACT, @R0"),
     ("why_switch_ignored", "remember", "RSUB    _RMB_SWITCH, 1" + I + "RBRA    _RMBY_RET, !C",
