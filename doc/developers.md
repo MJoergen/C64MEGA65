@@ -196,7 +196,8 @@ instead of the "A". A test build between two alphas gets an X and a number:
 The core remembers the settings of the on-screen menu in a file on the SD card.
 Our FAT32 code can change the content of a file, but it cannot create one and it
 cannot make one longer. So the file needs to be there already, and it needs to
-have the right size: one byte per menu line plus one per invisible setting.
+have the right size: one byte per menu line, one per invisible setting, and 256
+bytes for each remembered disk image or cartridge.
 
 The file is called `/c64/c64mega65-<version>.cfg`, where `<version>` is the
 constant `CORE_VERSION` in `CORE/vhdl/config.vhd`. This is how you create it:
