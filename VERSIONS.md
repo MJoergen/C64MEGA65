@@ -339,6 +339,20 @@ Version 6 - MONTH DAY, 2026
   to the SD card ("yellow drive led"): the affected drive lost the bytes it
   had buffered at that moment.
 
+* Fixed a loss of saved data: when you loaded a `*.prg` while a drive was
+  still saving ("yellow drive led"), the unsaved data was lost, and a `*.crt`
+  that was loaded in this situation did not start. Now a "Please wait" window
+  is shown until everything is saved. Loading a `*.prg` also no longer
+  unmounts a drive whose `Unmount on reset` is switched off.
+  (GitHub issue https://github.com/MJoergen/C64MEGA65/issues/275)
+
+* A short press of the reset button while a drive was still saving ("yellow
+  drive led") did not reset the C64, which is intended, but it reset the
+  memory side of the core under the running C64 (HDMI scaler, simulated
+  cartridge, disk image buffers). Now such a press does nothing at all. The
+  long press still resets everything.
+  (GitHub issue https://github.com/MJoergen/C64MEGA65/issues/277)
+
 * Regression fixed: Version 5.1 made the MEGA65's Real-Time-Clock (RTC)
   available for GEOS and other RTC consumers. The RTC communicates with the
   C64 via the cassette sense signal. By switching this RTC feature on by

@@ -78,9 +78,14 @@ you have a JTAG connection and an **active serial terminal** to observe the debu
 
 * Short reset: Resets the C64 and starts cartridges again (hardware and `*.crt`). Eagle's Nest goes back to its main screen
 * Long reset (the power LED turns blue): Resets the whole core (not only the C64). Eagle's Nest and the `*.crt` are gone
-* "Unmount on reset" in the Drive Settings: With "on", a short reset unmounts the disk. With "off", the disk stays mounted
+* "Unmount on reset" in the Drive Settings: With "on", a short reset unmounts the disk. With "off", the disk stays mounted,
+  also when you load a `*.prg`
 * The C64 resets when you change PAL/NTSC, the Kernal, the Expansion Port, the simulated REU or RR-Net
 * Change the Kernal while the drive LED is yellow: "Please wait" is shown until the disk is saved, then the C64 resets
+* Load a `*.prg` and a `*.crt` while the drive LED is yellow: "Please wait" is shown until the disk is saved, then the file
+  is loaded and starts. The saved file is complete
+* Short reset while the drive LED is yellow: Nothing happens. The C64 and a running `*.crt` go on, the picture stays and the
+  saved file is complete. A long reset still resets everything
 * Reset button of a hardware cartridge: Works on R6. On R3/R3A you need to use the reset button of the MEGA65
 * EasyFlash 3 on R3/R3A: When you start a game in its menu, the C64 resets
 
