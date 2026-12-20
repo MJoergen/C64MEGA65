@@ -99,6 +99,7 @@ Times are from an Apple M5 Max with the default number of jobs.
 | `shortcuts_test.py` | the keyboard shortcuts F9 to F14 | 1 s | emulator |
 | `next_disk_test.py` | "Next disk": which image of the folder comes next | 1 s | emulator |
 | `mount_reject_test.py` | a file that the core rejects changes neither the drive nor its menu line; `HM_KEYREAD` | 2 s | emulator |
+| `load_wait_test.py` | loading a `.prg` or a `.crt` waits until the drives have saved their data (window "Please wait", Space, Run/Stop, Enter, a new SD card, the firmware without `RELEASE`); disk images as before | 15 s | emulator, git history |
 | `saving_text_test.py` | the menu line of a drive while it shows `<Saving>` | 10 s | emulator |
 | `hidden_redraw_test.py` | no redraw of the menu in an invisible shortcut session | 1 s | emulator |
 | `crt_unload_test.py` | unloading a `.crt` with Space | 30 s | emulator |
