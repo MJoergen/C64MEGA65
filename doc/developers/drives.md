@@ -738,7 +738,7 @@ OPEN 15,8,15:INPUT#15,A,B$,C,D:PRINT A;B$;C;D
 * A short press of the reset button resets the HyperRAM side of the mount
   buffers under the running Shell. While a drive holds unsaved data, the reset
   manager ignores the press, but at the moment the drive LED turns yellow the
-  two decisions can differ for about 0.1 µs
+  two decisions can differ for up to about 0.2 µs
   ([Known limits](clocks-and-resets.md#known-limits) of the resets chapter).
   `qnice2hyperram.vhd` asks again for a read whose answer got lost; a write of
   the Shell into a mount buffer at that moment can get lost.

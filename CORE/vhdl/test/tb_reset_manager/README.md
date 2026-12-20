@@ -25,4 +25,4 @@ The checker knows the rule from the specification of the issue, in terms of the 
 
 ## What it does not cover
 
-The clock domain crossing itself (the stub is a plain shift register), the latency of `prevent_reset` from `main.vhd` to the reset manager, and the start values of a real Vivado build. On the hardware the decision of the reset manager and the one of `main.vhd` can differ for about 0.1 µs around the moment the drive LED changes color. What the rest of the design does with the rails is covered by the benches of the reset tree (`doc/developers/clocks-and-resets.md`, section "How to test a change").
+The clock domain crossing itself (the stub is a plain shift register), the latency of `prevent_reset` from `main.vhd` to the reset manager, and the start values of a real Vivado build. On the hardware the decision of the reset manager and the one of `main.vhd` can differ for up to about 0.2 µs around the moment the drive LED changes color. What the rest of the design does with the rails is covered by the benches of the reset tree (`doc/developers/clocks-and-resets.md`, section "How to test a change").

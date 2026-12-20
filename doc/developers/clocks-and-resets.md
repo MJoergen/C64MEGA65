@@ -759,7 +759,7 @@ everything.
 ## Known limits
 
 * The reset manager and `main.vhd` see the unsaved data in two clock domains,
-  about 0.1 µs apart. A short press whose debounced start falls into the moment
+  up to about 0.2 µs apart. A short press whose debounced start falls into the moment
   when the drive LED turns yellow can still reset the HyperRAM side while
   `main.vhd` drops the reset of the C64. A press at the moment when the LED
   turns green can be ignored. Read from the code, not simulated.
