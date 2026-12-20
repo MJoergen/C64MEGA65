@@ -64,9 +64,9 @@ _RMB_ZERO       .DW 0                           ; an empty path
 
 RMB$INIT        SYSCALL(enter, 1)
                 XOR     R1, R1
-                MOVE    RMB_DIRTY, R0           ; RMB_DIRTY .. RMB_TOLD_SD
+                MOVE    RMB_DIRTY, R0           ; RMB_DIRTY .. RMB_PEND
                 MOVE    RMB_FILES, R2
-                ADD     7, R2
+                ADD     8, R2
 _RMBI_1         MOVE    R1, @R0++
                 SUB     1, R2
                 RBRA    _RMBI_1, !Z
@@ -394,14 +394,16 @@ _RMBLS_3        DECRB
 ; the path of the active folder plus "/" plus the name of the file. A path
 ; that is longer than 255 characters or whose folder is not known cannot be
 ; remembered: the record becomes empty. If the switch of the slot is on and
-; the file cannot be remembered, a window says so. It uses the full-screen
-; window of the load, which is still on the screen.
+; the file cannot be remembered, RMB$TELL_DUE says so at the end of the mount:
+; a window waits with HANDLE_IO, and now the drive still has the old image.
 ; Input:  R8: drive or CRT/ROM number
 ;         R9: mode: 0 = virtual drive, 1 = CRT/ROM
 ;         R10: name of the file
 ; Output: All registers stay unchanged
 RMB$NOTE        SYSCALL(enter, 1)
                 MOVE    R10, R6                 ; R6: name of the file
+                MOVE    RMB_PEND, R0            ; no window due so far
+                MOVE    0, @R0
                 RSUB    _RMB_FIND, 1            ; R8: slot
                 CMP     0xFFFF, R8              ; not a slot (e.g. a .prg)
                 RBRA    _RMBN_RET, Z
@@ -474,11 +476,23 @@ _RMBN_NONE      MOVE    R7, R8                  ; cannot be remembered
 
 _RMBN_TELL      MOVE    R7, R8
                 RSUB    _RMB_WHY, 1             ; R8: window or 0
-                CMP     0, R8
-                RBRA    _RMBN_RET, Z
-                RSUB    _RMB_TELL, 1
+                MOVE    RMB_PEND, R0
+                MOVE    R8, @R0
 
 _RMBN_RET       SYSCALL(leave, 1)
+                RET
+
+; RMB$TELL_DUE: Show the window that RMB$NOTE found due, if any. HANDLE_MOUNTING
+; calls it at its end, when the drive has its new image (VD_STROBE_IM) or the
+; CRT/ROM is loaded. The full-screen window of the load is hidden already.
+; Output: All registers stay unchanged
+RMB$TELL_DUE    SYSCALL(enter, 1)
+                MOVE    RMB_PEND, R0
+                MOVE    @R0, R8
+                RBRA    _RMBTD_RET, Z
+                MOVE    0, @R0                  ; only once
+                RSUB    _RMB_TELL_FS, 1
+_RMBTD_RET      SYSCALL(leave, 1)
                 RET
 
 ; RMB$FORGET: The user unmounted or unloaded the file of a slot with Space
@@ -514,11 +528,7 @@ _RMBSW_FULL     CMP     0, R9
                 RSUB    _RMB_WHY, 1             ; R8: window or 0
                 CMP     0, R8
                 RBRA    _RMBSW_RET, Z
-                RSUB    SCR$OSM_OFF, 1
-                RSUB    FRAME_FULLSCR, 1
-                RSUB    SCR$OSM_M_ON, 1
-                RSUB    _RMB_TELL, 1
-                RSUB    SCR$OSM_OFF, 1
+                RSUB    _RMB_TELL_FS, 1
                 MOVE    OPTM_DIRECT, R0         ; invisible session?
                 CMP     0, @R0
                 RBRA    _RMBSW_RET, !Z
@@ -574,6 +584,15 @@ _RMBY_RET       MOVE    R6, @--SP
                 MOVE    @SP++, R8
                 RET
 
+; Show a window of _RMB_WHY in a full-screen window of its own and wait for
+; Space; the OSM is off afterwards
+; Input: R8: window (RMB_W_*); all registers stay unchanged
+_RMB_TELL_FS    RSUB    SCR$OSM_OFF, 1
+                RSUB    FRAME_FULLSCR, 1
+                RSUB    SCR$OSM_M_ON, 1
+                RSUB    _RMB_TELL, 1
+                RBRA    SCR$OSM_OFF, 1
+
 ; Show a window of _RMB_WHY in the full-screen window and wait for Space
 ; Input: R8: window (RMB_W_*); all registers stay unchanged
 _RMB_TELL       SYSCALL(enter, 1)
@@ -604,9 +623,13 @@ _RMBTL_KEY      RSUB    HANDLE_IO, 1
 ; the main loop: the core runs, keyboard and joysticks are connected). If
 ; nothing is to be restored, nothing happens at all. Run/Stop held down skips
 ; the restore: a file that stops the Shell with a fatal error while it is
-; loaded would otherwise stop the core at every start.
+; loaded would otherwise stop the core at every start. The selection of the
+; device window is kept: the main loop starts with the one of START_SHELL.
 ; Output: All registers stay unchanged
 RMB$RESTORE     SYSCALL(enter, 1)
+                SUB     2, SP                   ; the device selection
+                MOVE    SP, R8
+                RSUB    SAVE_DEVSEL, 1
                 MOVE    CONFIG_FILE, R0         ; no config file: nothing
                 CMP     0, @R0                  ; is remembered
                 RBRA    _RMBRS_RET, Z
@@ -634,7 +657,10 @@ _RMBRS_SESS     MOVE    _RMB_SESSION, R8
                 XOR     R9, R9
                 RSUB    SC$SESSION, 1
 
-_RMBRS_RET      SYSCALL(leave, 1)
+_RMBRS_RET      MOVE    SP, R8
+                RSUB    RESTORE_DEVSEL, 1
+                ADD     2, SP
+                SYSCALL(leave, 1)
                 RET
 
 ; Runs in the invisible menu session of the restore: every slot that is to be
@@ -1167,9 +1193,9 @@ RMB_T_LIST      .ASCII_P " Try again\n"
                 .ASCII_P " Forget this file\n\n"
                 .ASCII_P " Cursor up/down and Return: choose\n"
                 .ASCII_W " Run/Stop: Not now"
-RMB_T_LONG      .ASCII_P "\n This file cannot be remembered: its path\n"
-                .ASCII_P " on the SD card is longer than 255\n"
-                .ASCII_P " characters.\n\n"
+RMB_T_LONG      .ASCII_P "\n This file cannot be remembered: the core\n"
+                .ASCII_P " does not know its full path, or the path\n"
+                .ASCII_P " is longer than 255 characters.\n\n"
                 .ASCII_W " Press Space to continue."
 RMB_T_NOSAVE    .ASCII_P "\n This file cannot be remembered: the SD\n"
                 .ASCII_P " card was changed after the core started.\n"
@@ -1193,6 +1219,7 @@ RMB$ROOT        RET
 RMB$CD_PATH     RET
 RMB$NXT_DIR     RET
 RMB$NOTE        RET
+RMB$TELL_DUE    RET
 RMB$FORGET      RET
 RMB$SWITCH      RET
 RMB$RESTORE     RET

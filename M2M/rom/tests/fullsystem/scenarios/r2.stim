@@ -2,13 +2,15 @@
 # Every key: hold it 3 ms, then wait until neither the UART nor the video RAM was active for
 # 20 ms (the submenus with %s summaries are drawn with pauses of several ms; press_until
 # released keys on the first video RAM write of a redraw that was still running).
-#   B  Help; Right (last item), Up, Up: Advanced Settings; Return; Right, 3 x Up
-#      (Paddles, Mouse): Keyboard Shortcuts; Return; Right, Up, Up: F13; Return: picker;
+#   B  Help; Right (last item), Up, Up: Advanced Settings; Return; Right, 5 x Up
+#      (Cartridge (CRT), Disk in drive 8, Paddles, Mouse): Keyboard Shortcuts; Return;
+#      Right, Up, Up: F13; Return: picker;
 #      Left (Off), 4 x Down: Next disk drive 8; Space; Run/Stop 3 x; Help
 #   D  Help; Left (first item), 5 x Down: CRT line; Return: browser; Down, Return on
 #      GOOD.CRT: loads and parses; Space on the CRT line: unload; Help closes
-# The walk of B counts lines: if the menu of Advanced Settings changes, the three Ups end on
-# another item (an RR-Net item makes the next Return reset the core).
+# The walk of B counts lines: if the menu of Advanced Settings changes, the five Ups end on
+# another item (an RR-Net item makes the next Return reset the core). Drive 9 is Off on this
+# card, so its line of the section Remember is hidden.
 set sd_int 1
 reset
 wait_uart 1500 MHz
@@ -31,8 +33,12 @@ mark B: Return: Advanced Settings
 press 0010 3
 wait_quiet 20000 500
 dump b_adv
-mark B: Right, 3 x Up (Paddles, Mouse, Keyboard Shortcuts)
+mark B: Right, 5 x Up (Cartridge (CRT), Disk in drive 8, Paddles, Mouse, Keyboard Shortcuts)
 press 0008 3
+wait_quiet 20000 500
+press 0001 3
+wait_quiet 20000 500
+press 0001 3
 wait_quiet 20000 500
 press 0001 3
 wait_quiet 20000 500

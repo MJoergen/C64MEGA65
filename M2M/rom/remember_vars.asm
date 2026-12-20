@@ -7,7 +7,7 @@
 ; done by sy2002 in 2026 and licensed under GPL v3
 ; ****************************************************************************
 
-; RMB$INIT clears the variables from RMB_DIRTY to RMB_TOLD_SD in one go: keep
+; RMB$INIT clears the variables from RMB_DIRTY to RMB_PEND in one go: keep
 ; them together and in this order
 RMB_DIRTY       .BLOCK RMB_FILES                ; per slot: 1 = the record in
                                                 ; RAM differs from the file
@@ -25,6 +25,8 @@ RMB_CFG_START   .BLOCK 1                        ; 1: there was a config file
                                                 ; when the core started
 RMB_TOLD_SD     .BLOCK 1                        ; 1: the user knows that the
                                                 ; settings are not saved
+RMB_PEND        .BLOCK 1                        ; window that RMB$NOTE found
+                                                ; due (RMB_W_*) or 0
 
 ; The path of the active folder of HANDLE_DEV: "" is the root folder, else
 ; "/folder/subfolder". And the records of the slots, slot n at the offset

@@ -712,6 +712,12 @@ RMB$NOTE        MOVE    R8, @--SP
                 SYSCALL(crlf, 1)
                 MOVE    @SP++, R8
                 RET
+RMB$TELL_DUE    MOVE    R8, @--SP
+                MOVE    S_TELL, R8
+                SYSCALL(puts, 1)
+                SYSCALL(crlf, 1)
+                MOVE    @SP++, R8
+                RET
 RMB$FORGET      MOVE    R8, @--SP
                 MOVE    R8, @--SP
                 MOVE    S_FORGET, R8
@@ -858,6 +864,7 @@ S_FLAGL         .ASCII_W "FLAG"
 S_SDMOUNT       .ASCII_W "SDMOUNT"
 S_RMBROOT       .ASCII_W "RMBROOT"
 S_NOTE          .ASCII_W "NOTE"
+S_TELL          .ASCII_W "TELL"
 S_FORGET        .ASCII_W "FORGET"
 S_NXT           .ASCII_W "NXT"
 S_SLOT          .ASCII_W "SLOT"
@@ -1066,12 +1073,13 @@ def model():
         own = ("VD%d" if mode == 0 else "RM%d") % cid      # file handle of the drive or CRT/ROM
         check = "SCR" if mode == 0 else own                # a disk image is checked first
         fatal, mount, show = False, True, not direct        # the OSM is shown at the end
+        tell = True                                         # the exit with the window of #32
         if mode == 1 and key == KEY_SELALT and st["ldf"][cid]:
             out.append("UNLOAD %s" % h(cid))               # Space unloads the CRT/ROM
             st["ldf"][cid] = 0
             out.append("OPTM_SET %s 0000" % h(menu))
             out.append("FORGET %s 0001" % h(cid))          # and forgets its file
-            mount, show = False, True                       # redrawn and shown in any mode
+            mount, show, tell = False, True, False          # redrawn and shown in any mode
         elif mode == 0 and st["mnt"][cid] and not dirty and key == KEY_SELALT:
             out.append("STROBE %s 0000 0000 0000 0000" % h(cid))   # Space unmounts the drive
             out.append("FORGET %s 0000" % h(cid))          # and forgets its file
@@ -1150,6 +1158,8 @@ def model():
         if fatal:
             out.append("REGS FATAL")
         else:
+            if tell:                                        # a window of the remembered
+                out.append("TELL")                          # files only after the strobe
             if show:
                 out.append("SHOW")
             out.append("REGS %s %s %s B11B C12C SP 0000 BANK 0000" % (h(cid), h(key), h(mode)))
@@ -1260,6 +1270,16 @@ MUTANTS = [
                                           "MOVE    R0, R0"))),
     ("rmb_root_missing", replace("hm", ("RSUB    RMB$ROOT, 1             ; path of the root folder",
                                         "MOVE    R0, R0"))),
+    # the window of the remembered files waits with HANDLE_IO: it must come
+    # after VD_STROBE_IM, never between LOAD_IMAGE and the strobe
+    ("rmb_tell_before_strobe", replace("hm", ("RSUB    RMB$NOTE, 1",
+                                              "RSUB    RMB$NOTE, 1" + I + "RSUB    RMB$TELL_DUE, 1"),
+                                       ("_HM_SDMOUNTED7  RSUB    RMB$TELL_DUE, 1         ; GitHub issue #32",
+                                        "_HM_SDMOUNTED7  MOVE    R0, R0"))),
+    ("rmb_tell_also_before_strobe", replace("hm", ("RSUB    RMB$NOTE, 1",
+                                                   "RSUB    RMB$NOTE, 1" + I + "RSUB    RMB$TELL_DUE, 1"))),
+    ("rmb_tell_missing", replace("hm", ("_HM_SDMOUNTED7  RSUB    RMB$TELL_DUE, 1         ; GitHub issue #32",
+                                        "_HM_SDMOUNTED7  MOVE    R0, R0"))),
     # the check of a disk image with the scratch file handle
     ("check_verdict_ignored",
      replace("li", ("RBRA    _LI_FREAD_RET, !Z       ; yes: drive stays untouched", "MOVE    R0, R0"))),

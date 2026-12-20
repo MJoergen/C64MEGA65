@@ -1578,8 +1578,8 @@ WARN_REU_CRT_OK .BLOCK 1
 ; The On-Screen-Menu uses the heap for several data structures. This heap
 ; is located before the main system heap in memory.
 ; You need to deduct MENU_HEAP_SIZE from the actual heap size below.
-; Example: If your HEAP_SIZE would be 29174, then you write 29174-5824=23350
-; instead, but when doing the sanity check calculations, you use 29174
+; Example: If your HEAP_SIZE would be 29173, then you write 29173-5824=23349
+; instead, but when doing the sanity check calculations, you use 29173
 ;
 ; 5824 words comfortably fit the current menu: 339 items, 20 submenus and a
 ; 3556-character OPTM_ITEMS string give budget 1 = 22 + 3556 + 4*339 = 4934
@@ -1607,11 +1607,11 @@ HEAP            .BLOCK 1
 
 ; in RELEASE mode: 23k of heap which leads to a better user experience
 ; when it comes to folders with a lot of files. The heap of the file browser
-; ends at HEAP + 29174 = 0xF8A2. Every new variable moves HEAP up, so the
+; ends at HEAP + 29173 = 0xF8A2. Every new variable moves HEAP up, so the
 ; total has to shrink by its size, or the general stack gets less room.
 #else
 
-HEAP_SIZE       .EQU 23350                      ; 29174 - 5824 = 23350
+HEAP_SIZE       .EQU 23349                      ; 29173 - 5824 = 23349
 HEAP            .BLOCK 1
  
 ; The monitor variables use 22 words, round to 32 for being safe and subtract
@@ -1619,8 +1619,8 @@ HEAP            .BLOCK 1
 ; can use as RAM: 0xFEE0
 ; The stack starts at 0xFEE0 (search var VAR$STACK_START in m2m-rom.lis to
 ; calculate the address). To see, if there is enough room for the stack
-; given the HEAP_SIZE do this calculation: Add 29174 words to HEAP which
-; is currently 0x86AC and subtract the result from 0xFEE0. This yields
+; given the HEAP_SIZE do this calculation: Add 29173 words to HEAP which
+; is currently 0x86AD and subtract the result from 0xFEE0. This yields
 ; currently a stack size of 1598, which is more than 1.5k words and therefore
 ; sufficient.
 ; Mind the menu: OPTM_RUN and OPTM_SHOW each reserve one stack word per menu

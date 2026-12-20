@@ -55,7 +55,7 @@ hdr = """# Scenario i2: the switches MEGA+left = right of the submenu Mouse (iss
 # C64 / Amiga 312/313, switch of port 2 314, Back of Mouse 316, opener Mouse 305.
 # Visibility states of the switches: none, port 1 only, both, port 2 only; each is left once
 # with Back and once with Run/Stop.
-#   A  Help; Right, Up, Up, Return: Advanced Settings; Right, Up, Up, Return: Mouse (no switch);
+#   A  Help; Right, Up, Up, Return: Advanced Settings; Right, 4 x Up, Return: Mouse (no switch);
 #      Right, Return: Back; Return: Mouse; Run/Stop; Return: Mouse; Left, Down, Space: Port 1:
 #      Amiga (switch 1 appears, off); Down: switch 1; Space: on; Return: off; Return: on;
 #      Right, Return: Back; Return; Run/Stop; Return; Right, Up, Return: Port 2: Amiga (switch 2
@@ -76,8 +76,9 @@ mark("A: Help opens the menu")
 help_open("a_menu")
 mark("A: Right, Up, Up, Return: Advanced Settings")
 key("Right"); key("Up"); key("Up", "a_cursor_adv"); key("Return", "a_adv")
-mark("A: Right, Up, Up, Return: Mouse, both ports C64, no switch")
-key("Right"); key("Up"); key("Up", "a_cursor_mouse"); key("Return", "a_mouse_none")
+mark("A: Right, 4 x Up (Cartridge (CRT), Disk in drive 8, Paddles), Return: Mouse, both ports C64, "
+     "no switch")
+key("Right"); key("Up"); key("Up"); key("Up"); key("Up", "a_cursor_mouse"); key("Return", "a_mouse_none")
 mark("A: none visible: Right, Return: Back")
 key("Right", "a_cursor_back_none"); key("Return", "a_adv_back_none")
 mark("A: Return: Mouse")

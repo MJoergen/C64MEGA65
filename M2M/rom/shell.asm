@@ -682,7 +682,10 @@ _HM_SDMOUNTED6C MOVE    R9, R8                  ; R8: menu index
 
                 ; 6. Redraw and show the OSM; all exits pass this point.
                 ; In direct mode (OPTM_DIRECT) the OSM stays hidden instead.
-_HM_SDMOUNTED7  MOVE    OPTM_DIRECT, R8
+                ; First the window of the remembered files, if RMB$NOTE
+                ; found one due: only now, it waits with HANDLE_IO.
+_HM_SDMOUNTED7  RSUB    RMB$TELL_DUE, 1         ; GitHub issue #32
+                MOVE    OPTM_DIRECT, R8
                 MOVE    @R8, R8
                 RBRA    _HM_DIRECT, !Z
                 RSUB    OPTM_SHOW, 1

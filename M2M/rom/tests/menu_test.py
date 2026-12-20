@@ -3608,7 +3608,7 @@ def config_items(cfg):
 MENU_HEAP_HEADROOM = 180        # words that MENU_HEAP_SIZE keeps free at peak
 # MENU_HEAP_SIZE + HEAP_SIZE in each branch of m2m-rom.asm (see the comments
 # at HEAP_SIZE and at the stack there): firmware in ROM (RELEASE) or in RAM
-HEAP_TOTAL = {"RELEASE": 29174, "not RELEASE": 7168}
+HEAP_TOTAL = {"RELEASE": 29173, "not RELEASE": 7168}
 
 
 def heap_branches(asm):
@@ -4147,7 +4147,7 @@ def run():
 # the lines of m2m-rom.asm that the heap mutants below edit
 _MHS = "MENU_HEAP_SIZE  .EQU 5824"
 _HS_DBG = "HEAP_SIZE       .EQU 1344                       ; 7168 - 5824 = 1344"
-_HS_REL = "HEAP_SIZE       .EQU 23350                      ; 29174 - 5824 = 23350"
+_HS_REL = "HEAP_SIZE       .EQU 23349                      ; 29173 - 5824 = 23349"
 
 
 def _heap_sizes(mhs):
@@ -4155,8 +4155,8 @@ def _heap_sizes(mhs):
     return ("MENU_HEAP_SIZE  .EQU %d" % mhs,
             "HEAP_SIZE       .EQU %-4d                       ; 7168 - %d = %d"
             % (7168 - mhs, mhs, 7168 - mhs),
-            "HEAP_SIZE       .EQU %-5d                      ; 29174 - %d = %d"
-            % (29174 - mhs, mhs, 29174 - mhs))
+            "HEAP_SIZE       .EQU %-5d                      ; 29173 - %d = %d"
+            % (29173 - mhs, mhs, 29173 - mhs))
 
 # The switches "MEGA+left = right" of the Mouse submenu (#190): the lines of
 # config.vhd, mega65.vhd and the golden model that the mutants below edit.
@@ -4713,24 +4713,24 @@ MUTANTS = [
     # caught by verify and by run
     (desc, "CORE/m2m-rom/m2m-rom.asm", old, new, ("verify", "run"))
     for desc, old, new in (
-        ("H1  the sizes of the menu of 333 lines (5760 / 23414 / 1408)",
+        ("H1  the sizes of the menu of 333 lines (5760 / 23413 / 1408)",
          (_MHS, _HS_DBG, _HS_REL), _heap_sizes(5760)),
-        ("H2  HEAP_SIZE 23414 with MENU_HEAP_SIZE 5824 (into the stack area)",
+        ("H2  HEAP_SIZE 23413 with MENU_HEAP_SIZE 5824 (into the stack area)",
          _HS_REL,
-         "HEAP_SIZE       .EQU 23414                      ; 29174 - 5824 = 23350"),
+         "HEAP_SIZE       .EQU 23413                      ; 29173 - 5824 = 23349"),
         ("H3  MENU_HEAP_SIZE 5760, consistent everywhere (124 words headroom)",
          (_MHS, _HS_DBG, _HS_REL,
-          "write 29174-5824=23350", "; 5824 words comfortably fit",
+          "write 29173-5824=23349", "; 5824 words comfortably fit",
           "leaving 188 words of"),
          _heap_sizes(5760) + (
-          "write 29174-5760=23414", "; 5760 words comfortably fit",
+          "write 29173-5760=23413", "; 5760 words comfortably fit",
           "leaving 124 words of")),
         ("H4  MENU_HEAP_SIZE 5815, consistent everywhere (179 words headroom)",
          (_MHS, _HS_DBG, _HS_REL,
-          "write 29174-5824=23350", "; 5824 words comfortably fit",
+          "write 29173-5824=23349", "; 5824 words comfortably fit",
           "leaving 188 words of"),
          _heap_sizes(5815) + (
-          "write 29174-5815=23359", "; 5815 words comfortably fit",
+          "write 29173-5815=23358", "; 5815 words comfortably fit",
           "leaving 179 words of")),
         ("H5  HEAP_SIZE of the branch without RELEASE left at 1408",
          _HS_DBG,
