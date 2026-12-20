@@ -433,7 +433,7 @@ xpm library of `fransschreuder/xpm_vhdl`); `tb_actionreplay` the cartridge image
 a base commit or a reference text from git (`tb_cartquiet`, `tb_idun`,
 `tb_turbo`, `tb_paddles`, `tb_joyports`, `tb_amiga_mouse`, `tb_hdmi_raw_menu`,
 `tb_hdmi_raw_clock`, `tb_reset_manager`, `tb_drive_reset`, `load_wait_test.py`,
-the `wiring` parts) and need a clone with history.
+`config_file_test.py`, the `wiring` parts) and need a clone with history.
 
 **What needs Vivado or hardware.** GHDL is VHDL only and cannot elaborate the
 mixed-language design. `ghdl -a --std=08 -frelaxed` of one file checks its
