@@ -1,0 +1,31 @@
+# Scenario lfn_key, SD card sd/card_lfn.blk of make_sd_lfn.py: the keyboard shortcut Load CRT
+# (F10 = Shift+F9) loads a .crt whose name has 255 characters. The invisible menu session
+# (SC$PRESS_IN > OPTM_RUN > HANDLE_MOUNTING > LOAD_IMAGE) and the FAT32 library, which puts the
+# name on the stack twice, make this the deepest chain of the general stack that we know.
+# stackcheck.py judges the run.
+#   A  F10: the file browser over the C64 in /c64 (cursor on <..>); Down, Return on Afolder;
+#      Down, Return on "Long name cart ...": loaded and parsed, the on-screen display is off
+# Keys: 0002 down, 0010 return, 2400 Shift+F9 = F10. Every key: hold it 3 ms, then wait until
+# neither the UART nor the video RAM was active for 20 ms.
+set sd_int 1
+reset
+wait_uart 1500 MHz
+wait_quiet 20000 300
+mark A: F10
+press 2400 3
+wait_uart 1500 Items in current directory
+wait_quiet 20000 300
+press 0002 3
+wait_quiet 20000 300
+press 0010 3
+wait_uart 1500 Items in current directory
+wait_quiet 20000 300
+dump folder
+press 0002 3
+wait_quiet 20000 300
+press 0010 3
+wait_uart 3000 Parsing CRT/ROM image: OK
+wait_osm 0 1000
+wait_quiet 20000 500
+dump a_loaded
+end

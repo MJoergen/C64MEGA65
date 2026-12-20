@@ -240,6 +240,16 @@ def label_address(lis, name):
     return m.group(1).upper()
 
 
+def equ_value(lis, name):
+    """Value of an .EQU constant from the list in front of the label list of a qasm listing."""
+    text = open(lis, errors="replace").read()
+    text = text[text.index("EQU-list:"):text.index("Label-list:")]
+    m = re.search(r"(?<!\S)%s\s*:\s*0x([0-9A-Fa-f]{4})" % re.escape(name), text)
+    if not m:
+        sys.exit("FAIL: constant %s not found in %s" % (name, lis))
+    return int(m.group(1), 16)
+
+
 def run(cmd, cwd, timeout):
     return subprocess.run(cmd, cwd=cwd, capture_output=True, text=True, timeout=timeout)
 
@@ -420,6 +430,9 @@ def simulate(scenario, variant, cfg="default", sim="ghdl", timeout=36000, sd=Non
             m = re.match(r"^([A-Za-z_$][A-Za-z0-9_$]*)([+-]\d+)?$", expr)
             addr = int(label_address(lis, m.group(1)), 16) + int(m.group(2) or 0)
             watch.append("-gG_WATCH%d=%d" % (k + 1, addr))
+        # the spy tells the stack of the file browser from the main stack below it
+        bstack_lo = int(label_address(lis, "VAR$STACK_START"), 16) - equ_value(lis, "B_STACK_SIZE")
+        watch.append("-gG_BSTACK_LO=%d" % bstack_lo)
         cmd = [NVC] + NVC_OPTS + ["--ieee-warnings=off-at-0", "--work=work:" + lib,
                                   "-a", "--relaxed"] + files + ["-e", "-gG_SPY=true"] + watch + generics + ["qsys_tb", "-r", "qsys_tb"]
     # The messages of the simulator go to a file. A simulation that floods it

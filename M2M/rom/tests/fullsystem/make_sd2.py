@@ -14,7 +14,8 @@ Builds sd/card_full.blk, the card of most scenarios:
     /c64/TOOBIG.CRT               4 MB: larger than the cartridge pool
 
     python3 make_sd2.py [--no-f9] [--bad] [--jd] [--on NAME] [--off NAME] [--flag N]
-                        [--d64 PATH] [--rec N PATH] [--name NAME]
+                        [--d64 PATH] [--crt PATH] [--prg PATH] [--rec N PATH]
+                        [--name NAME]
         --no-f9:     keep the factory default of F9
         --bad:       also /c64/BAD.D64 (1000 bytes: a .d64 of the wrong size); writes
                      sd/card_bad.blk instead of sd/card_full.blk
@@ -29,6 +30,8 @@ Builds sd/card_full.blk, the card of most scenarios:
                      OPTM_SIZE + N of the config file) is 1; repeatable
         --d64 PATH:  also a D64 of the real size at PATH (folders are made); its
                      first sector holds "IMAGE " and its name; repeatable
+        --crt PATH:  also a copy of GOOD.CRT at PATH; repeatable
+        --prg PATH:  also a copy of TEST.PRG at PATH; repeatable
         --rec N PATH: the record N of the remembered files (issue #32) in the config
                      file is PATH (0: drive 8, 1: drive 9, 2: .crt); repeatable
         --name NAME: write sd/card_NAME.blk and sd/card_NAME.cfg.bin
@@ -97,6 +100,10 @@ def main():
     img.add_file("/c64/TOOBIG.CRT", size=4 * 1024 * 1024)
     for p in values("--d64"):
         img.add_file(p, d64(p.rpartition("/")[2]))
+    for p in values("--crt"):
+        img.add_file(p, make_sd.good_crt())
+    for p in values("--prg"):
+        img.add_file(p, bytes([0x01, 0x08]) + bytes(range(1, 65)))
     out = make_sd.SD
     os.makedirs(out, exist_ok=True)
     name = "card_bad" if "--bad" in sys.argv else "card_full"

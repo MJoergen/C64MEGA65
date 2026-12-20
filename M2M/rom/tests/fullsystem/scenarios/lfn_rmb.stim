@@ -1,0 +1,25 @@
+# Scenario lfn_rmb, SD card sd/card_lfnr.blk or sd/card_lfnp.blk of make_sd_lfn.py: the restore
+# of the remembered files at the start, with the longest records (255 characters).
+#   card_lfnr: a .crt and a disk image in the root folder with names of 254 characters; the
+#              FAT32 library opens them below SC$PRESS_IN > OPTM_RUN
+#   card_lfnp: a disk image 124 folders deep; f32_cd copies every folder onto the stack
+# stackcheck.py judges the run.
+#   A  the restore: "Mounted disk image for drive #" (with card_lfnr after the .crt)
+#   B  Help, Help
+# Keys: 0080 help. Every key: hold it 3 ms, then wait until neither the UART nor the video RAM
+# was active for 20 ms.
+set sd_int 1
+reset
+mark A: the restore at the start
+wait_uart 5000 Mounted disk image for drive #
+wait_quiet 20000 1500
+dump a_restored
+mark B: Help, Help
+press 0080 3
+wait_osm 1 300
+wait_quiet 20000 300
+dump b_menu
+press 0080 3
+wait_osm 0 300
+wait_quiet 20000 300
+end

@@ -39,7 +39,8 @@ Without a word about the card it is `card_full`, except for `main`, `probe0`,
 `--name jd --jd` `card_jd`, with `--name reu --on C64_OSM_SIM_REU` `card_reu`,
 and `card_reucrt` is that plus `--on C64_OSM_SIM_CRT --off C64_OSM_EXP_PORT_HW`
 (name `reucrt`); `card_simcrt` is the same without the REU (name `simcrt`). `make_sd.py` builds `card_files` and `card_empty`,
-`make_sd_long.py N` builds `card_longN`. Build the cards again when the menu or
+`make_sd_long.py N` builds `card_longN`, `make_sd_rmb.py` and `make_sd_lfn.py`
+the cards of the sections below. Build the cards again when the menu or
 `CORE_VERSION` changes.
 
 `NEW` is the firmware in `CORE/m2m-rom`. Any other name is a folder
@@ -78,10 +79,12 @@ python3 evalsteps.py <run> [--card C] menu bits and config file writes per step
 python3 mapstack.py <run>            call chains at the peaks of the banks
 python3 steps.py <run>               key repeat: the steps while a key is held
 python3 compare.py <run A> <run B>   two runs of one scenario
+python3 stackcheck.py <run>          lowest stack pointers against the layout
 ```
 
-`r2` and `r4` measure the stack depth of the Shell. `blkapply.py` writes what a
-run saved onto its card, for a scenario that goes on (`wl_box2` after `wa_reu`).
+The scenarios `lfn_*` (below), `r2` and `r4` measure the stack depth of the
+Shell. `blkapply.py` writes what a run saved onto its card, for a scenario that
+goes on (`wl_box2` after `wa_reu`).
 
 The config file has three blocks on the card: the bytes of the menu lines and the
 invisible settings, then the records of the remembered files (issue #32).
@@ -116,3 +119,31 @@ The model of the virtual drives keeps a mount during a reset of the C64, which
 `vdrives.vhd` drops, and a reset does not unmount anything there: the order of
 the restore shows up in `uart.log` only. `rmb_ok` and `rmb_user` mount a whole
 D64 and take a simulated second more than the others.
+
+## Long file names and the stack
+
+The FAT32 library of the Monitor puts the name of a file that it opens on the
+stack twice, and a name can have 255 characters. Below `OPTM_RUN`, which
+reserves one word per menu line, these are the deepest chains of the general
+stack (`doc/developers/firmware.md`, section "The general stack").
+`make_sd_lfn.py` builds the cards, and `stackcheck.py` compares the lowest
+stack pointer of a run with the end of the file browser heap and the lowest
+stack pointer of the file browser with the end of its stack, both from the
+listing of the firmware of the run:
+
+```bash
+python3 make_sd_lfn.py                       # card_lfn, card_lfnr, card_lfnp
+python3 sim.py run lfn_key NEW --sim nvc --sd card_lfn
+python3 stackcheck.py $QSYS_WORK/runs/lfn_key/NEW_nvc
+```
+
+| Scenario | Card | What it shows |
+|---|---|---|
+| `lfn_key` | `card_lfn` | the keyboard shortcut Load CRT loads a `.crt` whose name has 255 characters: the deepest chain |
+| `lfn_menu` | `card_lfn` | a disk image with such a name, mounted from the visible menu; "Next disk" mounts the next one |
+| `lfn_rmb` | `card_lfnr`, `card_lfnp` | the restore at the start: a `.crt` and a disk image with names of 254 characters, or a disk image 124 folders deep |
+
+The spy (`G_SPY`) finds the stack of the file browser by the jump of the stack
+pointer in `SELECT_FILE`: `sim.py` takes its lower end from the listing
+(`VAR$STACK_START` - `B_STACK_SIZE`), and `bsp_min` in `spy.log` is the lowest
+stack pointer of the browser.

@@ -76,7 +76,9 @@
 --    events.log   what the script did, and timeouts
 --    sd.log       commands of the SD card model (sdcard_model_arch.vhd)
 --    spy.log      only with G_SPY: at each dump the stack pointer and the register
---                 bank of the CPU: lowest and highest value since the dump before
+--                 bank of the CPU: lowest and highest value since the dump before;
+--                 bsp_min is the lowest stack pointer of the file browser on its own
+--                 stack (from the switch to that stack until the switch back)
 ----------------------------------------------------------------------------------
 
 library ieee;
@@ -96,8 +98,10 @@ generic (
    G_LOG_READS : boolean := true;           -- log the read accesses of the 4k MMIO window
    G_SPY       : boolean := false;          -- log the stack pointer and the register bank of the CPU
    G_WATCH1    : natural := 65535;          -- with G_SPY: count how often the program counter reaches..
-   G_WATCH2    : natural := 65535           -- ..these two addresses (65535: no address)
+   G_WATCH2    : natural := 65535;          -- ..these two addresses (65535: no address)
                                             -- (VHDL-2008 external names: not with GHDL 5.1.1)
+   G_BSTACK_LO : natural := 16#FBE0#        -- with G_SPY: lowest word of the stack of the file browser
+                                            -- (VAR$STACK_START - B_STACK_SIZE: sim.py reads the listing)
 );
 end entity qsys_tb;
 
@@ -826,8 +830,16 @@ begin
          file     mdf     : text;
          -- the file browser runs on its own stack above C_BSTACK_LO (SELECT_FILE switches SP):
          -- main_sp is the last stack pointer of the main stack below it
-         constant C_BSTACK_LO : natural := 16#FBE0#;
+         constant C_BSTACK_LO : natural := G_BSTACK_LO;
          variable main_sp : natural := 0;
+         -- the browser runs on its stack from the moment SELECT_FILE moves SP up from the main stack
+         -- into it until SP is back at the main stack pointer that it left; bsp_min is its lowest SP
+         -- in that time, also when it runs below C_BSTACK_LO into the main stack
+         variable sp_prev : natural := 65535;
+         variable b_in    : boolean := false;
+         variable b_saved : natural := 0;
+         variable bsp_min : natural := 65535;
+         variable pc_bsp  : natural := 0;
 
          procedure stack_dump(sp_from : natural) is
          begin
@@ -882,9 +894,12 @@ begin
                         " bank_now=" & hex(cpu_sr(15 downto 8)) &
                         " w1=" & integer'image(w1) & " w2=" & integer'image(w2) &
                         " pc_at_bank_max=" & to_hstring(to_unsigned(pc_rb, 16)) &
-                        " pc_at_sp_min=" & to_hstring(to_unsigned(pc_sp, 16)));
+                        " pc_at_sp_min=" & to_hstring(to_unsigned(pc_sp, 16)) &
+                        " bsp_min=" & to_hstring(to_unsigned(bsp_min, 16)) &
+                        " pc_at_bsp_min=" & to_hstring(to_unsigned(pc_bsp, 16)));
                writeline(f, l);
                flush(f);
+               bsp_min := 65535;
                sp_min := 65535;
                sp_max := 0;
                rb_min := 255;
@@ -903,7 +918,7 @@ begin
             end if;
             spv := to_integer(unsigned(cpu_sp));
             rb  := to_integer(unsigned(cpu_sr(15 downto 8)));
-            if spv < sp_min then
+            if spv < sp_min and spv >= 32768 then   -- in the RAM: not the value of the reset
                sp_min := spv;
                pc_sp  := v;
             end if;
@@ -913,6 +928,18 @@ begin
             if spv < C_BSTACK_LO and spv >= 32768 then
                main_sp := spv;
             end if;
+            if not b_in and sp_prev >= 32768 and sp_prev < C_BSTACK_LO and spv >= C_BSTACK_LO and
+               spv > sp_prev + 16 then
+               b_in    := true;
+               b_saved := sp_prev;
+            elsif b_in and spv = b_saved then
+               b_in    := false;
+            end if;
+            if b_in and spv < bsp_min then
+               bsp_min := spv;
+               pc_bsp  := v;
+            end if;
+            sp_prev := spv;
             if spv > g_top and spv < 65520 then
                g_top := spv;
             end if;
