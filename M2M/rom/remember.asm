@@ -482,9 +482,10 @@ _RMBN_TELL      MOVE    R7, R8
 _RMBN_RET       SYSCALL(leave, 1)
                 RET
 
-; RMB$TELL_DUE: Show the window that RMB$NOTE found due, if any. HANDLE_MOUNTING
-; calls it at its end, when the drive has its new image (VD_STROBE_IM) or the
-; CRT/ROM is loaded. The full-screen window of the load is hidden already.
+; RMB$TELL_DUE: Show the window that RMB$NOTE found due, if any.
+; HANDLE_MOUNTING calls it at its end, when the drive has its new image
+; (VD_STROBE_IM) or the CRT/ROM is loaded. The full-screen window of the load
+; is hidden already.
 ; Output: All registers stay unchanged
 RMB$TELL_DUE    SYSCALL(enter, 1)
                 MOVE    RMB_PEND, R0
@@ -945,7 +946,6 @@ _RMB_ASK        SYSCALL(enter, 1)
                 MOVE    R9, R6                  ; R6: reason
                 MOVE    R10, R5                 ; R5: error code
                 RSUB    _WARN_KEYS_INIT, 1      ; also sets HM_KEYREAD
-                RSUB    _WARN_KEYS_DONE, 1      ; a held key is no new key
                 RSUB    WARN$OPEN, 1            ; frame and title line
 
                 MOVE    R7, R8                  ; the title
@@ -998,6 +998,20 @@ _RMBK_PATH      MOVE    R7, R8                  ; the path
                 MOVE    M2M$SA_COL_STD_INV, R9
                 RSUB    _RMB_MARK, 1
                 RSUB    SCR$OSM_M_ON, 1
+
+                ; A key that is held since before the window opened is no new
+                ; key. Cursor up and down even repeat while they are held, so
+                ; wait until both are up, then scan once and drop what the
+                ; keyboard has seen meanwhile.
+                MOVE    M2M$KEY_UP, R2          ; R2: both cursor keys
+                OR      M2M$KEY_DOWN, R2
+_RMBK_HELD      RSUB    HANDLE_IO, 1
+                MOVE    M2M$KEYBOARD, R1        ; low active
+                MOVE    @R1, R1
+                NOT     R1, R1
+                AND     R2, R1
+                RBRA    _RMBK_HELD, !Z
+                RSUB    _WARN_KEYS_DONE, 1
 
 _RMBK_KEY       RSUB    HANDLE_IO, 1
                 RSUB    KEYB$SCAN, 1

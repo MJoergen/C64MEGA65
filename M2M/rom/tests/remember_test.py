@@ -117,7 +117,8 @@ STUB_KEYS_VARS = """KEYB_PRESSED    .BLOCK  1
 KEYB_NEWKEYS    .BLOCK  1"""
 
 # HANDLE_IO with the real key scanner: the next state of M2M$KEYBOARD from the
-# keyboard script, and IO$CYC_MID one tick later
+# keyboard script, and IO$CYC_MID one tick later. A pair with bit 15 set in
+# its keys dumps the screen when it starts.
 REAL_KEYS_HIO = r"""                MOVE    TB_KS_PTR, R0
                 MOVE    @R0, R1
                 RBRA    _TBH_RET, Z             ; no script
@@ -128,11 +129,15 @@ REAL_KEYS_HIO = r"""                MOVE    TB_KS_PTR, R0
                 RBRA    _TBH_STUCK, Z
                 MOVE    @R1++, R3
                 MOVE    R3, R4
+                AND     0x7FFF, R4              ; bit 15: dump the screen
                 NOT     R4, R4                  ; low active
-                MOVE    M2M$KEYBOARD, R3
-                MOVE    R4, @R3
+                MOVE    M2M$KEYBOARD, R5
+                MOVE    R4, @R5
                 MOVE    @R1++, @R2
                 MOVE    R1, @R0
+                AND     0x8000, R3
+                RBRA    _TBH_1, Z
+                RSUB    TB_SCRDUMP, 1
 _TBH_1          SUB     1, @R2
                 MOVE    IO$CYC_MID, R0
                 ADD     1, @R0
@@ -1186,6 +1191,7 @@ def tree_lookup(root, path):
 KEY_UP, KEY_DOWN, KEY_LEFT, KEY_RIGHT = 0x01, 0x02, 0x04, 0x08
 KEY_RETURN, KEY_SPACE, KEY_RUNSTOP, KEY_HELP = 0x10, 0x20, 0x40, 0x80
 KEY_DUMP = 0xD00D
+KS_DUMP = 0x8000                # keyboard script of the real scanner: dump
 COL_STD, COL_INV, COL_TTLE = 0x0B, 0x8B, 0x0E
 ERR_DIRNOTFOUND, ERR_FILENOTFOUND = 0xEE19, 0xEE20
 FB_STACK_INIT = 0xD000
@@ -1365,6 +1371,9 @@ class Model:
                 if not self.ks:
                     raise Stuck()
                 self.kb, self.ks_left = self.ks.pop(0)
+                if self.kb & KS_DUMP:
+                    self.kb &= ~KS_DUMP
+                    self.dump_screen()
             self.ks_left -= 1
             self.cyc += 1
 
@@ -1640,7 +1649,6 @@ class Model:
         mode, number, _, _, _ = self.slot(s)
         t = self.t
         self.keys_init()
-        self.keys_done()
         self.osm_off()
         self.frame()
         self.fill_attr(2, COL_TTLE)
@@ -1667,6 +1675,11 @@ class Model:
         sel = 0
         self.fill_attr(19, COL_INV)
         self.osm_on()
+        while True:                              # _RMBK_HELD: until no cursor
+            self.hio()                           # key is held (the repeat of
+            if not self.kb & (KEY_UP | KEY_DOWN):  # KEYB$SCAN), then drop what
+                break                            # the keyboard saw meanwhile
+        self.keys_done()
         while True:
             k = self.key()
             if k == KEY_RETURN:
@@ -2392,6 +2405,63 @@ def scenarios(c, texts, root):
         sc.keychk()
         out.append(sc)
 
+    # Cursor up and down repeat while they are held (KEYB_REP_STD: 229 ticks
+    # of IO$CYC_MID, then every 38; HANDLE_IO is one tick here): a cursor key
+    # held from before the window opened must not move the highlight
+    second = 763                                # IO$CYC_MID ticks per second
+    sc = R("real keys: Cursor down held for a second across the opening of the window")
+    base(sc)
+    sc.rec(0, "/c64/games/Nofile.d64")
+    sc.switch_bit(0, 1)
+    sc.kbd(0xFFFF)
+    sc.kscan()
+    sc.kbd(0xFFFF & ~KEY_DOWN)
+    sc.kscript([(KEY_DOWN, second // 2), (KEY_DOWN | KS_DUMP, second // 2), (0, 5), (KEY_DOWN, 2),
+                (KS_DUMP, 3), (KEY_RETURN, 2)])
+    sc.press([(P_BROWSE, "/c64", "Bar.d81")])  # still "Try again" while held,
+    sc.restore()                                # one line down, Return: the
+    sc.dump()                                   # file browser
+    sc.keychk()
+    out.append(sc)
+
+    sc = R("real keys: Cursor up held for a second across the opening of the window")
+    base(sc)
+    sc.rec(0, "/c64/games/Nofile.d64")
+    sc.switch_bit(0, 1)
+    sc.kbd(0xFFFF)
+    sc.kscan()
+    sc.kbd(0xFFFF & ~KEY_UP)
+    sc.kscript([(KEY_UP, second), (0, 3), (KEY_DOWN, 2), (0, 2), (KEY_DOWN, 2), (0, 2), (KEY_UP, 2),
+                (KS_DUMP, 2), (KEY_RETURN, 2)])
+    sc.press([(P_BROWSE, "/c64", "Bar.d81")])  # down, down, up: "Select
+    sc.restore()                                # another file"
+    sc.dump()
+    out.append(sc)
+
+    sc = R("real keys: Return pressed and released while Cursor down is held")
+    base(sc)
+    sc.rec(0, "/c64/games/Nofile.d64")
+    sc.switch_bit(0, 1)
+    sc.kbd(0xFFFF)
+    sc.kscan()
+    sc.kbd(0xFFFF & ~KEY_DOWN)
+    sc.kscript([(KEY_DOWN, 100), (KEY_DOWN | KEY_RETURN, 3), (KEY_DOWN, second), (0, 5), (KEY_RUNSTOP, 2)])
+    sc.restore()                                # the Return is dropped, the
+    sc.dump()                                   # window waits: Run/Stop
+    out.append(sc)
+
+    sc = R("real keys: Return still held when Cursor down is released")
+    base(sc)
+    sc.rec(0, "/c64/games/Nofile.d64")
+    sc.switch_bit(0, 1)
+    sc.kbd(0xFFFF)
+    sc.kscan()
+    sc.kbd(0xFFFF & ~KEY_DOWN)
+    sc.kscript([(KEY_DOWN, 300), (KEY_DOWN | KEY_RETURN, 5), (KEY_RETURN, 5), (0, 5), (KEY_RUNSTOP, 2)])
+    sc.restore()                                # the Return is no new key
+    sc.dump()
+    out.append(sc)
+
     sc = R("real keys: Space held when the small window opens")
     base(sc)
     sc.switch_bit(0, 1)
@@ -2552,7 +2622,9 @@ def firmware_sources():
         for d, dirs, files in os.walk(os.path.join(REPO, top)):
             dirs[:] = sorted(x for x in dirs if x != "tests")
             for f in sorted(files):
-                if f.endswith(".asm"):
+                # __*__.asm are the work files of asm_strrom.sh (make_rom.sh):
+                # the preprocessed firmware as one file, not a source
+                if f.endswith(".asm") and not (f.startswith("__") and f.endswith("__.asm")):
                     path = os.path.join(d, f)
                     out[os.path.relpath(path, REPO)] = W.read(path)
     return out
@@ -2778,14 +2850,13 @@ MUTANTS = [
      "RSUB    _WARN_KEYS_INIT, 1      ; also sets HM_KEYREAD" + I +
      "RSUB    _WARN_KEYS_DONE, 1      ; a held key is no new key",
      "_RMB_TELL       SYSCALL(enter, 1)" + I + "RSUB    _WARN_KEYS_INIT, 1      ; also sets HM_KEYREAD"),
-    ("ask_no_keys_done_at_open", "remember", "MOVE    R10, R5                 ; R5: error code" + I +
-     "RSUB    _WARN_KEYS_INIT, 1      ; also sets HM_KEYREAD" + I +
-     "RSUB    _WARN_KEYS_DONE, 1      ; a held key is no new key",
-     "MOVE    R10, R5                 ; R5: error code" + I + "RSUB    _WARN_KEYS_INIT, 1      ; also sets HM_KEYREAD"),
     ("tell_no_keys_done_at_close", "remember", "RBRA    _RMBTL_KEY, !Z" + I + "RSUB    _WARN_KEYS_DONE, 1",
      "RBRA    _RMBTL_KEY, !Z"),
     ("ask_no_keys_done_at_close", "remember", "_RMBK_DONE      RSUB    _WARN_KEYS_DONE, 1",
      "_RMBK_DONE      MOVE    R0, R0"),
+    ("ask_no_held_wait", "remember", "RBRA    _RMBK_HELD, !Z", "MOVE    R0, R0"),
+    ("ask_no_keys_done_after_held", "remember", "RBRA    _RMBK_HELD, !Z" + I + "RSUB    _WARN_KEYS_DONE, 1",
+     "RBRA    _RMBK_HELD, !Z"),
     ("ask_not_visible", "remember", "RSUB    _RMB_MARK, 1" + I + "RSUB    SCR$OSM_M_ON, 1",
      "RSUB    _RMB_MARK, 1"),
     ("ask_not_hidden", "remember", "_RMBK_DONE      RSUB    _WARN_KEYS_DONE, 1" + I + "RSUB    SCR$OSM_OFF, 1",
