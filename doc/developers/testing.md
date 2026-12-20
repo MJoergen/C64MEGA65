@@ -521,7 +521,7 @@ for each:
 
 ```text
 $ python3 CORE/vhdl/test/suites.py check bankdepth tb_hdmi_raw_menu tb_cartport
-bankdepth     PASS rc=0       2s  last: BANKDEPTH TEST OK: deepest register bank level 41 ...
+bankdepth     PASS rc=0       2s  last: BANKDEPTH TEST OK: deepest register bank level 46 ...
 tb_hdmi_raw_menu PASS rc=0       9s  last: RESULT: PASS
 tb_cartport   PASS rc=0       2s  last: RESULT: PASS
 STEP check: ALL GREEN
