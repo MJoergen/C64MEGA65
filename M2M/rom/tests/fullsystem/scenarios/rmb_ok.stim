@@ -25,6 +25,9 @@ press 0080 3
 wait_osm 0 300
 wait_quiet 20000 300
 dump b_closed
+# after the menu the keyboard is disconnected for 333 ms (WAIT333MS, a busy loop that the
+# compressed cycle counter does not shorten): a key in that time is lost
+wait_ms 350
 mark C: F9 = Next disk drive 8
 press 0400 3
 wait_uart 5000 Mounted disk image for drive #
