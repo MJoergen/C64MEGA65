@@ -1,0 +1,21 @@
+# Scenario rmb_stop (issue #32), SD card sd/card_rmb1.blk (see rmb_ok): Run/Stop is held from
+# the reset on, so the restore is skipped: one line on the UART, nothing mounted or loaded,
+# no window. Then Help: 8:<Mount Drive> and CRT:<Load>.
+set sd_int 1
+keys 0040
+reset
+mark A: boot with Run/Stop held
+wait_uart 3000 no restore
+keys 0000
+wait_uart 1500 MHz
+wait_quiet 20000 300
+dump a_boot
+mark B: Help: the menu
+press 0080 3
+wait_osm 1 300
+wait_quiet 20000 300
+dump b_menu
+press 0080 3
+wait_osm 0 300
+wait_quiet 20000 300
+end

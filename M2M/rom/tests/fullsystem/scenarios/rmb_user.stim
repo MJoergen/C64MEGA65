@@ -1,0 +1,44 @@
+# Scenario rmb_user (issue #32), SD card sd/card_rmb3.blk of make_sd_rmb.py: Disk in drive 8 on,
+# nothing remembered yet. rmbcheck.py judges the run.
+#   A  Help, Return on 8:<Mount Drive>: the file browser in /c64 (cursor on <..>); Down, Return
+#      on <games>; Down, Return on <sub>; Down, Return on Test Disk.d64: mounted
+#   B  Help closes the menu: the config file is saved with record 0 = the path of the image
+# make_sd_rmb.py --reboot <this run> makes sd/card_rmb3b.blk of the card and the writes of
+# this run (scenario rmb_reboot). Keys: 0002 down, 0010 return, 0080 help.
+set sd_int 1
+reset
+wait_uart 1500 MHz
+wait_quiet 20000 300
+mark A: Help, Return on 8:<Mount Drive>
+press 0080 3
+wait_osm 1 300
+wait_quiet 20000 300
+press 0010 3
+wait_uart 1500 Items in current directory
+wait_quiet 20000 300
+dump a_c64
+press 0002 3
+wait_quiet 20000 300
+press 0010 3
+wait_uart 1500 Items in current directory
+wait_quiet 20000 300
+dump a_games
+press 0002 3
+wait_quiet 20000 300
+press 0010 3
+wait_uart 1500 Items in current directory
+wait_quiet 20000 300
+dump a_sub
+press 0002 3
+wait_quiet 20000 300
+press 0010 3
+wait_uart 5000 Mounted disk image for drive #
+wait_osm 1 1000
+wait_quiet 20000 500
+dump a_mounted
+mark B: Help closes the menu: save
+press 0080 3
+wait_osm 0 300
+wait_uart 1500 successfully stored
+wait_quiet 20000 300
+end

@@ -118,6 +118,7 @@ def real_code():
         "cb": cut(CORE, r"^UNLOAD_CRTROM\s+INCRB", end=r"^; Core specific callback functions: Custom tasks"),
         "pre": cut(CORE, r"^OSM_SEL_PRE\s+INCRB", end=r"^; Core specific callback functions: Custom messages"),
         "li": cut(SHELL, r"^LOAD_IMAGE\s+SYSCALL\(enter, 1\)", end=r"^\s+; For showing a progress bar"),
+        "forget": cut(SHELL, r"^_HM_FORGET\s", through=r"^_HM_FORGET_RET\s+RET"),
     }
     # the M2M$CSR register becomes a RAM variable that the stubs can observe
     code["cb"] = code["cb"].replace("M2M$CSR,", "TB_CSR,")
@@ -292,6 +293,7 @@ S_OSET          .ASCII_W "OPTM_SET"
 S_SHOW          .ASCII_W "OPTM_SHOW"
 S_OSMON         .ASCII_W "OSM_O_ON"
 S_MNTSET        .ASCII_W "VD_MNT_ST_SET"
+S_FORGET        .ASCII_W "FORGET"
 S_FATAL         .ASCII_W "FATAL"
 S_GETS          .ASCII_W "UNEXPECTED GET_SETTING"
 S_VDRD          .ASCII_W "UNEXPECTED VD_DRV_READ"
@@ -529,6 +531,19 @@ SCR$OSM_O_ON    MOVE    R8, @--SP
                 SYSCALL(crlf, 1)
                 MOVE    @SP++, R8
                 RET
+; the remembered file of the slot (GitHub issue #32): forgotten only if the
+; CRT/ROM is really unloaded
+RMB$FORGET      MOVE    R8, @--SP
+                MOVE    R8, @--SP
+                MOVE    S_FORGET, R8
+                SYSCALL(puts, 1)
+                MOVE    @SP++, R8
+                RSUB    PRHEX, 1
+                MOVE    R9, R8
+                RSUB    PRHEX, 1
+                SYSCALL(crlf, 1)
+                MOVE    @SP++, R8
+                RET
 ; must not be called on the unload path (see HANDLE_MOUNTING)
 VD_MNT_ST_SET   MOVE    R8, @--SP
                 MOVE    S_MNTSET, R8
@@ -597,6 +612,7 @@ _LI_FREAD_RET   MOVE    S_REJECT, R8
                 RET
 
 {hm}
+{forget}
 {unld}
 {crmn}
 {chkno}
@@ -712,6 +728,8 @@ def model(rows):
                 out.append("PATH START %s %s" % (h(mode), h(cid)))
             else:   # menu item := load status, redraw, no VD_MNT_ST_SET
                 out.append("OPTM_SET %s %s" % (h(cid + 40), h(st["ldf"][cid])))
+                if st["ldf"][cid] == 0:          # really unloaded: forget the file
+                    out.append("FORGET %s 0001" % h(cid))
                 out.append("OPTM_SHOW")
                 out.append("OSM_O_ON")
         elif kind == 2:
@@ -818,6 +836,11 @@ MUTANTS = [
     ("cb_no_reset", "cb", "RSUB    RESET_CORE, 1           ; keep and release the reset", "MOVE    R0, R0"),
     ("hm_snapshot_mounts", "hm", "RSUB    SCR$OSM_O_ON, 1\n                SYSCALL(leave, 1)",
      "RSUB    SCR$OSM_O_ON, 1\n                RSUB    VD_MNT_ST_SET, 1\n                SYSCALL(leave, 1)"),
+    ("hm_forget_always", "forget", "CMP     0, R9\n                RBRA    _HM_FORGET_RET, !Z",
+     "CMP     0, R9"),
+    ("hm_forget_never", "hm", "RSUB    _HM_FORGET, 1           ; unloaded: forget the file",
+     "MOVE    R0, R0"),
+    ("hm_forget_mode", "forget", "MOVE    R5, R9", "XOR     R9, R9"),
     ("hm_wrong_status", "hm", "MOVE    @R9, R9\n                RSUB    OPTM_SET, 1",
      "MOVE    1, R9\n                RSUB    OPTM_SET, 1"),
     ("unld_poll_wrong_dev", "unld", "MOVE    CRTROM_CSR_PARSEST, R9  ; wait for the idle parser",

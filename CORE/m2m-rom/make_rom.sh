@@ -107,6 +107,22 @@ case "$optm_flags" in
 esac
 echo "OPTM_FLAGS                  .EQU ${optm_flags}" >> globals.asm
 
+# The records of the remembered files behind the invisible settings in the config file (config.vhd,
+# GitHub issue #32): their amount, the size of one record and of all of them.
+rmb_files=$(awk '/^constant RMB_FILES / {gsub(/.*:=|;.*/, "", $0); split($0, a, " "); print a[1]}' ../vhdl/config.vhd)
+rmb_size=$(awk '/^constant RMB_PATH_SIZE / {gsub(/.*:=|;.*/, "", $0); split($0, a, " "); print a[1]}' ../vhdl/config.vhd)
+for v in "$rmb_files" "$rmb_size"; do
+    case "$v" in
+        ''|*[!0-9]*)
+            echo "ERROR: cannot read the constants RMB_FILES and RMB_PATH_SIZE from ../vhdl/config.vhd."
+            rm -f m2m-rom.out m2m-rom.rom m2m-strings.rom
+            exit 1 ;;
+    esac
+done
+echo "RMB_FILES                   .EQU ${rmb_files}" >> globals.asm
+echo "RMB_PATH_SIZE               .EQU ${rmb_size}" >> globals.asm
+echo "RMB_CFG_BYTES               .EQU $(( rmb_files * rmb_size ))" >> globals.asm
+
 ##############################################################################
 # M2M framework: Generate shell_fhandles.asm
 ##############################################################################

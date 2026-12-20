@@ -87,6 +87,7 @@ G = dict(
     SC_F9=37, SC_F10=38, SC_F11=39, SC_F12=40, SC_F13=41, SC_F14=42,
     MOUSE_P1=43, MOUSE_P2=44, PADDLES_P1=45, PADDLES_P2=46,
     MOUSE_P1_RCLICK=47, MOUSE_P2_RCLICK=48,
+    RMB_DRV8=49, RMB_DRV9=50, RMB_CRT=51,
 )
 
 OPEN = ("SUBMENU",)
@@ -423,6 +424,12 @@ V6_MENU = [
     ("",                         None, ["LINE"]),
     (" Back",                    None, CLOSE),           # close region 20
     ("",                         None, ["LINE"]),
+    (" Remember",                None, ["HEADLINE"]),    # #32
+    ("",                         None, ["LINE"]),
+    (" Disk in drive 8",         "RMB_DRV8", ["SINGLESEL"]),
+    (" Disk in drive 9",         "RMB_DRV9", ["SINGLESEL"]),
+    (" Cartridge (CRT)",         "RMB_CRT", ["SINGLESEL"]),
+    ("",                         None, ["LINE"]),
     (" Back",                    None, CLOSE),           # close region 10
     ("",                         None, ["LINE"]),
     (" About & Help",            "ABOUT_HELP", ["HELP"]),
@@ -459,6 +466,8 @@ def dep_value(gid, mask):
 #     the turbo mode is C128 or Smart (#87): a mother in the same submenu
 #   * the switch "MEGA+left = right" of each port in the Mouse submenu,
 #     visible while its port is set to Amiga, item 1 of its mother (#190)
+#   * the switches "Disk in drive 8" and "Disk in drive 9" of the section
+#     Remember, visible in the Disk Image modes like the mount lines (#32)
 V6_DEPS = {
     2:  ("DRV8_MODE", 0b0011), 3: ("DRV8_MODE", 0b0100),
     4:  ("DRV9_MODE", 0b0011), 5: ("DRV9_MODE", 0b0100),
@@ -472,6 +481,7 @@ V6_DEPS = {
     68: ("MACHINE_MODE", 0b0001), 69: ("MACHINE_MODE", 0b0010),
     70: ("MACHINE_MODE", 0b0001), 71: ("MACHINE_MODE", 0b0010),
     310: ("MOUSE_P1", 0b0010), 314: ("MOUSE_P2", 0b0010),
+    330: ("DRV8_MODE", 0b0011), 331: ("DRV9_MODE", 0b0011),
 }
 
 
@@ -2184,6 +2194,21 @@ def nav_script():
     s.feed(KEY_SELALT)              # still selected: silent
     s.feed(KEY_MENUUP)              # Run/Stop: back to Advanced Settings,
     assert (s.level, s.cursor) == (10, pa)       # cursor on the opener
+    # the section Remember (#32): three switches, off by default
+    rmb = [flat_index(t) for t in (" Disk in drive 8", " Disk in drive 9",
+                                   " Cartridge (CRT)")]
+    for i in rmb:
+        s.feed(KEY_DOWN)
+        assert s.cursor == i and s.sel[i] == 0
+    s.feed(KEY_SELECT)              # Cartridge (CRT) on
+    assert [s.sel[i] for i in rmb] == [0, 0, 1]
+    s.feed(KEY_UP)                  # Disk in drive 9 on via Space
+    s.feed(KEY_SELALT)
+    assert [s.sel[i] for i in rmb] == [0, 1, 1]
+    s.feed(KEY_SELALT)              # and off again
+    s.until(KEY_DOWN, rmb[2])
+    s.feed(KEY_SELECT)              # Cartridge (CRT) off again
+    assert [s.sel[i] for i in rmb] == [0, 0, 0]
     s.feed(KEY_DOWN)                # the closer of Advanced Settings
     assert s.cursor == adv_close
     s.feed(KEY_SELECT)              # leave via the closer: main menu,
@@ -2950,6 +2975,10 @@ C_MENU = [
     # slice, see rrnet_range() below; "Off" is only used by the firmware (the
     # warning windows of issue #213)
     ("C_MENU_RRNET_OFF",    "SIM_RRNET", 0),
+    # Remember (#32): only the firmware reads these switches
+    ("C_MENU_RMB_DRV8",     "RMB_DRV8", 0),
+    ("C_MENU_RMB_DRV9",     "RMB_DRV9", 0),
+    ("C_MENU_RMB_CRT",      "RMB_CRT", 0),
 ]
 
 # C_MENU_* constants of mega65.vhd that are not group members: verify checks
@@ -3033,7 +3062,8 @@ INPUT_DEVICES = [
 
 # the lines of the Advanced Settings view from the Input Devices headline on
 INPUT_DEVICES_VIEW = [" Input Devices", "", " Keyboard Shortcuts", " Mouse",
-                      " Paddles", "", " Back"]
+                      " Paddles", "", " Remember", "", " Disk in drive 8",
+                      " Disk in drive 9", " Cartridge (CRT)", "", " Back"]
 
 # The switches "MEGA+left = right" of the Mouse submenu (#190): each constant
 # is the flat index of a single-select item that is off by default, the only
@@ -3578,7 +3608,7 @@ def config_items(cfg):
 MENU_HEAP_HEADROOM = 180        # words that MENU_HEAP_SIZE keeps free at peak
 # MENU_HEAP_SIZE + HEAP_SIZE in each branch of m2m-rom.asm (see the comments
 # at HEAP_SIZE and at the stack there): firmware in ROM (RELEASE) or in RAM
-HEAP_TOTAL = {"RELEASE": 30208, "not RELEASE": 7168}
+HEAP_TOTAL = {"RELEASE": 29173, "not RELEASE": 7168}
 
 
 def heap_branches(asm):
@@ -3616,15 +3646,25 @@ def flags_check(cfg):
     flags OPTM_FLAG_*, numbered 0..OPTM_FLAGS-1 without a gap, OPTM_SIZE +
     OPTM_FLAGS at most 512 (the menu state has 512 bits), and
     M2M/tools/make_config.sh <file> auto makes a file of OPTM_SIZE +
-    OPTM_FLAGS bytes 0xFF. Returns (errors, OPTM_FLAGS)."""
+    OPTM_FLAGS + RMB_FILES * RMB_PATH_SIZE bytes 0xFF (the records of the
+    remembered files, issue #32). Returns (errors, OPTM_FLAGS, file size)."""
     errors = []
     size = re.search(r"constant\s+OPTM_SIZE\s*:\s*natural\s*:=\s*(\d+)", cfg)
     count = re.search(r"constant\s+OPTM_FLAGS\s*:\s*natural\s*:=\s*(\d+)", cfg)
     flags = [(m.group(1), int(m.group(2))) for m in
              re.finditer(r"constant\s+(OPTM_FLAG_\w+)\s*:\s*natural\s*:=\s*(\d+)", cfg)]
-    if not size or not count:
-        return ["config.vhd: OPTM_SIZE or OPTM_FLAGS (natural) not found"], 0
+    rmb_files = re.search(r"constant\s+RMB_FILES\s*:\s*natural\s*:=\s*(\d+)", cfg)
+    rmb_size = re.search(r"constant\s+RMB_PATH_SIZE\s*:\s*natural\s*:=\s*(\d+)", cfg)
+    if not size or not count or not rmb_files or not rmb_size:
+        return ["config.vhd: OPTM_SIZE, OPTM_FLAGS, RMB_FILES or RMB_PATH_SIZE (natural) "
+                "not found"], 0, 0
     size, count = int(size.group(1)), int(count.group(1))
+    total = size + count + int(rmb_files.group(1)) * int(rmb_size.group(1))
+    # the records of the remembered files: remember_c64.asm has three slots,
+    # and a record holds a path of up to 255 characters and its zero byte
+    if (int(rmb_files.group(1)), int(rmb_size.group(1))) != (3, 256):
+        errors.append("config.vhd: RMB_FILES = %s and RMB_PATH_SIZE = %s, the remembered files need 3 and 256"
+                      % (rmb_files.group(1), rmb_size.group(1)))
     if sorted(v for _, v in flags) != list(range(count)):
         errors.append("config.vhd: the %d flags OPTM_FLAG_* are not numbered 0..%d without a gap: %s"
                       % (count, count - 1, ", ".join("%s=%d" % f for f in flags)))
@@ -3639,12 +3679,13 @@ def flags_check(cfg):
         r = subprocess.run(["bash", "make_config.sh", f, "auto"], cwd=os.path.join(REPO, "M2M", "tools"),
                            stdin=subprocess.DEVNULL, capture_output=True, text=True)
         data = open(f, "rb").read() if os.path.exists(f) else b""
-        if r.returncode != 0 or data != b"\xff" * (size + count):
+        if r.returncode != 0 or data != b"\xff" * total:
             errors.append("M2M/tools/make_config.sh <file> auto made %d bytes (exit code %d), expected "
-                          "OPTM_SIZE + OPTM_FLAGS = %d bytes 0xFF" % (len(data), r.returncode, size + count))
+                          "OPTM_SIZE + OPTM_FLAGS + RMB_FILES * RMB_PATH_SIZE = %d bytes 0xFF"
+                          % (len(data), r.returncode, total))
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
-    return errors, count
+    return errors, count, total
 
 
 def heap_check():
@@ -3955,7 +3996,7 @@ def verify():
 
     # --- config.vhd: the invisible settings (OPTM_FLAGS, issue #213) and the
     # size of a new config file
-    ferrors, fnum = flags_check(cfg)
+    ferrors, fnum, fsize = flags_check(cfg)
     errors += ferrors
 
     if errors:
@@ -3977,7 +4018,7 @@ def verify():
           % " ".join("%s=%d" % (r[0], c_menu_values()[r[0]]) for r in HDMI_SYNC))
     print("  " + heap_summary(hnum))
     print("  invisible settings: OPTM_FLAGS=%d (OPTM_FLAG_* 0..%d), OPTM_SIZE + OPTM_FLAGS = %d of 512, "
-          "make_config.sh auto: %d bytes" % (fnum, fnum - 1, n + fnum, n + fnum))
+          "make_config.sh auto: %d bytes" % (fnum, fnum - 1, n + fnum, fsize))
     # additionally drive the real SEL_OPTM_DEPS decoder through ghdl, if present
     return vhdl_check()
 
@@ -4104,9 +4145,9 @@ def run():
 # ---------------------------------------------------------------------------
 
 # the lines of m2m-rom.asm that the heap mutants below edit
-_MHS = "MENU_HEAP_SIZE  .EQU 5760"
-_HS_DBG = "HEAP_SIZE       .EQU 1408                       ; 7168 - 5760 = 1408"
-_HS_REL = "HEAP_SIZE       .EQU 24448                      ; 30208 - 5760 = 24448"
+_MHS = "MENU_HEAP_SIZE  .EQU 5824"
+_HS_DBG = "HEAP_SIZE       .EQU 1344                       ; 7168 - 5824 = 1344"
+_HS_REL = "HEAP_SIZE       .EQU 23349                      ; 29173 - 5824 = 23349"
 
 
 def _heap_sizes(mhs):
@@ -4114,8 +4155,8 @@ def _heap_sizes(mhs):
     return ("MENU_HEAP_SIZE  .EQU %d" % mhs,
             "HEAP_SIZE       .EQU %-4d                       ; 7168 - %d = %d"
             % (7168 - mhs, mhs, 7168 - mhs),
-            "HEAP_SIZE       .EQU %-5d                      ; 30208 - %d = %d"
-            % (30208 - mhs, mhs, 30208 - mhs))
+            "HEAP_SIZE       .EQU %-5d                      ; 29173 - %d = %d"
+            % (29173 - mhs, mhs, 29173 - mhs))
 
 # The switches "MEGA+left = right" of the Mouse submenu (#190): the lines of
 # config.vhd, mega65.vhd and the golden model that the mutants below edit.
@@ -4228,9 +4269,9 @@ RCLICK_MUTANTS = [
      (_CFG_ITM_R2 + "\n" + _CFG_ITM_A2, _CFG_R2 + _CFG_IND + _CFG_GRP_A2), "verify"),
     ("config.vhd  the text of #2 says #1", _CFG,
      _CFG_ITM_R2, _CFG_ITM_R2.replace("#2: MEGA", "#1: MEGA"), "verify"),
-    ("config.vhd  OPTM_SIZE stays 325", _CFG,
-     "constant OPTM_SIZE         : natural := 333;",
-     "constant OPTM_SIZE         : natural := 325;", "verify"),
+    ("config.vhd  OPTM_SIZE stays 333", _CFG,
+     "constant OPTM_SIZE         : natural := 339;",
+     "constant OPTM_SIZE         : natural := 333;", "verify"),
     # the same defects consistently in config.vhd, mega65.vhd and the golden
     # model: only the checks of the intended layout (INPUT_DEVICES,
     # INPUT_RCLICK, the Mouse views and the walk of scenario 4) can catch them
@@ -4672,39 +4713,39 @@ MUTANTS = [
     # caught by verify and by run
     (desc, "CORE/m2m-rom/m2m-rom.asm", old, new, ("verify", "run"))
     for desc, old, new in (
-        ("H1  the sizes of the menu of 325 lines (5696 / 24512 / 1472)",
-         (_MHS, _HS_DBG, _HS_REL), _heap_sizes(5696)),
-        ("H2  HEAP_SIZE 24512 with MENU_HEAP_SIZE 5760 (into the stack area)",
+        ("H1  the sizes of the menu of 333 lines (5760 / 23413 / 1408)",
+         (_MHS, _HS_DBG, _HS_REL), _heap_sizes(5760)),
+        ("H2  HEAP_SIZE 23413 with MENU_HEAP_SIZE 5824 (into the stack area)",
          _HS_REL,
-         "HEAP_SIZE       .EQU 24512                      ; 30208 - 5760 = 24448"),
-        ("H3  MENU_HEAP_SIZE 5696, consistent everywhere (153 words headroom)",
+         "HEAP_SIZE       .EQU 23413                      ; 29173 - 5824 = 23349"),
+        ("H3  MENU_HEAP_SIZE 5760, consistent everywhere (124 words headroom)",
          (_MHS, _HS_DBG, _HS_REL,
-          "write 30208-5760=24448", "; 5760 words comfortably fit",
-          "leaving 217 words of"),
-         _heap_sizes(5696) + (
-          "write 30208-5696=24512", "; 5696 words comfortably fit",
-          "leaving 153 words of")),
-        ("H4  MENU_HEAP_SIZE 5722, consistent everywhere (179 words headroom)",
+          "write 29173-5824=23349", "; 5824 words comfortably fit",
+          "leaving 188 words of"),
+         _heap_sizes(5760) + (
+          "write 29173-5760=23413", "; 5760 words comfortably fit",
+          "leaving 124 words of")),
+        ("H4  MENU_HEAP_SIZE 5815, consistent everywhere (179 words headroom)",
          (_MHS, _HS_DBG, _HS_REL,
-          "write 30208-5760=24448", "; 5760 words comfortably fit",
-          "leaving 217 words of"),
-         _heap_sizes(5722) + (
-          "write 30208-5722=24486", "; 5722 words comfortably fit",
+          "write 29173-5824=23349", "; 5824 words comfortably fit",
+          "leaving 188 words of"),
+         _heap_sizes(5815) + (
+          "write 29173-5815=23358", "; 5815 words comfortably fit",
           "leaving 179 words of")),
-        ("H5  HEAP_SIZE of the branch without RELEASE left at 1472",
+        ("H5  HEAP_SIZE of the branch without RELEASE left at 1408",
          _HS_DBG,
-         "HEAP_SIZE       .EQU 1472                       ; 7168 - 5760 = 1408"),
+         "HEAP_SIZE       .EQU 1408                       ; 7168 - 5824 = 1344"),
         ("H6  stale line count in the comment at the stack",
-         "; line (333 lines today),", "; line (325 lines today),"),
+         "; line (339 lines today),", "; line (333 lines today),"),
         ("H7  stale submenu count in the comment above MENU_HEAP_SIZE",
-         "333 items, 20 submenus and a", "333 items, 18 submenus and a"),
+         "339 items, 20 submenus and a", "339 items, 18 submenus and a"),
         ("H8  stale item count in the comment above MENU_HEAP_SIZE",
-         "fit the current menu: 333 items", "fit the current menu: 325 items"),
+         "fit the current menu: 339 items", "fit the current menu: 333 items"),
         ("H9  stale length of OPTM_ITEMS in the comment above MENU_HEAP_SIZE",
-         "(3487 now)", "(3497 now)"),
+         "(3556 now)", "(3566 now)"),
         ("H10 stale peak in the comment above MENU_HEAP_SIZE",
-         "Peak use is 4841 + 702 = 5543, leaving 217",
-         "Peak use is 4851 + 702 = 5553, leaving 207"),
+         "Peak use is 4934 + 702 = 5636, leaving 188",
+         "Peak use is 4944 + 702 = 5646, leaving 178"),
     )
 ] + RCLICK_MUTANTS + FRAMESYNC_MUTANTS
 
@@ -4724,7 +4765,13 @@ MUTANTS += [
      "constant OPTM_FLAGS              : natural := 7;", "constant OPTM_FLAGS              : natural := 6;",
      "verify"),
     ("make_config.sh  auto makes a file of the size OPTM_SIZE", "M2M/tools/make_config.sh",
-     "SIZE=$((OPTM_SIZE + OPTM_FLAGS))", "SIZE=$OPTM_SIZE", "verify"),
+     "SIZE=$((OPTM_SIZE + OPTM_FLAGS + RMB_FILES * RMB_PATH_SIZE))", "SIZE=$OPTM_SIZE", "verify"),
+    ("make_config.sh  auto makes a file without the records (issue #32)", "M2M/tools/make_config.sh",
+     "SIZE=$((OPTM_SIZE + OPTM_FLAGS + RMB_FILES * RMB_PATH_SIZE))", "SIZE=$((OPTM_SIZE + OPTM_FLAGS))",
+     "verify"),
+    ("config.vhd  RMB_PATH_SIZE 255 (issue #32)", _CFG,
+     "constant RMB_PATH_SIZE           : natural := 256;", "constant RMB_PATH_SIZE           : natural := 255;",
+     "verify"),
     ("mega65.vhd  C_MENU_RRNET_OFF on the first On item", _MEGA,
      "constant C_MENU_RRNET_OFF     : natural := 197;", "constant C_MENU_RRNET_OFF     : natural := 198;",
      "verify"),

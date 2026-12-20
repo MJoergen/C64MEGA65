@@ -133,6 +133,11 @@ Version 6 - MONTH DAY, 2026
   C64 restarts without it and the menu shows `CRT:<Load>` again.
   (GitHub issue https://github.com/MJoergen/C64MEGA65/issues/153)
 
+* Remember: The core can bring back the disk images of drive 8 and drive 9
+  and the simulated cartridge (`*.crt`) when it starts. Switch it on for each
+  of them in the new `Remember` section of `Advanced Settings`.
+  (GitHub issue https://github.com/MJoergen/C64MEGA65/issues/32)
+
 * The file browser loads large directories up to 15x faster.
   (https://github.com/MJoergen/C64MEGA65/issues/228)
 

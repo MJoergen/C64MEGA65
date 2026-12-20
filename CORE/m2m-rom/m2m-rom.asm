@@ -770,8 +770,9 @@ _JD_RPT_RET     DECRB
 ;
 ; For the C64 it is the same soft reset as a short press of the reset button
 ; (but HyperRAM and HDMI are not touched): a loaded cartridge stays and starts
-; again. To get rid of a cartridge, hold the reset button for 1.5 s or unload
-; it with Space on the CRT line (UNLOAD_CRTROM).
+; again. To get rid of a cartridge, unload it with Space on the CRT line
+; (UNLOAD_CRTROM). Holding the reset button for 1.5 s ends it as well, unless
+; the core remembers the cartridge and loads it again when it starts.
 ; Details: doc/developers/clocks-and-resets.md,
 ; section "Resets from the Shell"
 ;
@@ -943,6 +944,9 @@ P1581_OSM_INIT  INCRB
 ;   R8: 0=OK, else pointer to string with error message
 ;   R9: 0=OK, else error code
 OSM_SEL_POST    INCRB
+
+                ; the switches of the remembered files (GitHub issue #32)
+                RSUB    RMB_C64_POST, 1
 
                 ; New HDMI filter: load its tables into ascal. No reset, the
                 ; C64 keeps running.
@@ -1271,6 +1275,12 @@ _CUSTOM_MSG_RET DECRB
 #include "warnings_c64.asm"
 
 ; ----------------------------------------------------------------------------
+; Remembered files (issue #32): the slots of the C64, used by remember.asm
+; ----------------------------------------------------------------------------
+
+#include "remember_c64.asm"
+
+; ----------------------------------------------------------------------------
 ; Core specific constants and strings
 ; ----------------------------------------------------------------------------
 
@@ -1543,6 +1553,12 @@ END_OF_ROM      .DW 0
 #include "../../M2M/rom/shell_vars.asm"
 #include "../../M2M/rom/shortcuts_vars.asm"
 
+; Remembered files (remember.asm): only in a release build, the firmware in
+; RAM has no room for their buffers
+#ifdef RELEASE
+#include "../../M2M/rom/remember_vars.asm"
+#endif
+
 ; Buffers of SUBMENU_SUMMARY. The menu draws the line right after the callback
 ; returns, so one set is enough.
 SS_VALUE_LEN    .EQU 24                         ; capacity of SS_VALUE (words)
@@ -1567,23 +1583,23 @@ WARN_REU_CRT_OK .BLOCK 1
 ; The On-Screen-Menu uses the heap for several data structures. This heap
 ; is located before the main system heap in memory.
 ; You need to deduct MENU_HEAP_SIZE from the actual heap size below.
-; Example: If your HEAP_SIZE would be 30208, then you write 30208-5760=24448
-; instead, but when doing the sanity check calculations, you use 30208
+; Example: If your HEAP_SIZE would be 29173, then you write 29173-5824=23349
+; instead, but when doing the sanity check calculations, you use 29173
 ;
-; 5760 words comfortably fit the current menu: 333 items, 20 submenus and a
-; 3487-character OPTM_ITEMS string give budget 1 = 22 + 3487 + 4*333 = 4841
+; 5824 words comfortably fit the current menu: 339 items, 20 submenus and a
+; 3556-character OPTM_ITEMS string give budget 1 = 22 + 3556 + 4*339 = 4934
 ; words (record, item string and four arrays of one word per item). Budget 2
 ; is (2 * VDRIVES_NUM + submenus + CRTROM_MAN_NUM) times the
 ; OSM width = 26 x 27 = 702 words, for the %s texts and the parking slots of
 ; the drives (see HELP_MENU). It grows with every submenu, not with the items.
-; Peak use is 4841 + 702 = 5543, leaving 217 words of headroom; LOG_HEAP1 and
+; Peak use is 4934 + 702 = 5636, leaving 188 words of headroom; LOG_HEAP1 and
 ; LOG_HEAP2 show the numbers on the serial console. menu_test.py verify checks
 ; every number of this comment. Keep MENU_HEAP_SIZE as small as it safely can
 ; be: every word here is missing in the heap of the file browser.
 ;
 ; The OPTM_ITEMS string is read through a 4K window of config.vhd, so it must
-; stay below 4096 characters (3487 now).
-MENU_HEAP_SIZE  .EQU 5760
+; stay below 4096 characters (3556 now).
+MENU_HEAP_SIZE  .EQU 5824
 
 #ifndef RELEASE
 
@@ -1591,14 +1607,16 @@ MENU_HEAP_SIZE  .EQU 5760
 ; this needs to be the last variable before the monitor variables as it is
 ; only defined as "BLOCK 1" to avoid a large amount of null-values in
 ; the ROM file
-HEAP_SIZE       .EQU 1408                       ; 7168 - 5760 = 1408
+HEAP_SIZE       .EQU 1344                       ; 7168 - 5824 = 1344
 HEAP            .BLOCK 1
 
-; in RELEASE mode: 24k of heap which leads to a better user experience
-; when it comes to folders with a lot of files
+; in RELEASE mode: 23k of heap which leads to a better user experience
+; when it comes to folders with a lot of files. The heap of the file browser
+; ends at HEAP + 29173 = 0xF8A2. Every new variable moves HEAP up, so the
+; total has to shrink by its size, or the general stack gets less room.
 #else
 
-HEAP_SIZE       .EQU 24448                      ; 30208 - 5760 = 24448
+HEAP_SIZE       .EQU 23349                      ; 29173 - 5824 = 23349
 HEAP            .BLOCK 1
  
 ; The monitor variables use 22 words, round to 32 for being safe and subtract
@@ -1606,12 +1624,12 @@ HEAP            .BLOCK 1
 ; can use as RAM: 0xFEE0
 ; The stack starts at 0xFEE0 (search var VAR$STACK_START in m2m-rom.lis to
 ; calculate the address). To see, if there is enough room for the stack
-; given the HEAP_SIZE do this calculation: Add 30208 words to HEAP which
-; is currently 0x82A2 and subtract the result from 0xFEE0. This yields
+; given the HEAP_SIZE do this calculation: Add 29173 words to HEAP which
+; is currently 0x86AD and subtract the result from 0xFEE0. This yields
 ; currently a stack size of 1598, which is more than 1.5k words and therefore
 ; sufficient.
 ; Mind the menu: OPTM_RUN and OPTM_SHOW each reserve one stack word per menu
-; line (333 lines today), so a much larger menu needs a larger stack.
+; line (339 lines today), so a much larger menu needs a larger stack.
 ; Details: doc/developers/firmware.md, section "The general stack"
 
                 .ORG    0xFEE0                  ; @TODO: automate calculation

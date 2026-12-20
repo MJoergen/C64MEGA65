@@ -206,7 +206,8 @@ first entry (`reset!` in `qmon_m2m.asm`) jumps to `INIT_FIRMWARE` in
  START_SHELL (shell.asm)
    |  log the name of the core, start the 2 s timer for the SD card
    |  file handles, file browser state, file browser stack
-   |  SCR$INIT, FRAME_FULLSCR, VD_INIT, CRTROM_INIT, KEYB$INIT, SC$INIT
+   |  SCR$INIT, FRAME_FULLSCR, VD_INIT, CRTROM_INIT, KEYB$INIT, SC$INIT,
+   |  RMB$INIT
    |  HELP_MENU_INIT    check the menu, read the config file,
    |                    write the menu bits (M2M$CFM_DATA)
    |  CRTROM_AUTOLOAD   load /c64/jd-c64.bin and the other optional ROMs
@@ -214,6 +215,7 @@ first entry (`reset!` in `qmon_m2m.asm`) jumps to `INIT_FIRMWARE` in
    |                    (config.vhd), then release it
    |  PREP_START        callback of the core: HDMI filter, JiffyDOS check
    |  START_CONNECT     wait 333 ms, connect keyboard and joysticks
+   |  RMB$RESTORE       mount and load the remembered files
    v
  MAIN_LOOP  <------------------------------------------------------+
    HANDLE_IO       requests of the virtual drives, write-back,      |
@@ -235,7 +237,10 @@ the HDMI filter changes after the first frames. If `PREP_START` falls back from
 JiffyDOS to the standard Kernal, the menu changes at once, but the C64 keeps the
 Kernal that it had in its reset until the next reset, because
 `fpga64_buslogic.vhd` takes the selection only in reset. See [Clocks and
-resets](clocks-and-resets.md), section "Power-on".
+resets](clocks-and-resets.md), section "Power-on". The remembered disk images
+and the `.crt` come last, when the C64 already runs: during the reset a mount
+would get lost and a cartridge would not start ([The on-screen menu](menu.md),
+section "Remembered files").
 
 There are no interrupts. Whenever the Shell waits for something (a key in the
 menu, a key in the file browser, a warning window), the waiting loop calls
@@ -258,13 +263,15 @@ fixed moments. Each callback has its register contract in the comment above it.
 | `PREP_START` | once, after the C64 has left its reset, before keyboard and joysticks are connected | loads the coefficients of the saved HDMI filter; if JiffyDOS is selected but its ROMs are missing, selects the standard Kernal in the menu for this session (the C64 sees it at its next reset) |
 | `HANDLE_CORE_IO` | in every pass of `HANDLE_IO`, i.e. all the time | keeps the line "Internal 1581" of the menu up to date (`OPTM_LIVE_TEXT`) |
 | `OSM_SEL_PRE` | when the user selects a menu line, before the Shell applies it | warning windows, the gate for the drive modes, switches to "Simulate cartridge" before a `.crt` is loaded; can cancel the selection |
-| `OSM_SEL_POST` | after the Shell applied the selection | resets the C64 after a change of Kernal, Expansion Port mode, REU or RR-Net; loads a new HDMI filter |
+| `OSM_SEL_POST` | after the Shell applied the selection | resets the C64 after a change of Kernal, Expansion Port mode, REU or RR-Net; loads a new HDMI filter; passes a changed switch of the remembered files to the Shell (`RMB_C64_POST`) |
 | `SUBMENU_SUMMARY` | when the menu draws a submenu line with `%s` | the summaries of `Model:`, `Kernal:` and `Volume:` |
 | `FILTER_FILES` | for every entry of a directory | shows only `.d64` and `.d81` for drives, `.prg` for `PRG:` and `.crt` for `CRT:` |
 | `PREP_LOAD_IMAGE` | after the user picked a file, before it is loaded | checks the size: 174,848 or 196,608 bytes are a D64, 819,200 bytes a D81; a `.crt` must fit into its HyperRAM area |
 | `UNLOAD_CRTROM` | <kbd>Space</kbd> on the line of a loaded `.crt` or `.prg` | unloads the `.crt` (issue [#153](https://github.com/MJoergen/C64MEGA65/issues/153)); on `PRG:` Space works like Return |
 | `CUSTOM_MSG` | when the Shell needs a message for the user | "no D64 or D81 here" instead of the generic text |
 | `SC_KEY` | F9 to F14 while the menu is closed | runs the action that the user picked for the key (`shortcuts_c64.asm`) |
+| `RMB_SLOT` | whenever the remembered files need to know a slot | for drive 8, drive 9 and the `.crt`: drive or CRT/ROM number, the switch, whether the device is there, the step of the restore (`remember_c64.asm`) |
+| `RMB_SLOT_TEXT` | when a remembered file does not come back at the start | the title and the parts of the text of the window that name the slot |
 
 `OSM_SEL_PRE` and `OSM_SEL_POST` are where most of the behavior of the menu
 lives. [The on-screen menu](menu.md) follows a key press through them.
@@ -396,16 +403,20 @@ string is an ordinary string. The same is true for the emulator testbeds.
 |---|---|---|---|
 | Firmware ROM | 28,672 words (`0x0000` to `0x6FFF`) | code, tables, strings outside the markers | `make_rom.sh` stops: "exceeds the 28672-word Shell-ROM budget" |
 | String ROM | 16,384 characters | strings between the markers | `make_rom.sh` stops: "the string ROM is full" |
-| Menu heap | `MENU_HEAP_SIZE` (5760 words) | the menu, copied from `config.vhd` when it opens, and behind it the "OPTM heap" with the texts that replace `%s` | `menu_test.py verify` prints the peak; on the hardware a fatal error "Heap corruption: Hint: MENU_HEAP_SIZE" or "... OPTM_HEAP_SIZE" when the menu opens |
-| File browser heap | `HEAP_SIZE` (24448 words) | the sorted list of the current directory | the browser warns "This directory contains more files than this core is able to load into memory" and shows what fits |
+| Menu heap | `MENU_HEAP_SIZE` (5824 words) | the menu, copied from `config.vhd` when it opens, and behind it the "OPTM heap" with the texts that replace `%s` | `menu_test.py verify` prints the peak; on the hardware a fatal error "Heap corruption: Hint: MENU_HEAP_SIZE" or "... OPTM_HEAP_SIZE" when the menu opens |
+| File browser heap | `HEAP_SIZE` (23349 words) | the sorted list of the current directory | the browser warns "This directory contains more files than this core is able to load into memory" and shows what fits |
 | File browser stack | `B_STACK_SIZE` (768 words) | the file browser and everything it calls; it also keeps the cursor of each directory level there | a fatal error "Stack overflow: Hint: B_STACK_SIZE" when the browser ends |
 | General stack | `STACK_SIZE - B_STACK_SIZE` (768 words) | everything else | nothing checks it, see below |
 | Register banks | 64 | `INCRB`, `SYSCALL(enter, 1)` | nothing on the hardware; `bankdepth_test.py` |
 
 The sizes are constants at the end of `CORE/m2m-rom/m2m-rom.asm`. The heap and
 the stacks share the RAM from `HEAP` to `0xFEE0`: every word that you give to
-the menu heap is taken from the file browser. When the menu opens for the
-first time after the start, the serial log shows the numbers (`LOG_HEAP1`,
+the menu heap is taken from the file browser. The same is true for the variables
+of the Shell in front of `HEAP`. The remembered files take 1035 words of them,
+1024 for the path of the folder and the three records (see
+[The on-screen menu](menu.md), section "Remembered files"), in every release
+build and also with all three switches off. When the menu opens for the first
+time after the start, the serial log shows the numbers (`LOG_HEAP1`,
 `LOG_HEAP2`): "Free menu heap space", "Free OPTM heap space", "Free space in
 QNICE ROM" and the sizes of heap and stacks.
 
@@ -418,21 +429,25 @@ two. If a chain goes deeper than 63, nothing stops: the bank number wraps
 around to 0, and the registers of the outermost routines are overwritten. The
 symptoms show up much later and somewhere else.
 
-The deepest chain is long. The shortcut "Next disk" runs the menu invisibly, the
-menu calls `OSM_SEL_PRE`, the warning window waits for a virtual drive to save
-its data, and the write-back goes into the FAT32 library of the Monitor:
+The deepest chain is long. At the start of the core, the restore of the
+remembered files runs the menu invisibly, the mount code shows a window that
+waits with `HANDLE_IO`, and the write-back of a virtual drive goes into the
+FAT32 library of the Monitor:
 
 ```text
- MAIN_LOOP > SC$MAIN > SC_KEY > SC$SESSION > HELP_MENU > SC$IN_SESSION
-   > SC_NEXT_IN > SC$PRESS_IN > OPTM_RUN > OPTM_CB_SEL > OSM_SEL_PRE
-   > WARN_PRE > WARN$WAIT > HANDLE_IO > FLUSH_CACHE > FAT32$FILE_WB
-   > ... > MTH$MULU                                       level 39 of 63
+ START_SHELL > RMB$RESTORE > SC$SESSION > HELP_MENU > SC$IN_SESSION
+   > _RMB_SESSION > _RMB_TRY > _RMB_AUTO > SC$PRESS_IN > OPTM_RUN
+   > OPTM_CB_SEL > HANDLE_MOUNTING > RMB$TELL_DUE > _RMB_TELL > HANDLE_IO
+   > FLUSH_CACHE > FAT32$FILE_WB > ... > MTH$MULU         level 42 of 63
 ```
+
+A keyboard shortcut that mounts a disk takes the same way from
+`HANDLE_MOUNTING` on and is nearly as deep (level 40 for "Next disk").
 
 `python3 M2M/rom/tests/bankdepth_test.py` computes this from the sources in a
 second, and it fails when fewer than 8 banks are left. It assumes the worst at
 the indirect call in `SC$IN_SESSION` and for the key repeat of `SC$MAIN`, and
-therefore reports 41. Run it after every change that adds a routine to a call
+therefore reports 46. Run it after every change that adds a routine to a call
 chain or changes a frame. `--report` shows the chains hop by hop. If you add a
 routine to a deep chain and it does not need R8 to R12 saved, use
 `INCRB`/`DECRB` instead of `SYSCALL(enter, 1)`: one level instead of two.
@@ -441,13 +456,18 @@ routine to a deep chain and it does not need R8 to R12 saved, use
 
 The general stack has 768 words, and nothing checks its depth. The menu needs a
 lot of it: `OPTM_SHOW` and `OPTM_RUN` each reserve one word per menu line on
-the stack, and the menu has 333 lines. The deepest chain that we know is a CRT
+the stack, and the menu has 339 lines. The deepest chain that we know is a CRT
 or PRG load from the visible menu, because the menu is redrawn while `OPTM_RUN`
 is on the stack. In the full-system simulation of the Shell (see [Testing
-without hardware](testing.md)) it uses about 720 of the 768 words.
+without hardware](testing.md)) the scenario `r2` takes the stack pointer down
+to `0xF905`. The general stack begins right below the stack of the file
+browser, at `0xFBDE` (`0xFEE0`, minus the two words that `START_SHELL` pushes,
+minus `B_STACK_SIZE`), so this is 729 of the 768 words. The restore of the
+remembered files goes less deep: with a path of 255 characters its lowest
+point is `0xFA10`, in `f32_cd`.
 
 The 768 words are only a number for the log: `STACK_SIZE` reserves nothing. The
-real limit is the end of the file browser heap at `HEAP` + 30208, today 828
+real limit is the end of the file browser heap at `HEAP` + 29173, today 828
 words below the stack of the browser, and it moves up with every new variable.
 An overflow uses these spare words first and then runs silently into the end of
 the heap, which is only in use when a directory is large.
@@ -455,7 +475,7 @@ the heap, which is only in use when a directory is large.
 So every new menu line costs two words of this margin. If the menu grows a lot,
 make `HEAP_SIZE` smaller: only that gives the stack more room. Raise
 `STACK_SIZE` by the same amount, so that the log stays true, and change the
-total of 30208 words in the comments there and in `HEAP_TOTAL` of
+total of 29173 words in the comments there and in `HEAP_TOTAL` of
 `menu_test.py`, which checks them.
 
 ## The file browser
@@ -475,6 +495,12 @@ every directory level on its own stack, and when the same menu line opens it
 again, it continues where the user left. Another menu line (a drive instead of
 `CRT:`) starts again at `/c64` (`DIR_START` in `config.vhd`), because the filter
 is a different one. F1 and F3 switch to the internal or the external SD card.
+
+The browser does not know the path of the folder that it shows: it changes the
+folder of `HANDLE_DEV` one step at a time. The remembered files need that path,
+so `remember.asm` follows every change of the folder (`RMB$CD_PATH` before each
+`DIRBROWSE_READ` of `SELECT_FILE`). [The on-screen menu](menu.md), section
+"Remembered files", explains it.
 
 **Scrolling.** If the list moves by exactly one line (cursor down on the last
 row, cursor up on the first), `SCR$SCROLLINNER` (`screen.asm`) moves the
@@ -543,7 +569,9 @@ release firmware contains it. Its limits are the limits of the core:
 * The back slot has priority over the bottom tray, unless the user picks a card
   in the file browser. When the active card changes, the Shell stops saving the
   settings until the next start of the core (`ROSM_INTEGRITY`), so that it never
-  writes into a file on another card.
+  writes into a file on another card. So a file that is mounted after the
+  change cannot be remembered either ([The on-screen menu](menu.md), section
+  "Remembered files").
 
 ## Debugging
 
@@ -603,8 +631,8 @@ RAM of a running core instead:
    address `8000`. Or copy it to the SD card and load and start it with `F R`.
 
 Such a firmware is smaller than the real one: there are no warning windows
-(their texts do not fit), no string ROM, and the file browser heap has only
-1408 words. Do not forget to switch both settings back.
+(their texts do not fit), no string ROM, no remembered files, and the file
+browser heap has only 1344 words. Do not forget to switch both settings back.
 
 ### The emulator
 
@@ -649,6 +677,7 @@ code that uses the window or the menu registers replace them with variables.
 | `CORE/m2m-rom/m2m-rom.asm` | entry, callbacks of the core, strings, sizes of heap and stacks |
 | `CORE/m2m-rom/shortcuts_c64.asm` | `SC_KEY`: what F9 to F14 do |
 | `CORE/m2m-rom/warnings_c64.asm` | which selection needs a warning window, and the texts |
+| `CORE/m2m-rom/remember_c64.asm` | the slots of the remembered files (`RMB_SLOT`) and their texts |
 | `CORE/m2m-rom/make_rom.sh` | the build, generated files, ROM budget |
 | `M2M/rom/main.asm` | release build (Monitor in ROM) or firmware in RAM |
 | `M2M/rom/shell.asm` | `START_SHELL`, `MAIN_LOOP`, `HANDLE_MOUNTING`, `LOAD_IMAGE`, `HANDLE_IO`, `FATAL` |
@@ -660,6 +689,7 @@ code that uses the window or the menu registers replace them with variables.
 | `M2M/rom/vdrives.asm` | the virtual drives |
 | `M2M/rom/crts-and-roms.asm` | loading ROMs, `.crt` and `.prg` files |
 | `M2M/rom/shortcuts.asm`, `warnings.asm`, `whs.asm` | shortcuts, warning windows, help pages |
+| `M2M/rom/remember.asm`, `remember_vars.asm` | the remembered files: records, path of the folder, restore at the start |
 | `M2M/rom/strrom.asm`, `M2M/tools/asm_strrom.sh` | the string ROM |
 | `M2M/rom/sysdef.asm` | registers, devices and constants of M2M |
 | `M2M/rom/monitor/` | our changed files of the QNICE Monitor (its `README.md` lists the changes) |
@@ -670,7 +700,7 @@ code that uses the window or the menu registers replace them with variables.
 ## How to test a change
 
 Everything below runs without hardware, most of it in seconds. The whole
-firmware group takes a few minutes, so run it before a commit.
+firmware group takes about a quarter of an hour, so run it before a commit.
 
 | You changed | Run |
 |---|---|
@@ -680,6 +710,7 @@ firmware group takes a few minutes, so run it before a commit.
 | `SUBMENU_SUMMARY` | `summary_test.py` |
 | shortcuts, mounting, `<Saving>`, the hidden menu | `shortcuts_test.py`, `next_disk_test.py`, `mount_reject_test.py`, `saving_text_test.py`, `hidden_redraw_test.py` |
 | `HANDLE_MOUNTING`, `LOAD_IMAGE`, the wait for the drives before a file is loaded | `load_wait_test.py`, `mount_reject_test.py` |
+| the remembered files, the path code in `selectfile.asm` and `vdrives.asm` | `remember_test.py`, `remember_path_test.py`, `config_file_test.py`, `mount_reject_test.py`, `crt_unload_test.py` |
 | key repeat | `keyrepeat_test.py` |
 | file browser, scrolling, `llist.asm` | `browser_scroll_test.py` |
 | loading ROMs and `.crt` files | `jiffy_test.py`, `crt_unload_test.py` |

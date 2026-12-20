@@ -48,6 +48,8 @@ SUITES = {
     "bankdepth":   (".", ["python3", "M2M/rom/tests/bankdepth_test.py"], r"BANKDEPTH TEST OK", 600),
     "mount_reject": (".", ["python3", "M2M/rom/tests/mount_reject_test.py"], r"^RESULT: PASS", 900),
     "load_wait":   (".", ["python3", "M2M/rom/tests/load_wait_test.py"], r"^RESULT: PASS$", 900),
+    "remember_path": (".", ["python3", "M2M/rom/tests/remember_path_test.py"], r"^RESULT: PASS$", 900),
+    "remember":    (".", ["python3", "M2M/rom/tests/remember_test.py"], r"^RESULT: PASS$", 1800),
     "tb_capslock": (".", ["bash", "CORE/vhdl/test/tb_capslock/run.sh", "all"], r"^RESULT: PASS", 1800),
     "tb_turbo":    (".", ["bash", "CORE/vhdl/test/tb_turbo/run.sh", "all"], r"^RESULT: PASS", 3600),
     "tb_ntsc":     (".", ["bash", "CORE/vhdl/test/tb_ntsc/run.sh", "all"], r"^RESULT: PASS", 3600),

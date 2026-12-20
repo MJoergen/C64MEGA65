@@ -70,6 +70,12 @@ WARN_INIT       INCRB
 
 WARN_PRE        SYSCALL(enter, 1)
 
+                ; no window while the core mounts and loads the remembered
+                ; files at its start (GitHub issue #32)
+                MOVE    RMB_AUTO, R0
+                CMP     0, @R0
+                RBRA    _WRNP_OK, !Z
+
                 MOVE    R8, R0                  ; R0: selected menu group
                 MOVE    R10, R2                 ; R2: key: Return or Space
                 XOR     R3, R3                  ; R3: 1=selection resets the

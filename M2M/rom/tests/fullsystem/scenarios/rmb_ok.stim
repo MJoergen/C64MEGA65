@@ -1,0 +1,44 @@
+# Scenario rmb_ok (issue #32), SD card sd/card_rmb1.blk of make_sd_rmb.py: Disk in drive 8 and
+# Cartridge (CRT) on, Simulate cartridge, REU on, F9 = Next disk drive 8, record 0 =
+# /c64/games/sub/Test Disk.d64, record 2 = /c64/GOOD.CRT. rmbcheck.py judges the run.
+#   A  boot: the restore loads GOOD.CRT and then mounts Test Disk.d64 ("Unmount on reset" is on
+#      for drive 8, so the disk comes behind the .crt); no warning window although the REU is on
+#   B  Help: the menu shows 8:Test Disk.d64 and CRT:GOOD.CRT; Help closes it: nothing is saved
+#   C  F9 = Next disk drive 8: Zweite Disk.d64, the next image in the folder of the restored one;
+#      the session saves the new record
+# Keys: 0002 down, 0010 return, 0040 run/stop, 0080 help, 0400 F9. Every key: hold it 3 ms,
+# then wait until neither the UART nor the video RAM was active for 20 ms.
+set sd_int 1
+reset
+mark A: the restore at the start
+wait_uart 3000 Parsing CRT/ROM image: OK
+dump a_crt
+wait_uart 5000 Mounted disk image for drive #
+wait_quiet 20000 1500
+dump a_restored
+mark B: Help: the menu
+press 0080 3
+wait_osm 1 300
+wait_quiet 20000 300
+dump b_menu
+press 0080 3
+wait_osm 0 300
+wait_quiet 20000 300
+dump b_closed
+# after the menu the keyboard is disconnected for 333 ms (WAIT333MS, a busy loop that the
+# compressed cycle counter does not shorten): a key in that time is lost
+wait_ms 350
+mark C: F9 = Next disk drive 8
+press 0400 3
+wait_uart 5000 Mounted disk image for drive #
+wait_osm 0 1000
+wait_quiet 20000 500
+dump c_next
+press 0080 3
+wait_osm 1 300
+wait_quiet 20000 300
+dump c_menu
+press 0080 3
+wait_osm 0 300
+wait_quiet 20000 300
+end

@@ -1,0 +1,32 @@
+# Scenario rmb_notnow (issue #32), SD card sd/card_rmb2.blk (see rmb_miss): the window of the
+# missing file; Up at the first answer stays there; Down twice: "Not now"; Return: the window
+# closes, nothing is saved (the record stays for the next start). Then Help: 8:<Mount Drive>.
+# rmbcheck.py judges the run.
+set sd_int 1
+reset
+mark A: the window of a missing file
+wait_osm 1 3000
+wait_quiet 20000 1000
+dump a_window
+mark B: Up (stays), Down x 2, Return on Not now
+press 0001 3
+wait_quiet 20000 300
+press 0002 3
+wait_quiet 20000 300
+press 0002 3
+wait_quiet 20000 300
+dump b_notnow
+press 0010 3
+wait_osm 0 1000
+wait_uart 1500 MHz
+wait_quiet 20000 300
+dump b_closed
+mark C: Help: the menu
+press 0080 3
+wait_osm 1 300
+wait_quiet 20000 300
+dump c_menu
+press 0080 3
+wait_osm 0 300
+wait_quiet 20000 300
+end

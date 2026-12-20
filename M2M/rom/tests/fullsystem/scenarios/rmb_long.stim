@@ -1,0 +1,40 @@
+# Scenario rmb_long (issue #32), SD card sd/card_rmb4.blk of make_sd_rmb.py: Disk in drive 8 on,
+# a folder of 200 characters with an image of 64 characters: its path has 271 characters.
+# rmbcheck.py judges the run.
+#   A  Help, Return on 8:<Mount Drive>: the file browser in /c64 (cursor on <..>); Down, Return
+#      on the folder; Down, Return on the image: mounted, then the window "This file cannot be
+#      remembered" (after the mount, not before it); Space: the menu again
+#   B  Help closes the menu: nothing changed, nothing is saved
+# Keys: 0002 down, 0010 return, 0020 space, 0080 help.
+set sd_int 1
+reset
+wait_uart 1500 MHz
+wait_quiet 20000 300
+mark A: Help, Return on 8:<Mount Drive>
+press 0080 3
+wait_osm 1 300
+wait_quiet 20000 300
+press 0010 3
+wait_uart 1500 Items in current directory
+wait_quiet 20000 300
+press 0002 3
+wait_quiet 20000 300
+press 0010 3
+wait_uart 1500 Items in current directory
+wait_quiet 20000 300
+dump a_folder
+press 0002 3
+wait_quiet 20000 300
+press 0010 3
+wait_uart 5000 Mounted disk image for drive #
+wait_quiet 20000 1000
+dump a_window
+press 0020 3
+wait_quiet 20000 500
+dump a_menu
+mark B: Help closes the menu
+press 0080 3
+wait_osm 0 300
+wait_quiet 20000 500
+dump b_closed
+end

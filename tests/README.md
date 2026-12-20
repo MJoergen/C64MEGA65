@@ -53,6 +53,8 @@ you have a JTAG connection and an **active serial terminal** to observe the debu
 * Save configuration: Switch the SD card while the core is running and observe how settings are not saved.
 * Save configuration: Omit the config file and use a wrong config file (for example the one of V5.2 with the new name)
 * Save configuration: V5.2 and V6 keep their own settings on the same SD card
+* Remember: Switch on `Disk in drive 8` and `Cartridge (CRT)` in `Advanced Settings`, mount a disk, load a `*.crt` and power cycle: Both come back.
+  Rename the disk image on the SD card and power cycle: A window shows the path; try each of its four answers. Run/Stop held at the start skips it
 * CIA: Use 8521 (C64C)
 * Kernal: Test all Kernal variants including JiffyDOS. Use `jd-c64.bin` with `jd-c1541.bin`, with `jd-c1581.bin` and with both:
   The `Kernal:` line shows which drives use JiffyDOS

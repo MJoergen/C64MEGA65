@@ -353,10 +353,12 @@ drive LED is yellow does nothing, also if the LED turns green while the button
 is still held.
 
 A long press reaches everything. `qnice_rst` restarts QNICE, and the Shell
-starts from the beginning, like at power-on: it reads the config file again
-and holds the C64 in reset until it is done. The HDMI output clock, the audio
+starts from the beginning, like at power-on: it reads the config file again and
+holds the C64 in reset until it is done. The HDMI output clock, the audio
 domain and Ethernet are reset as well. In the core domain the long press
-arrives as `reset_hard_i`.
+arrives as `reset_hard_i`. When the Shell has started, it mounts and loads the
+remembered files again ([The on-screen menu](menu.md), section "Remembered
+files").
 
 The timeline of a long press (not to scale):
 
@@ -650,9 +652,10 @@ C64                                                                | runs ------
 
 1. The four core MMCMs lock. Until then `main_rst` is high, and the board tops
    OR it into `main_reset_m2m_i`: the C64 side starts with a hard reset,
-   `hard_reset_n` is low. `cold_start_done` is still 0, so the `$8000` mask is
-   off. The reset manager also holds both of its rails low for about 70 ms,
-   because its debouncer starts at "pressed", so QNICE starts in reset, too.
+   `hard_reset_n` is low, which keeps both simulated drives unmounted.
+   `cold_start_done` is still 0, so the `$8000` mask is off. The reset manager
+   also holds both of its rails low for about 70 ms, because its debouncer
+   starts at "pressed", so QNICE starts in reset, too.
 2. QNICE starts with `CSR_DEFAULT`: bit 0 is set, the C64 is in reset. The
    comment above `CSR_DEFAULT` gives the reason: some cores do not like a reset
    that flickers on and off while the firmware starts.
@@ -673,6 +676,10 @@ C64                                                                | runs ------
 7. `START_CONNECT` waits 333 ms and connects keyboard and joysticks. In this
    core they are connected anyway (bits 3 to 5 of `CSR_DEFAULT`), and the wait
    only matters for a welcome screen, which the C64 core does not show.
+8. `RMB$RESTORE` mounts the remembered disk images and loads the remembered
+   `.crt`, if there are any. Not earlier: while the C64 is in reset,
+   `vdrives.vhd` ignores the mount, and a cartridge would not start
+   ([The on-screen menu](menu.md), section "Remembered files").
 
 The drive enable and the GEOS real-time clock run during all of this; they do
 not depend on the reset (see
@@ -684,9 +691,9 @@ not depend on the reset (see
 |---|---|---|---|---|---|---|---|---|
 | C64 (`reset_core_n`) | yes | yes | yes (1) | yes (1) | yes (2) | yes (1) | yes | yes |
 | Cartridge hidden (`$8000` mask) | - | yes | - | - | - | - | yes | - (3) |
-| Simulated cartridge | starts again | ends | starts again | keeps its state | starts again | starts the new one | not started, stays loaded | - |
+| Simulated cartridge | starts again | ends (8) | starts again | keeps its state | starts again | starts the new one | not started, stays loaded | - (8) |
 | /RESET to a hardware cartridge (4) | yes | yes | yes | - | yes | - | yes | yes |
-| Simulated drives | reset (5) | unmounted | reset (5) | reset (5) | reset (5) | reset (5) | reset (5) | reset |
+| Simulated drives | reset (5) | unmounted (8) | reset (5) | reset (5) | reset (5) | reset (5) | reset (5) | unmounted (8) |
 | REU, keyboard adapter, /RESET of the IEC port (6) | yes | yes | yes | yes | yes | yes | yes | yes |
 | GEOS real-time clock | - | yes | - | - | - | - | yes | yes |
 | HyperRAM, SDRAM, ascal | yes | yes | - | - | - | - | - | yes |
@@ -698,7 +705,9 @@ is saved. (3) The first start after power-on must start a cartridge
 (`cold_start_done`). (4) Only in "Use hardware slot" mode. (5) A drive whose
 setting "Unmount on reset" is on (the default) unmounts its disk image. (6) The
 IEC port only while the hardware IEC port is switched on. (7) The Shell loads
-the file only when the drives have saved their data.
+the file only when the drives have saved their data. (8) A remembered disk
+image or `.crt` comes back when the Shell has started (see [The on-screen
+menu](menu.md), section "Remembered files").
 
 ## Rules for changes
 

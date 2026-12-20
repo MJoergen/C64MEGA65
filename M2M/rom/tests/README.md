@@ -93,16 +93,18 @@ Times are from an Apple M5 Max with the default number of jobs.
 | `summary_test.py` | the `%s` summaries of the C64 menu (`Model:`, `Kernal:`, `Volume:`) | 1 s | emulator |
 | `cfm_test.py` | the register of the menu state (`M2M$CFM_ADDR`, `M2M$CFM_DATA`), the settings and their change detection | 10 s | GHDL |
 | `rosm_save_test.py` | the loop over the virtual drives in `ROSM_SAVE` | 10 s | emulator |
-| `config_file_test.py` | the invisible settings in the config file | 2 s | emulator |
+| `config_file_test.py` | the invisible settings and the records of the remembered files in the config file | 16 s | emulator |
 | `help_test.py` | the help pages behind `About & Help`: margins, title lines, the menu items, keys and file names they mention, other values of `CORE_VERSION`, the title color of `_WHS_TITLE` | 1 min | emulator, GHDL |
 | `warnings_test.py` | the warning windows in front of settings with side effects | 1.5 min | emulator |
 | `shortcuts_test.py` | the keyboard shortcuts F9 to F14 | 1 s | emulator |
 | `next_disk_test.py` | "Next disk": which image of the folder comes next | 1 s | emulator |
-| `mount_reject_test.py` | a file that the core rejects changes neither the drive nor its menu line; `HM_KEYREAD` | 2 s | emulator |
+| `mount_reject_test.py` | a file that the core rejects changes neither the drive nor its menu line; `HM_KEYREAD`; the hooks of the remembered files | 2 s | emulator |
 | `load_wait_test.py` | loading a `.prg` or a `.crt` waits until the drives have saved their data (window "Please wait", Space, Run/Stop, Enter, a new SD card, the firmware without `RELEASE`); disk images as before; nothing between the end of the wait and the reset calls `HANDLE_IO` (static, with the call graph of `bankdepth_test.py`) | 20 s | emulator, `cc`, git history |
+| `remember_path_test.py` | the path of the active folder of the remembered files: the real file browser, "Next disk" and the records that they produce, round trip through the FAT32 library | 12 s | emulator |
+| `remember_test.py` | the remembered files (issue #32): what changes a record, the switches, the small windows, the restore at the start with its order, its reasons and the four answers of its window, the emergency exit with Run/Stop, no warning window during the restore | 5 min | emulator |
 | `saving_text_test.py` | the menu line of a drive while it shows `<Saving>` | 10 s | emulator |
 | `hidden_redraw_test.py` | no redraw of the menu in an invisible shortcut session | 1 s | emulator |
-| `crt_unload_test.py` | unloading a `.crt` with Space | 30 s | emulator |
+| `crt_unload_test.py` | unloading a `.crt` with Space; the remembered `.crt` is forgotten only when it is really unloaded | 30 s | emulator |
 | `jiffy_test.py` | the JiffyDOS report and the Kernal summary | 1 s | emulator |
 | `keyrepeat_test.py` | the key repeat of cursor up and cursor down | 10 s | emulator |
 | `browser_scroll_test.py` | how the file browser draws and scrolls its list | 4 to 6 min | nvc or GHDL |

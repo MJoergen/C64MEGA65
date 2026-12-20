@@ -291,6 +291,8 @@ CALLERS = {
     ("M2M/rom/warnings.asm", "_WARNA_KEY"): "KEYB$SCAN",
     ("M2M/rom/warnings.asm", "_WARNW_LOOP"): "KEYB$SCAN",
     ("M2M/rom/warnings.asm", "_WARN_KEYS_DONE"): "KEYB$SCAN",
+    ("M2M/rom/remember.asm", "_RMBTL_KEY"): "KEYB$SCAN",
+    ("M2M/rom/remember.asm", "_RMBK_KEY"): "KEYB$SCAN",
 }
 
 

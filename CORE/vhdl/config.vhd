@@ -416,9 +416,9 @@ constant JOY_2_AT_OSD      : boolean := false;
 constant ASCAL_USAGE       : natural := 1;   -- the HDMI filter code in m2m-rom.asm writes M2M$ASCAL_MODE
 constant ASCAL_MODE        : natural := 0;   -- ignored, because ASCAL_USAGE = 1
 
--- Save on-screen-display settings if the file specified by CFG_FILE exists and if it has
--- the length of OPTM_SIZE + OPTM_FLAGS bytes. If the first byte of the file has the value 0xFF then it
--- is considered as "default", i.e. the menu items specified by OPTM_G_STDSEL are selected.
+-- Save on-screen-display settings if the file specified by CFG_FILE exists and if it has the length of
+-- OPTM_SIZE + OPTM_FLAGS + RMB_FILES * RMB_PATH_SIZE bytes. If the first byte of the file has the value
+-- 0xFF then it is considered as "default", i.e. the menu items specified by OPTM_G_STDSEL are selected.
 -- If the file does not exists, then settings are not saved and OPTM_G_STDSEL always denotes the standard settings.
 constant SAVE_SETTINGS     : boolean := true;
 
@@ -519,7 +519,7 @@ constant OPTM_S_SAVING     : string := "<Saving>";          -- the internal writ
 --             Do use a lower case \n. If you forget one of them or if you use upper case, you will run into undefined behavior.
 --          2. Start each line that contains an actual menu item (multi- or single-select) with a Space character,
 --             otherwise you will experience visual glitches.
-constant OPTM_SIZE         : natural := 333; -- amount of items including empty lines:
+constant OPTM_SIZE         : natural := 339; -- amount of items including empty lines:
                                              -- needs to be equal to the number of lines in OPTM_ITEMS and amount of items in OPTM_GROUPS
                                              -- IMPORTANT: If SAVE_SETTINGS is true and OPTM_SIZE changes: Make sure to re-generate and
                                              -- and re-distribute the config file. You can make a new one using M2M/tools/make_config.sh
@@ -888,6 +888,13 @@ constant OPTM_ITEMS        : string :=
    " Back\n"                    &  -- returns to Advanced Settings
 
    "\n"                         &
+   " Remember\n"                &  -- Remember section within Advanced Settings (#32): the files that
+   "\n"                         &  -- come back when the core starts
+   " Disk in drive 8\n"         &  -- only shown while drive 8 is in a Disk Image mode
+   " Disk in drive 9\n"         &  -- only shown while drive 9 is in a Disk Image mode
+   " Cartridge (CRT)\n"         &
+
+   "\n"                         &
    " Back\n"                    &  -- returns to the main menu
 
    "\n"                         &
@@ -946,6 +953,10 @@ constant OPTM_G_PADDLES_P1    : integer := 45;  -- paddle type at the MEGA65 por
 constant OPTM_G_PADDLES_P2    : integer := 46;  -- paddle type at the MEGA65 port 2: C64 or Atari CX30 with 1 MOhm potentiometers (#193)
 constant OPTM_G_MOUSE_P1_RCLICK : integer := 47;  -- port 1, Amiga mouse: MEGA key + left button = right button; off by default (#190)
 constant OPTM_G_MOUSE_P2_RCLICK : integer := 48;  -- port 2, Amiga mouse: MEGA key + left button = right button; off by default (#190)
+-- Remember (#32): bring the file of a slot back when the core starts; off by default
+constant OPTM_G_RMB_DRV8      : integer := 49;  -- the disk image of drive 8
+constant OPTM_G_RMB_DRV9      : integer := 50;  -- the disk image of drive 9
+constant OPTM_G_RMB_CRT       : integer := 51;  -- the .crt of the line CRT:%s
 
 -- !!! DO NOT TOUCH THE FUNCTION DEFINITIONS IN THE NEXT NINE LINES
 -- Dependency format 2 (magic 0x2DEF): bits 28..25 are a 4-bit mask of mother-group items, so a line
@@ -1318,6 +1329,15 @@ constant OPTM_GROUPS       : OPTM_GTYPE := ( OPTM_G_HEADLINE,                   
                                              OPTM_G_CLOSE         + OPTM_G_SUBMENU,   -- close "Paddles"
 
                                              OPTM_G_LINE,
+                                             OPTM_G_HEADLINE,                         -- Remember (#32)
+                                             OPTM_G_LINE,
+                                             OPTM_G_RMB_DRV8      + OPTM_G_SINGLESEL
+                                                                  + OPTM_DEP2(OPTM_G_DRV8_MODE, 0, 1), -- Disk in drive 8 (Disk Image modes)
+                                             OPTM_G_RMB_DRV9      + OPTM_G_SINGLESEL
+                                                                  + OPTM_DEP2(OPTM_G_DRV9_MODE, 0, 1), -- Disk in drive 9 (Disk Image modes)
+                                             OPTM_G_RMB_CRT       + OPTM_G_SINGLESEL, -- Cartridge (CRT)
+
+                                             OPTM_G_LINE,
                                              OPTM_G_CLOSE         + OPTM_G_SUBMENU,   -- close "Advanced Settings"
 
                                              OPTM_G_LINE,
@@ -1345,6 +1365,19 @@ constant OPTM_FLAG_WARN_JIFFYDOS : natural := 3;   -- Kernal: JiffyDOS
 constant OPTM_FLAG_WARN_SID      : natural := 4;   -- stereo SID: right SID port at DE00 or DF00
 constant OPTM_FLAG_WARN_HDMI_RAW : natural := 5;   -- HDMI Frame Sync: Raw
 constant OPTM_FLAG_WARN_IEC      : natural := 6;   -- IEC: Use hardware port
+
+--------------------------------------------------------------------------------------------------------------------
+-- Remembered files (GitHub issue #32)
+--
+-- Behind the invisible settings the config file has one record of RMB_PATH_SIZE bytes per file that the
+-- core can remember: the path of the file on the SD card (for example /c64/games/Foo.d64), then zero
+-- bytes. A record that does not start with "/" is empty. The order of the records is the order of the
+-- slots in CORE/m2m-rom/remember_c64.asm: drive 8, drive 9, .crt.
+-- Details: doc/developers/menu.md, section "Remembered files"
+--------------------------------------------------------------------------------------------------------------------
+
+constant RMB_FILES               : natural := 3;   -- amount of records
+constant RMB_PATH_SIZE           : natural := 256; -- bytes per record: a path has at most 255 characters
 
 --------------------------------------------------------------------------------------------------------------------
 -- !!! CAUTION: M2M FRAMEWORK CODE !!! DO NOT TOUCH ANYTHING BELOW THIS LINE !!!

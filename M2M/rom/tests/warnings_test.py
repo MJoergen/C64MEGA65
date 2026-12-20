@@ -1040,6 +1040,9 @@ TB_POST         MOVE    R8, @--SP
 ; Stubs
 ; ----------------------------------------------------------------------------
 
+; the switches of the remembered files in OSM_SEL_POST (remember_c64.asm)
+RMB_C64_POST    RET
+
 ; HANDLE_IO: the next call; advances the cycle counter, sets the keyboard
 ; and prints the screen if it changed
 HANDLE_IO       INCRB
@@ -1285,6 +1288,7 @@ OPTM_DIRECT     .BLOCK  1
 SF_CONTEXT_DATA .BLOCK  1
 HM_KEYREAD      .BLOCK  1
 WARN_REU_CRT_OK .BLOCK  1
+RMB_AUTO        .BLOCK  1                       ; remember.asm: no restore running
 VDRIVES_NUM     .BLOCK  1
 CRTROM_MAN_NUM  .BLOCK  1
 CRTROM_MAN_LDF  .BLOCK  2

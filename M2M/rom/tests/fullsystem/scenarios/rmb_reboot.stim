@@ -1,0 +1,17 @@
+# Scenario rmb_reboot (issue #32), SD card sd/card_rmb3b.blk: the card of rmb_user with the
+# writes of that run (make_sd_rmb.py --reboot). The restore mounts Test Disk.d64 at the start;
+# Help shows it. rmbcheck.py judges the run.
+set sd_int 1
+reset
+mark A: the restore at the start
+wait_uart 5000 Mounted disk image for drive #
+wait_quiet 20000 1500
+mark B: Help: the menu
+press 0080 3
+wait_osm 1 300
+wait_quiet 20000 300
+dump b_menu
+press 0080 3
+wait_osm 0 300
+wait_quiet 20000 300
+end

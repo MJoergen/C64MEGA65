@@ -799,6 +799,9 @@ LOG_HEAP2       MOVE    R8, @--SP
                 MOVE    @SP++, R8
                 RET
 
+; the hook of the remembered files (GitHub issue #32) keeps every register
+RMB$NOTE        RET
+
 ; FATAL: print, then continue at TB_CONT with the SP and the register bank of
 ; TB_SP and TB_SR
 FATAL_IDX

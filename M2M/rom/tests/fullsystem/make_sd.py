@@ -50,11 +50,15 @@ def core_version(text):
 
 def menu_defaults(text):
     """Returns (size of the config file, set of the indexes of the lines that are selected by
-    default). The config file has one byte per menu line and then one per invisible setting
-    (OPTM_FLAGS, all 0 by default)."""
+    default). The config file has one byte per menu line, then one per invisible setting
+    (OPTM_FLAGS, all 0 by default) and then the records of the remembered files (RMB_FILES
+    times RMB_PATH_SIZE bytes, all 0: nothing remembered)."""
     size = int(re.search(r"constant OPTM_SIZE\s*:\s*natural\s*:=\s*(\d+)", text).group(1))
     m = re.search(r"constant OPTM_FLAGS\s*:\s*natural\s*:=\s*(\d+)", text)
     flags = int(m.group(1)) if m else 0
+    mf = re.search(r"constant RMB_FILES\s*:\s*natural\s*:=\s*(\d+)", text)
+    mp = re.search(r"constant RMB_PATH_SIZE\s*:\s*natural\s*:=\s*(\d+)", text)
+    records = int(mf.group(1)) * int(mp.group(1)) if mf and mp else 0
     body = text[text.index("constant OPTM_GROUPS"):]
     body = body[body.index("(") + 1:]
     # one aggregate element per menu line; elements are separated by commas at
@@ -81,7 +85,15 @@ def menu_defaults(text):
     elems = [e.strip() for e in elems if e is not None and e.strip()]
     if len(elems) != size:
         sys.exit("FAIL: OPTM_GROUPS has %d elements, OPTM_SIZE is %d" % (len(elems), size))
-    return size + flags, {i for i, e in enumerate(elems) if re.search(r"\bOPTM_G_STDSEL\b", e)}
+    return size + flags + records, {i for i, e in enumerate(elems) if re.search(r"\bOPTM_G_STDSEL\b", e)}
+
+
+def record_offset(text, n):
+    """Offset of the record n of a remembered file in the config file (issue #32)."""
+    size = int(re.search(r"constant OPTM_SIZE\s*:\s*natural\s*:=\s*(\d+)", text).group(1))
+    flags = int(re.search(r"constant OPTM_FLAGS\s*:\s*natural\s*:=\s*(\d+)", text).group(1))
+    path = int(re.search(r"constant RMB_PATH_SIZE\s*:\s*natural\s*:=\s*(\d+)", text).group(1))
+    return size + flags + n * path
 
 
 def osm_const(name):

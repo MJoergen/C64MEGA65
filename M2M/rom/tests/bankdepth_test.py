@@ -140,12 +140,13 @@ INDIRECT = {
                 'SC$PRESS_IN (shortcuts.asm)'},
     # shortcuts.asm SC$IN_SESSION: "ASUB R0" with R0 = @SC_S_ROUTINE, which
     # only SC$SESSION writes, from its R8. Callers of SC$SESSION:
-    # SC$PRESS (R8 = SC$PRESS_IN) and _SCK_NEXT in shortcuts_c64.asm
-    # (R8 = SC_NEXT_IN).
+    # SC$PRESS (R8 = SC$PRESS_IN), _SCK_NEXT in shortcuts_c64.asm
+    # (R8 = SC_NEXT_IN) and RMB$RESTORE in remember.asm (R8 = _RMB_SESSION).
     ('SC$IN_SESSION', 'ASUB', 'R0'): {
-        'kind': 'targets', 'targets': ['SC$PRESS_IN', 'SC_NEXT_IN'],
+        'kind': 'targets', 'targets': ['SC$PRESS_IN', 'SC_NEXT_IN', '_RMB_SESSION'],
         'note': 'SC_S_ROUTINE, written only by SC$SESSION; callers pass '
-                'SC$PRESS_IN (SC$PRESS) or SC_NEXT_IN (_SCK_NEXT)'},
+                'SC$PRESS_IN (SC$PRESS), SC_NEXT_IN (_SCK_NEXT) or '
+                '_RMB_SESSION (RMB$RESTORE)'},
     # shortcuts_c64.asm SC_KEY: "ABRA R2" with R2 = SC_ACTIONS[action].
     ('_SCK_FOUND', 'ABRA', 'R2'): {
         'kind': 'table', 'table': 'SC_ACTIONS',

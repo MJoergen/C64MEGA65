@@ -7,7 +7,7 @@
 # C64 / Amiga 312/313, switch of port 2 314, Back of Mouse 316, opener Mouse 305.
 # Visibility states of the switches: none, port 1 only, both, port 2 only; each is left once
 # with Back and once with Run/Stop.
-#   A  Help; Right, Up, Up, Return: Advanced Settings; Right, Up, Up, Return: Mouse (no switch);
+#   A  Help; Right, Up, Up, Return: Advanced Settings; Right, 4 x Up, Return: Mouse (no switch);
 #      Right, Return: Back; Return: Mouse; Run/Stop; Return: Mouse; Left, Down, Space: Port 1:
 #      Amiga (switch 1 appears, off); Down: switch 1; Space: on; Return: off; Return: on;
 #      Right, Return: Back; Return; Run/Stop; Return; Right, Up, Return: Port 2: Amiga (switch 2
@@ -39,8 +39,12 @@ dump a_cursor_adv
 press 0010 3
 wait_quiet 20000 500
 dump a_adv
-mark A: Right, Up, Up, Return: Mouse, both ports C64, no switch
+mark A: Right, 4 x Up (Cartridge (CRT), Disk in drive 8, Paddles), Return: Mouse, both ports C64, no switch
 press 0008 3
+wait_quiet 20000 500
+press 0001 3
+wait_quiet 20000 500
+press 0001 3
 wait_quiet 20000 500
 press 0001 3
 wait_quiet 20000 500

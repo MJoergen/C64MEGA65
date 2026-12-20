@@ -1,0 +1,35 @@
+# Scenario rmb_miss (issue #32), SD card sd/card_rmb2.blk of make_sd_rmb.py: Disk in drive 8 on,
+# record 0 = /c64/games/sub/Missing.d64, which does not exist (its folder does). rmbcheck.py
+# judges the run.
+#   A  boot: the window "Cannot mount the disk image of drive 8", reason "The file was not
+#      found.", the path, the four answers, the first one highlighted
+#   B  Return on "Try again": the same window again
+#   C  Down three times: "Forget this file"; Return: the window closes, the settings are saved:
+#      record 0 empty, the switch stays on
+# Keys: 0001 up, 0002 down, 0010 return, 0040 run/stop, 0080 help. Every key: hold it 3 ms,
+# then wait until neither the UART nor the video RAM was active for 20 ms.
+set sd_int 1
+reset
+mark A: the window of a missing file
+wait_osm 1 3000
+wait_quiet 20000 1000
+dump a_window
+mark B: Return on Try again
+press 0010 3
+wait_quiet 20000 1000
+dump b_again
+mark C: Down x 3, Return on Forget this file
+press 0002 3
+wait_quiet 20000 300
+press 0002 3
+wait_quiet 20000 300
+press 0002 3
+wait_quiet 20000 300
+dump c_forget
+press 0010 3
+wait_uart 1500 successfully stored
+wait_quiet 20000 500
+dump c_saved
+wait_uart 1500 MHz
+wait_quiet 20000 300
+end

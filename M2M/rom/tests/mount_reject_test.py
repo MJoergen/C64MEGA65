@@ -689,6 +689,47 @@ CRTROM_CSR_W    INCRB
                 DECRB
                 RET
 
+;  The hooks of the remembered files (GitHub issue #32): each prints its input
+; and keeps every register, as the real routines do
+RMB$ROOT        MOVE    R8, @--SP
+                MOVE    S_RMBROOT, R8
+                SYSCALL(puts, 1)
+                SYSCALL(crlf, 1)
+                MOVE    @SP++, R8
+                RET
+RMB$NOTE        MOVE    R8, @--SP
+                MOVE    R8, @--SP
+                MOVE    S_NOTE, R8
+                SYSCALL(puts, 1)
+                MOVE    @SP++, R8
+                RSUB    PRHEX, 1
+                MOVE    R9, R8
+                RSUB    PRHEX, 1
+                MOVE    S_BLANK, R8
+                SYSCALL(puts, 1)
+                MOVE    R10, R8
+                SYSCALL(puts, 1)
+                SYSCALL(crlf, 1)
+                MOVE    @SP++, R8
+                RET
+RMB$TELL_DUE    MOVE    R8, @--SP
+                MOVE    S_TELL, R8
+                SYSCALL(puts, 1)
+                SYSCALL(crlf, 1)
+                MOVE    @SP++, R8
+                RET
+RMB$FORGET      MOVE    R8, @--SP
+                MOVE    R8, @--SP
+                MOVE    S_FORGET, R8
+                SYSCALL(puts, 1)
+                MOVE    @SP++, R8
+                RSUB    PRHEX, 1
+                MOVE    R9, R8
+                RSUB    PRHEX, 1
+                SYSCALL(crlf, 1)
+                MOVE    @SP++, R8
+                RET
+
 ; UNLOAD_CRTROM (core): "UNLOAD <id>", unloads it and reports it (Carry = 1)
 UNLOAD_CRTROM   INCRB
                 MOVE    R8, R0
@@ -826,6 +867,10 @@ S_PRE           .ASCII_W " PRE"
 S_FLAG          .ASCII_W " FLAG"
 S_FLAGL         .ASCII_W "FLAG"
 S_SDMOUNT       .ASCII_W "SDMOUNT"
+S_RMBROOT       .ASCII_W "RMBROOT"
+S_NOTE          .ASCII_W "NOTE"
+S_TELL          .ASCII_W "TELL"
+S_FORGET        .ASCII_W "FORGET"
 S_NXT           .ASCII_W "NXT"
 S_SLOT          .ASCII_W "SLOT"
 S_BLANK         .ASCII_W " "
@@ -1033,13 +1078,16 @@ def model():
         own = ("VD%d" if mode == 0 else "RM%d") % cid      # file handle of the drive or CRT/ROM
         check = "SCR" if mode == 0 else own                # a disk image is checked first
         fatal, mount, show = False, True, not direct        # the OSM is shown at the end
+        tell = True                                         # the exit with the window of #32
         if mode == 1 and key == KEY_SELALT and st["ldf"][cid]:
             out.append("UNLOAD %s" % h(cid))               # Space unloads the CRT/ROM
             st["ldf"][cid] = 0
             out.append("OPTM_SET %s 0000" % h(menu))
-            mount, show = False, True                       # redrawn and shown in any mode
+            out.append("FORGET %s 0001" % h(cid))          # and forgets its file
+            mount, show, tell = False, True, False          # redrawn and shown in any mode
         elif mode == 0 and st["mnt"][cid] and not dirty and key == KEY_SELALT:
             out.append("STROBE %s 0000 0000 0000 0000" % h(cid))   # Space unmounts the drive
+            out.append("FORGET %s 0000" % h(cid))          # and forgets its file
             st["mnt"][cid] = 0
             mount = False
         elif mode == 0 and st["mnt"][cid]:
@@ -1048,10 +1096,12 @@ def model():
         if mount and sdfail:                                # the SD card is not mounted
             for _ in range(sdfail):                         # error window, wait for Return
                 out.append("SDMOUNT %s" % h(SDMNT_ERR))
+                out.append("RMBROOT")
                 out.append("ERRCODE %s" % h(SDMNT_ERR))
                 sdgen += 1
                 flag = 1
             out.append("SDMOUNT 0000")
+            out.append("RMBROOT")
             sdgen += 1
         while mount:
             if pre:
@@ -1098,6 +1148,7 @@ def model():
                 out.append("LOG ROMOK")
                 out.append("PARSE %s %s %s" % (h(dev), h(cid), own))
                 st["ldf"][cid] = 1
+            out.append("NOTE %s %s %s" % (h(cid), h(mode), name))   # the file is remembered
             write_slot(st["slots"][slot_of(mode, cid)], name)
             if mode == 0:
                 lo, hi = FILES[name]
@@ -1112,6 +1163,8 @@ def model():
         if fatal:
             out.append("REGS FATAL")
         else:
+            if tell:                                        # a window of the remembered
+                out.append("TELL")                          # files only after the strobe
             if show:
                 out.append("SHOW")
             out.append("REGS %s %s %s B11B C12C SP 0000 BANK 0000" % (h(cid), h(key), h(mode)))
@@ -1178,7 +1231,9 @@ def unfix_load_image(code):
 def unfix_handle_mounting(code):
     """HANDLE_MOUNTING that writes the menu line before it calls LOAD_IMAGE."""
     hm = code["hm"]
-    m = re.search(r"_HM_SDMOUNTED6A[ \t]+MOVE[ \t]+R9, R6[^\n]*\n(\n[ \t]+; remember the file name"
+    m = re.search(r"_HM_SDMOUNTED6A[ \t]+MOVE[ \t]+R9, R6[^\n]*\n"
+                  r"(?:\n[ \t]+; remember the file of this.*?RSUB[ \t]+RMB\$NOTE, 1\n)?"
+                  r"(\n[ \t]+; remember the file name"
                   r".*?\n[ \t]+MOVE[ \t]+0, @R8\n)(?=\n[ \t]+RSUB[ \t]+SCR\$OSM_OFF, 1)", hm, re.S)
     if not m:
         return None
@@ -1213,6 +1268,24 @@ MUTANTS = [
     ("unfixed_load_image", unfix_load_image),
     ("unfixed_handle_mounting", unfix_handle_mounting),
     ("unfixed_both", unfix_both),
+    # the hooks of the remembered files (GitHub issue #32)
+    ("rmb_note_missing", replace("hm", ("RSUB    RMB$NOTE, 1", "MOVE    R0, R0"))),
+    ("rmb_note_mode_wrong", replace("hm", ("MOVE    R5, R9                  ; mode",
+                                           "MOVE    R7, R9                  ; mode"))),
+    ("rmb_forget_missing", replace("hm", ("RSUB    _HM_FORGET, 1           ; R9=0: forget the file",
+                                          "MOVE    R0, R0"))),
+    ("rmb_root_missing", replace("hm", ("RSUB    RMB$ROOT, 1             ; path of the root folder",
+                                        "MOVE    R0, R0"))),
+    # the window of the remembered files waits with HANDLE_IO: it must come
+    # after VD_STROBE_IM, never between LOAD_IMAGE and the strobe
+    ("rmb_tell_before_strobe", replace("hm", ("RSUB    RMB$NOTE, 1",
+                                              "RSUB    RMB$NOTE, 1" + I + "RSUB    RMB$TELL_DUE, 1"),
+                                       ("_HM_SDMOUNTED7  RSUB    RMB$TELL_DUE, 1         ; GitHub issue #32",
+                                        "_HM_SDMOUNTED7  MOVE    R0, R0"))),
+    ("rmb_tell_also_before_strobe", replace("hm", ("RSUB    RMB$NOTE, 1",
+                                                   "RSUB    RMB$NOTE, 1" + I + "RSUB    RMB$TELL_DUE, 1"))),
+    ("rmb_tell_missing", replace("hm", ("_HM_SDMOUNTED7  RSUB    RMB$TELL_DUE, 1         ; GitHub issue #32",
+                                        "_HM_SDMOUNTED7  MOVE    R0, R0"))),
     # the check of a disk image with the scratch file handle
     ("check_verdict_ignored",
      replace("li", ("RBRA    _LI_FREAD_RET, !Z       ; yes: drive stays untouched", "MOVE    R0, R0"))),

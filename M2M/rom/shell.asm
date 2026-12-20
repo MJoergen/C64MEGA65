@@ -113,6 +113,7 @@ START_SHELL     MOVE    LOG_M2M, R8             ; M2M start message
                 RSUB    CRTROM_INIT, 1          ; CRT/ROM loader system
                 RSUB    KEYB$INIT, 1            ; keyboard library
                 RSUB    SC$INIT, 1              ; keyboard shortcuts
+                RSUB    RMB$INIT, 1             ; remembered files (#32)
                 RSUB    HELP_MENU_INIT, 1       ; menu library
                 RSUB    CRTROM_AUTOLOAD, 1      ; auto-load ROMs
 
@@ -158,6 +159,9 @@ START_CONNECT   RSUB    WAIT333MS, 1
                 ; As soon as the core is un-reset and up and running:
                 ; Reset timer variables for the log timer
                 RSUB    LOG_PREP, 1
+
+                ; Mount and load the remembered files (GitHub issue #32)
+                RSUB    RMB$RESTORE, 1
 
                 ; ------------------------------------------------------------
                 ; Main loop:
@@ -222,8 +226,9 @@ MAIN_LOOP       RSUB    HANDLE_IO, 1            ; IO handling (e.g. vdrives)
 ; The state of the menu (OPTM_SET, M2M$CFM_DATA, %s strings) is still updated.
 ; In both modes HM_KEYREAD is set before we wait for a key of the user (file
 ; browser, error windows).
-; Preselected file (HM_PRESELECT, used by VD_NEXT_DISK): the file browser is
-; skipped once and the file name that HM_PRESELECT points to is used instead.
+; Preselected file (HM_PRESELECT, used by VD_NEXT_DISK and by the restore of
+; the remembered files): the file browser is skipped once and the file name
+; that HM_PRESELECT points to is used instead.
 ;
 ; Details: doc/developers/drives.md, section "Mounting a disk image"
 HANDLE_MOUNTING SYSCALL(enter, 1)
@@ -262,6 +267,7 @@ _HM_UNLOADED    MOVE    R9, R8                  ; R8: menu index
                 ADD     R7, R9
                 MOVE    @R9, R9
                 RSUB    OPTM_SET, 1
+                RSUB    _HM_FORGET, 1           ; unloaded: forget the file
                 RSUB    OPTM_SHOW, 1            ; redraw the menu
                 RSUB    SCR$OSM_O_ON, 1
                 SYSCALL(leave, 1)
@@ -298,6 +304,7 @@ _HM_RETRY_MOUNT RSUB    FRAME_FULLSCR, 1
 
 _HM_SDUNMOUNTED MOVE    1, R9                   ; partition #1 hardcoded
                 SYSCALL(f32_mnt_sd, 1)
+                RSUB    RMB$ROOT, 1             ; path of the root folder
                 MOVE    VD_SDGEN, R10           ; new SD card mount: folders..
                 ADD     1, @R10                 ; ..remembered so far are void
                 CMP     0, R9                   ; R9=error code; 0=OK
@@ -579,6 +586,13 @@ _HM_SDMOUNTED5A RSUB    HANDLE_IO, 1            ; wait for Space to be pressed
 
 _HM_SDMOUNTED6A MOVE    R9, R6                  ; R6: disk image type
 
+                ; remember the file of this drive or CRT/ROM (GitHub issue
+                ; #32): R8 to R12 are not used again before they are set
+                MOVE    R7, R8                  ; drive or CRT/ROM number
+                MOVE    R5, R9                  ; mode
+                MOVE    R2, R10                 ; file name
+                RSUB    RMB$NOTE, 1
+
                 ; remember the file name (R2) for displaying it in the OSM
                 ;
                 ; Only now that LOAD_IMAGE has accepted the file: a rejected
@@ -700,7 +714,10 @@ _HM_SDMOUNTED6C MOVE    R9, R8                  ; R8: menu index
 
                 ; 6. Redraw and show the OSM; all exits pass this point.
                 ; In direct mode (OPTM_DIRECT) the OSM stays hidden instead.
-_HM_SDMOUNTED7  MOVE    OPTM_DIRECT, R8
+                ; First the window of the remembered files, if RMB$NOTE
+                ; found one due: only now, it waits with HANDLE_IO.
+_HM_SDMOUNTED7  RSUB    RMB$TELL_DUE, 1         ; GitHub issue #32
+                MOVE    OPTM_DIRECT, R8
                 MOVE    @R8, R8
                 RBRA    _HM_DIRECT, !Z
                 RSUB    OPTM_SHOW, 1
@@ -738,6 +755,7 @@ _HM_MOUNTED_C   CMP     OPTM_KEY_SELALT, R6
                 XOR     R11, R11                ; 0=read/write disk
                 XOR     R12, R12
                 RSUB    VD_STROBE_IM, 1
+                RSUB    _HM_FORGET, 1           ; R9=0: forget the file
                 RBRA    _HM_SDMOUNTED7, 1       ; redraw menu and exit
 
                 ; Make sure the current drive stays selected in M2M$CFM_DATA.
@@ -771,6 +789,20 @@ _HM_DIRECT      RSUB    SCR$OSM_OFF, 1          ; direct mode: OSM stays off
 _HM_RET         RSUB    VD_MNT_ST_SET, 1        ; remember mount status
                 SYSCALL(leave, 1)
                 RET
+
+                ; The user emptied the drive or CRT/ROM R7 of mode R5 with
+                ; Space: if R9 is 0 (nothing loaded any more), the core
+                ; forgets its file (GitHub issue #32). All registers stay.
+_HM_FORGET      CMP     0, R9
+                RBRA    _HM_FORGET_RET, !Z
+                MOVE    R8, @--SP
+                MOVE    R9, @--SP
+                MOVE    R7, R8
+                MOVE    R5, R9
+                RSUB    RMB$FORGET, 1
+                MOVE    @SP++, R9
+                MOVE    @SP++, R8
+_HM_FORGET_RET  RET
 
 ; Load a disk or CRT/ROM image to the device as configured in globals.vhd
 ;
@@ -1700,6 +1732,7 @@ FRAME_FULLSCR   SYSCALL(enter, 1)
 #include "filters.asm"
 #include "gencfg.asm"
 #include "options.asm"
+#include "remember.asm"
 #include "selectfile.asm"
 #include "shortcuts.asm"
 #include "strings.asm"

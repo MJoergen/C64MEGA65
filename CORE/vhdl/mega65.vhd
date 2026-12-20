@@ -548,6 +548,10 @@ constant C_MENU_MOUSE_P2_AMIGA   : natural := 313;
 constant C_MENU_MOUSE_P2_RCLICK  : natural := 314;
 constant C_MENU_PADDLES_P1_ATARI : natural := 321;
 constant C_MENU_PADDLES_P2_ATARI : natural := 324;
+-- Remember (GitHub issue #32): only the firmware reads these switches (remember_c64.asm)
+constant C_MENU_RMB_DRV8      : natural := 330;
+constant C_MENU_RMB_DRV9      : natural := 331;
+constant C_MENU_RMB_CRT       : natural := 332;
 
 -- HyperRAM-backed disk-image mount buffer. QNICE 4k-window byte protocol.
 signal qnice_mnt_qnice_ce           : std_logic;

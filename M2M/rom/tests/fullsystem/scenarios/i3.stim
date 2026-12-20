@@ -4,8 +4,9 @@
 # Every key: hold it 3 ms, then wait until neither the UART nor the video RAM was active for
 # 20 ms. Menu bits = flat indices: Mouse 308/309 (port 1), 312/313 (port 2), the switches
 # 310 and 314; Paddles 320/321 (port 1), 323/324 (port 2).
-#   Help; Right (last item), Up, Up, Return: Advanced Settings; Right, Up, Up, Return: Mouse
-#   (both ports C64, no switch); Right, Return: Back (the cursor is on Mouse); Down, Return:
+#   Help; Right (last item), Up, Up, Return: Advanced Settings; Right, 4 x Up (Cartridge
+#   (CRT), Disk in drive 8, Paddles, Mouse; drive 9 is Off, so its line of the section
+#   Remember is hidden), Return: Mouse (both ports C64, no switch); Right, Return: Back (the cursor is on Mouse); Down, Return:
 #   Paddles; Run/Stop; Help closes the menu
 set sd_int 1
 reset
@@ -28,8 +29,12 @@ dump a_cursor_adv
 press 0010 3
 wait_quiet 20000 500
 dump a_adv
-mark A: Right, Up, Up, Return: Mouse
+mark A: Right, 4 x Up, Return: Mouse
 press 0008 3
+wait_quiet 20000 500
+press 0001 3
+wait_quiet 20000 500
+press 0001 3
 wait_quiet 20000 500
 press 0001 3
 wait_quiet 20000 500
