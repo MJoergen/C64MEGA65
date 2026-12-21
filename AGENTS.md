@@ -78,7 +78,7 @@ M2M/                          our copy of the MiSTer2MEGA65 template
   QNICE/                      submodule: QNICE-FPGA (CPU, assembler, emulator, Monitor)
 doc/developers.md             developer documentation: build, .cor, release, debug console
 doc/developers/               the chapters (table below)
-doc/*.md                      pages for users, and inofficial.md (the alpha builds)
+doc/*.md                      pages for users, and inofficial.md (alpha and beta builds)
 tests/                        programs for hardware tests; README.md: test log per version
 local/                        git-ignored: your working records (section 4)
 ```
@@ -353,8 +353,9 @@ link do the job.
 
 * Pull requests target `develop`. `master` is the latest release. Feature work
   goes on a branch of its own (for example `dev-<topic>`), which may be broken.
-* Alpha builds are named `WIP-V6-A<n>` in `CORE_VERSION` (`config.vhd`); each
-  gets a row in `doc/inofficial.md` (`make_release.py` refuses without it).
+* Alpha and beta builds are named `WIP-V6-A<n>` and `WIP-V6-B<n>` in
+  `CORE_VERSION` (`config.vhd`); each gets a row in `doc/inofficial.md`
+  (`make_release.py` refuses without it).
 * `VERSIONS.md` and `doc/inofficial.md` are terse change lists: one to four
   lines per entry in `VERSIONS.md`, one phrase with the issue number per change
   in `doc/inofficial.md`. How-to and background go into `FAQ.md`, a chapter or
@@ -369,8 +370,9 @@ link do the job.
 * The section of the next release (now `Version 6 - TBD`) is the test list
   for that release, in the short style of Version 5.2. A change that users
   can notice gets one or two lines there (what to do, what to see), in the
-  same branch as the change, instead of a test plan of its own. An alpha has
-  no section in `tests/README.md`: `doc/inofficial.md` says what it changed.
+  same branch as the change, instead of a test plan of its own. An alpha or a
+  beta has no section in `tests/README.md`: `doc/inofficial.md` says what it
+  changed.
 
 ## 5. Build and tools
 
