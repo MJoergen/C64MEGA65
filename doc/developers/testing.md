@@ -59,7 +59,7 @@ them a test of your change. Some rules of thumb:
 |---|---|---|
 | [GHDL](https://github.com/ghdl/ghdl) | most VHDL benches | 5.1.1 |
 | [nvc](https://github.com/nickg/nvc) | benches that look into signals with VHDL-2008 external names (`tb_vic_timing`, `tb_turbo`), which GHDL cannot elaborate; big designs, where it is several times faster (`tb_cpuport`, whose runner knows only nvc, `tb_hdmi_raw`, `tb_actionreplay`, `tb_joyflip`, the full-system simulation of the firmware) | 1.21 |
-| [Icarus Verilog](https://github.com/steveicarus/iverilog) | the benches of the WD1772 model `fdc1772.v` in the submodule | 13.0 and a 14.0 development version |
+| [Icarus Verilog](https://github.com/steveicarus/iverilog) | the benches of the WD1772 model `fdc1772.v` in the submodule; `tb_audio_out` (MiSTer's output stage, which is Verilog) | 13.0 and a 14.0 development version |
 | Python 3 | every runner, generator, model and checker; only the standard library | 3.9 and newer |
 | QNICE tool chain | assembler and emulator for the firmware tests, built from `M2M/QNICE` | the version of the submodule |
 | [cc65](https://cc65.github.io) | the 6502 programs of a few benches and of `tests/` | 2.19 |
@@ -488,6 +488,7 @@ Port](expansion-port.md), section "How to test a change", has the details)
 | `tb_amiga_mouse/run.sh` | the Amiga mouse: decoder, buttons, port switcher | minutes per part; all 15 to 40 min |
 | `tb_paddles/run.sh` | the measurement of the paddle pins, Atari CX30 | 3 to 9 min |
 | `tb_stereo_mix/run.sh` | Stereo Mix and volume against a model of MiSTer | 15 to 30 s |
+| `tb_audio_out/run.sh` | "Audio improvements": MiSTer's output stage delivers one clean sample for every sample that HDMI and the DAC take (Icarus Verilog); `mutants.py` | 40 s; mutants 2 to 6 min |
 
 **Drives and the internal 1581**
 

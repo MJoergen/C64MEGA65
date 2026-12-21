@@ -379,6 +379,12 @@ Version 6 - MONTH DAY, 2026
   - The C64 Emulator Test Suite V2.15 failed on TRAP16 test and hung on
     TRAP17 (GitHub issue https://github.com/MJoergen/C64MEGA65/issues/133).
 
+* Regression fixed: Since Version 5.1, "Audio improvements" (on by default)
+  delivered only 24,000 instead of 48,000 samples per second. Bright sounds
+  got false tones ("mirror tones") and lost treble, on HDMI and on the audio
+  jack.
+  (GitHub issue https://github.com/MJoergen/C64MEGA65/issues/276)
+
 ## For Developers
 
 * There is a new [developer documentation](doc/developers.md). It explains

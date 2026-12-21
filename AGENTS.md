@@ -428,15 +428,16 @@ M2M/QNICE/emulator/qnice -b 0x8000 \
 `/usr/local/bin/ghdl`) and nvc 1.21 (`NVC`) where speed matters:
 `tb_vic_timing`, `tb_turbo`, `tb_cpuport` and `tb_drive_reset` need nvc,
 `tb_hdmi_raw`, `tb_actionreplay` and the full-system simulation of the Shell use
-it when it is there. The WD1772 benches in `rtl/iec_drive/` run with Icarus
-Verilog. Some benches need more: `tb_rrnet` and `tb_sw_cartridge_wrapper` the
-clone of `MJoergen/65c02` next to the repository and cc65 (the second also the
-xpm library of `fransschreuder/xpm_vhdl`); `tb_actionreplay` the cartridge image
-(`AR_CRT`); `tb_ef3reset` the EasyFlash 3 sources (`EF3_SRC`). Many benches take
-a base commit or a reference text from git (`tb_cartquiet`, `tb_idun`,
-`tb_turbo`, `tb_paddles`, `tb_joyports`, `tb_amiga_mouse`, `tb_hdmi_raw_menu`,
-`tb_hdmi_raw_clock`, `tb_reset_manager`, `tb_drive_reset`, `load_wait_test.py`,
-`config_file_test.py`, the `wiring` parts) and need a clone with history.
+it when it is there. The WD1772 benches in `rtl/iec_drive/` and `tb_audio_out`
+run with Icarus Verilog. Some benches need more: `tb_rrnet` and
+`tb_sw_cartridge_wrapper` the clone of `MJoergen/65c02` next to the repository
+and cc65 (the second also the xpm library of `fransschreuder/xpm_vhdl`);
+`tb_actionreplay` the cartridge image (`AR_CRT`); `tb_ef3reset` the EasyFlash 3
+sources (`EF3_SRC`). Many benches take a base commit or a reference text from
+git (`tb_cartquiet`, `tb_idun`, `tb_turbo`, `tb_paddles`, `tb_joyports`,
+`tb_amiga_mouse`, `tb_hdmi_raw_menu`, `tb_hdmi_raw_clock`, `tb_reset_manager`,
+`tb_drive_reset`, `load_wait_test.py`, `config_file_test.py`, the `wiring`
+parts) and need a clone with history.
 
 **What needs Vivado or hardware.** GHDL is VHDL only and cannot elaborate the
 mixed-language design. `ghdl -a --std=08 -frelaxed` of one file checks its
@@ -470,8 +471,8 @@ as long):
 
 | Tier | Time | Suites | Rule |
 |---|---|---|---|
-| 1 | up to 2 min | `make_rom.sh`, `bankdepth_test.py`, every test in `M2M/rom/tests/` except the three in tier 2; `M2M/QNICE/test_programs/fat32_*.py`; `tb_capslock`, `tb_reset_manager`, `tb_drive_reset`, `tb_stereo_mix`, `tb_shortcuts`, `tb_drive_led`, `tb_crt_eject`, `tb_crt_cacher`, `tb_hdmi_raw_menu`, `tb_hdmi_raw_clock` with `old_modes_diff.sh` and `mmcm_tables.py check`, `tb_hdmi_raw_wiring`, `tb_hdmi_genlock quick`, `tb_hdmi_raw quick`, `tb_ntsc` (`run.sh`, `run_w1.sh`, `run_w2.sh`, `run_w3.sh`), `tb_vic_timing`, `tb_cartport`, `tb_cartsel`, `tb_idun` (`default`), `tb_cartquiet`, `tb_recirq` (`default`), `tb_ef3reset`, `tb_joyflip`, `tb_joyports --quick --no-mutants`, the `make sim` benches (`tb_crt_parser`, `tb_rrnet*`, `tb_wrapper_*`); 1581: `tb_physical_1581_mfm_decoder`, the CRC and encoder benches, `tb_physical_1581_diag`, `tb_fdc1772_physical.sv +only26` | run freely when the scope matches |
-| 2 | 2 to 20 min | `remember_test.py` (5 min), `browser_scroll_test.py` (6 min), `menu_test.py mutate` (18 min); `tb_turbo` (3 min), `tb_paddles` (3 min), `tb_vicdma` (2 min, again with `EXTRA=-gNTSC=1`), the other modes of `tb_recirq` (`controls`, `release`, `turbo`, `variants`, `a24x2`), `tb_idun all`, `tb_joyports --quick` and complete, `tb_amiga_mouse all` (13 min), `tb_cpuport quick` (10 min) and `all`, `tb_actionreplay` (`quick` 6 min, `all` 15 min, `negative`) and its `replay/` (3 min per log), the mutant runners `tb_cartport/mutants.py`, `tb_cartquiet/mutants.py`, `tb_cartsel/mutants.py` (1, 6 and 15 min), `tb_drive_reset/mutants.py` (4 min); 1581: single jobs of `regression_1581`, the quantiser, inputs and writer benches, `tb_physical_1581_diag/mutants.py` (10 min), `run_tb_rdahead_ctl.sh` (13 min), `tb_fdc1772_physical.sv +only25` (11 min), `tb_fdc1772_image_golden.sv`, the genuine-ROM proofs `run_proofs.py`, `run_write_proofs.py`, `run_257_proofs.py` in `rom_emu_1581/` | only when the change is in the scope of the suite |
+| 1 | up to 2 min | `make_rom.sh`, `bankdepth_test.py`, every test in `M2M/rom/tests/` except the three in tier 2; `M2M/QNICE/test_programs/fat32_*.py`; `tb_capslock`, `tb_reset_manager`, `tb_drive_reset`, `tb_stereo_mix`, `tb_audio_out`, `tb_shortcuts`, `tb_drive_led`, `tb_crt_eject`, `tb_crt_cacher`, `tb_hdmi_raw_menu`, `tb_hdmi_raw_clock` with `old_modes_diff.sh` and `mmcm_tables.py check`, `tb_hdmi_raw_wiring`, `tb_hdmi_genlock quick`, `tb_hdmi_raw quick`, `tb_ntsc` (`run.sh`, `run_w1.sh`, `run_w2.sh`, `run_w3.sh`), `tb_vic_timing`, `tb_cartport`, `tb_cartsel`, `tb_idun` (`default`), `tb_cartquiet`, `tb_recirq` (`default`), `tb_ef3reset`, `tb_joyflip`, `tb_joyports --quick --no-mutants`, the `make sim` benches (`tb_crt_parser`, `tb_rrnet*`, `tb_wrapper_*`); 1581: `tb_physical_1581_mfm_decoder`, the CRC and encoder benches, `tb_physical_1581_diag`, `tb_fdc1772_physical.sv +only26` | run freely when the scope matches |
+| 2 | 2 to 20 min | `remember_test.py` (5 min), `browser_scroll_test.py` (6 min), `menu_test.py mutate` (18 min); `tb_turbo` (3 min), `tb_paddles` (3 min), `tb_vicdma` (2 min, again with `EXTRA=-gNTSC=1`), the other modes of `tb_recirq` (`controls`, `release`, `turbo`, `variants`, `a24x2`), `tb_idun all`, `tb_joyports --quick` and complete, `tb_amiga_mouse all` (13 min), `tb_cpuport quick` (10 min) and `all`, `tb_actionreplay` (`quick` 6 min, `all` 15 min, `negative`) and its `replay/` (3 min per log), the mutant runners `tb_cartport/mutants.py`, `tb_cartquiet/mutants.py`, `tb_cartsel/mutants.py` (1, 6 and 15 min), `tb_drive_reset/mutants.py` (4 min), `tb_audio_out/mutants.py` (2 to 6 min); 1581: single jobs of `regression_1581`, the quantiser, inputs and writer benches, `tb_physical_1581_diag/mutants.py` (10 min), `run_tb_rdahead_ctl.sh` (13 min), `tb_fdc1772_physical.sv +only25` (11 min), `tb_fdc1772_image_golden.sv`, the genuine-ROM proofs `run_proofs.py`, `run_write_proofs.py`, `run_257_proofs.py` in `rom_emu_1581/` | only when the change is in the scope of the suite |
 | 3 | more than 20 min | `tb_vic_timing/mutants.py` (25 min), `tb_hdmi_genlock all` (40 min), `tb_hdmi_raw full` (40 min), `tb_hdmi_raw_wiring mutants`, the full-system simulation in `M2M/rom/tests/fullsystem/` (a simulated second takes about seven minutes); 1581: the whole regression `regression_1581` (about 7.5 core hours), `run_tb_media_contract.sh` (40 min), `run_tb_write.sh` and the long controller benches (10 to 45 min each), `run_flux_benches.sh` (20 to 25 min), `tb_physical_1581_codec/mutants_mfm_decoder.py` (70 min), `mutants_fdc1772.py` (47 min), `tb_fdc1772_physical.sv` complete (17 min, with `+long` more than an hour), `rom_emu_1581/ready_matrix/run_matrix.sh` (1.2 core hours) | once, at the end of a change to the subject of the suite; iterate with the quick set or single jobs; tell the user before you start one |
 
 Where they are: the benches in `CORE/vhdl/test/<name>/` (`run.sh`, or
@@ -501,6 +502,7 @@ the 1581 benches in `CORE/vhdl/test/tb_physical_1581_*/`, the regression in
 | HDMI pipeline, genlock, raw modes, display windows | `tb_hdmi_raw_menu`, `tb_hdmi_raw_clock`, `tb_hdmi_raw_wiring`, `tb_hdmi_genlock`, `tb_hdmi_raw` (complete sets only for the genlock or the scaler), `tb_ntsc/run_w2.sh`, `old_modes_diff.sh` |
 | turbo (`cpu_cyc`, `cs_turbo_eligible_o`, `turbo_smart_iec_detector_proc`) | `tb_turbo`; Caps Lock: `tb_capslock`; `cpu_deferred`, `exp_port_we`: also the port benches |
 | audio (`audio_*_proc`, `stereo_mix_decode_proc`, `volume_decode_proc`) | `tb_stereo_mix`, `tb_shortcuts decode`, `summary_test.py` |
+| "Audio improvements" (`audio_out.v`, `iir_filter.v`, `i_audio_out` in `av_pipeline.vhd`, the `audio_*` constants of `globals.vhd`, the audio clock and who takes samples from it: `G_AUDIO_CLOCK_RATE`, `HDMI_PCM_SAMPLING`, `audio.vhd`) | `tb_audio_out` and once its `mutants.py`; for `av_pipeline.vhd` also `tb_ntsc/run_w2.sh`, which elaborates it |
 | keyboard and shortcuts in VHDL (`keyboard.vhd`, `m2m_keyb.vhd`) | `tb_shortcuts`, `tb_capslock` |
 | joystick ports (`debouncer.vhd`, `amiga_mouse.vhd`, `mega_key_n_o`, the joystick outputs of `keyboard.vhd`) | `tb_joyports`, `tb_amiga_mouse` (single parts while you work), `tb_joyflip` |
 | paddles (`mouse_input.vhdl`, the paddle path in `qnice_wrapper.vhd` and `framework.vhd`) | `tb_paddles` |
@@ -543,6 +545,7 @@ middle column.
 | A cartridge almost works, wrong map mode, Ultimax holes (IDE64) | `fpga64_buslogic.vhd` | pla.md, "How the core does it" |
 | Turbo too slow or too fast, a device fails in turbo | `cpu_cyc` in `fpga64_sid_iec.vhd`, `cs_turbo_eligible_o`, `turbo_smart_iec_detector_proc`, Caps Lock in `mega65.vhd` | turbo.md, "What always runs at 1 MHz", "Smart mode" |
 | Volume, stereo mix, "Audio improvements" | `audio_processing_proc`, `audio_stereo_mix_proc`, `audio_volume_proc`, `volume_decode_proc`, `stereo_mix_decode_proc`; keep `audio_mix` at `"00"` | audio.md |
+| Sound with "Audio improvements" on is dull or has false tones on bright sounds (a 15 kHz tone also at 9 kHz), off is fine | `sample_rate` and `CLK_RATE` of `i_audio_out` in `av_pipeline.vhd`, `sample_ce` in `audio_out.v`; `tb_audio_out` | audio.md, "Audio improvements" |
 | Menu item: wrong text, wrong bit, a setting does nothing | `OPTM_ITEMS`, `OPTM_GROUPS` in `config.vhd`, `C_MENU_*` in `mega65.vhd`, `menu_test.py verify` | menu.md, "One line, one index, one bit, one byte" |
 | Settings are not saved or not loaded, `Corrupt config file` | size `OPTM_SIZE + OPTM_FLAGS` plus the records of the remembered files, `options.asm` | menu.md, "The config file", "Invisible settings" |
 | A remembered disk image or `.crt` does not come back at the start | the switch, `RMB_SLOT` (device there?), the record in the config file (`RMB$READ`), `RMB$RESTORE`; the serial log | menu.md, "Remembered files" |

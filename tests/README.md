@@ -161,6 +161,9 @@ Make sure that the Retro 15 kHz tests are performed on real analog retro CRTs.
   test the various "Right SID port" settings: `D420.d64` and `D500.d64`
 * Volume: 50% sounds half as loud as 100%, 0% is silent. Test HDMI and the 3.5 mm audio jack (R3 and R6 have different audio hardware)
 * Stereo: With headphones and a stereo SID, the two SIDs move together from `Full Stereo` to `Mono`
+* Audio improvements: `POKE 54296,15:POKE 54277,0:POKE 54278,240:POKE 54273,220:POKE 54276,33` plays a sawtooth of 3.3 kHz.
+  With `Audio improvements` off, HDMI and the audio jack of R6 add lower tones that do not belong to it; with it on the tone is clean.
+  The audio jack of R3 is clean in both settings
 
 The folder [sidtests](sidtests) in this repo contains all the test files including `D420.d64` and `D500.d64`.
 

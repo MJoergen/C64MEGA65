@@ -62,6 +62,7 @@ SUITES = {
     "tb_reset_manager": (".", ["bash", "CORE/vhdl/test/tb_reset_manager/run.sh", "all"], r"^RESULT: PASS", 600),
     "tb_drive_reset": (".", ["bash", "CORE/vhdl/test/tb_drive_reset/run.sh", "all"], r"^RESULT: PASS", 1800),
     "tb_stereo_mix": (".", ["bash", "CORE/vhdl/test/tb_stereo_mix/run.sh", "all"], r"^RESULT: PASS", 1800),
+    "tb_audio_out":  (".", ["bash", "CORE/vhdl/test/tb_audio_out/run.sh"], r"^RESULT: PASS", 1800),
     "tb_crt_cacher": (".", ["bash", "CORE/vhdl/test/tb_crt_cacher/run.sh"], r"^RESULT: PASS", 3600),
     "tb_crt_eject":  (".", ["bash", "CORE/vhdl/test/tb_crt_eject/run.sh"], r"^RESULT: PASS", 3600),
     "tb_shortcuts":  (".", ["bash", "CORE/vhdl/test/tb_shortcuts/run.sh", "all"], r"^RESULT: PASS", 1800),

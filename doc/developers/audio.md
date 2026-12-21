@@ -131,22 +131,68 @@ bit" would let a loud sample through, and you would hear a click.
 
 ## Audio improvements
 
-M2M carries MiSTer's output stage, `M2M/vhdl/av_pipeline/audio_out.v`, with
-the IIR filter of `M2M/vhdl/controllers/MiSTer/iir_filter.v`. It is a
-low-pass filter, followed by a DC blocker and MiSTer's own mixer
-(`aud_mix_top`). The coefficients are the `audio_*` constants in
-`CORE/vhdl/globals.vhd`, taken from the defaults of MiSTer's `sys_top.v`
-(with one difference, see [Known limits](#known-limits)).
+The SID calculates a new sample with every cycle of the C64, about a million
+times per second. HDMI and the DAC of R4 to R6 take 48,000 samples per
+second. With "Audio improvements" off they take what is there at that moment,
+and everything that the SID puts out above 24 kHz comes back as a false tone
+below 24 kHz. A sawtooth has plenty of such overtones: at 1 kHz its false
+tones below 12 kHz are together only about 19 dB quieter than the note.
 
-"Audio improvements" in the submenu "SID" (on by default) selects this
-filtered signal, off selects the raw one (`qnice_audio_filter_o`,
-`select_or_mute_audio` in `av_pipeline.vhd`). The mute input exists but is
-always off (`qnice_audio_mute_o`).
+"Audio improvements" in the submenu "SID" (on by default) puts MiSTer's
+output stage in front of that step: `M2M/vhdl/av_pipeline/audio_out.v` with
+the filters of `M2M/vhdl/controllers/MiSTer/iir_filter.v`. Every MiSTer core
+runs through this stage. It has three parts:
 
-`audio_mix` in `globals.vhd` has to stay `"00"`. Our Stereo Mix is done in
-`main.vhd`, because the output of `audio_out.v` is only heard while "Audio
-improvements" is on. Setting `audio_mix` as well would mix the channels
-twice.
+* A low-pass of third order with its corner at about 18 kHz. It removes most
+  of the overtones before the 48,000 samples are taken, which makes the false
+  tones of that sawtooth more than 20 dB quieter.
+* A DC blocker, a high-pass with its corner at 7.5 Hz. The output of the SID
+  sits on an offset that grows with its volume register, about a quarter of
+  the full scale at volume 15. The blocker removes it.
+* MiSTer's own mixer and attenuator (`aud_mix_top`), which we do not use:
+  `audio_att` is 0, and `audio_mix` has to stay `"00"`. Our Stereo Mix is
+  done in `main.vhd`, because the output of the stage is only heard while
+  "Audio improvements" is on. Setting `audio_mix` as well would mix the
+  channels twice.
+
+Nothing in the stage depends on the level of the sound. What it does to a
+tone, relative to the raw signal:
+
+| Tone | 1 kHz | 5 kHz | 10 kHz | 11 kHz | 15 kHz | 20 kHz |
+|---|---|---|---|---|---|---|
+| Level behind the stage | -0.62 dB | -0.58 dB | -0.60 dB | -0.67 dB | -1.75 dB | -5.40 dB |
+
+The coefficients are the `audio_*` constants in `CORE/vhdl/globals.vhd`,
+taken from the defaults of MiSTer's `sys_top.v` (with one difference, see
+[Known limits](#known-limits)). A change of them changes this table, and
+`tb_audio_out` fails until its copy of the numbers follows.
+
+**The sample rate of the stage.** The stage was made for MiSTer's audio clock
+of 24.576 MHz, and it makes its sample rate from its clock with a fixed
+divider: 512 with `sample_rate` at `'0'`, 256 with `'1'`. On MiSTer that is
+48 kHz and 96 kHz. Its generic `CLK_RATE` plays no part in this. Our audio
+clock is 12.288 MHz, so `av_pipeline.vhd` passes `'1'` and gets 48,000
+samples per second.
+
+With `'0'` the stage would deliver 24,000 samples per second, and HDMI and
+the DAC would take each of them twice. No tool complains about that. You hear
+it: a tone above 12 kHz comes back mirrored below 12 kHz (15 kHz as 9 kHz,
+louder than what is left at 15 kHz), a tone below 12 kHz gets an image above
+12 kHz, and the treble loses 3 dB at 12 kHz. So if the audio clock ever
+changes, `sample_rate` has to follow.
+
+`sample_rate` also selects the length of the start-up mute and the
+coefficients of the DC blocker, so that both keep their time at the doubled
+rate. The mute lasts a third of a second after the reset of the audio clock
+domain. MiSTer's DC blocker has its corner at 15 Hz: it runs the 48 kHz
+coefficients at 48 kHz, we run the 96 kHz coefficients at 48 kHz.
+
+**The switch.** On selects the output of the stage, off selects the raw
+samples (`qnice_audio_filter_o`, `select_or_mute_audio` in `av_pipeline.vhd`).
+The stage runs all the time, so the switch acts at once and nothing has to
+settle. The raw signal carries the offset of the SID and the output of the
+stage does not, so switching can click. The mute input exists but is always
+off (`qnice_audio_mute_o`).
 
 ## HDMI and the 3.5 mm jack
 
@@ -179,6 +225,7 @@ feeds them into the AV pipeline.
 | `CORE/vhdl/globals.vhd` | the coefficients of the output filter, `audio_mix` |
 | `M2M/vhdl/framework.vhd` | `i_main2audio` |
 | `M2M/vhdl/av_pipeline/av_pipeline.vhd`, `audio_out.v` | "Audio improvements", `select_or_mute_audio` |
+| `M2M/vhdl/controllers/MiSTer/iir_filter.v` | the low-pass and the DC blocker of the output stage |
 | `M2M/vhdl/av_pipeline/digital_pipeline.vhd` | audio over HDMI |
 | `M2M/vhdl/controllers/M65/pcm_to_pdm.vhdl`, `audio.vhd` | the jack on R3 and on R4 to R6 |
 
@@ -195,25 +242,35 @@ feeds them into the AV pipeline.
 * `M2M/rom/tests/summary_test.py` checks the menu line "Volume: 80% Wide".
 * `M2M/rom/tests/menu_test.py` for a change of the menu items, see
   [The on-screen menu](menu.md).
+* `CORE/vhdl/test/tb_audio_out/run.sh` (about 40 seconds, needs Icarus
+  Verilog) runs the real `audio_out.v` with the clock rate, the `sample_rate`
+  and the coefficients that it reads from `av_pipeline.vhd`, `framework.vhd`
+  and `globals.vhd`. It checks that the stage hands out one new sample for
+  every sample that HDMI and the DAC take, that a tone comes out at the level
+  of the table above and without a mirror tone, the DC blocker and the
+  start-up mute. `mutants.py` in the same folder shows that each check can
+  fail. Run both after a change of the stage, of its instance, of the
+  coefficients or of the audio clock.
 
-There is no bench for `audio_out.v`, for the samples on HDMI and for the jack
-(`tb_hdmi_raw_clock` checks only the CTS values of the audio clock
+There is no bench for the switch itself, for the samples on HDMI and for the
+jack (`tb_hdmi_raw_clock` checks only the CTS values of the audio clock
 regeneration). Listen on the hardware, on both outputs.
 
 ## Known limits
 
-* `audio_out.v` was written for MiSTer's audio clock of 24.576 MHz. Its
-  `sample_ce` divides the clock by 512 and ignores `CLK_RATE`, so on the
-  12.288 MHz of M2M it delivers only 24,000 samples per second. HDMI and the
-  jack take 48,000, so every sample goes out twice. You hear it as mirror
-  tones: a tone above 12 kHz comes back below 12 kHz (15 kHz also gives a
-  9 kHz tone, louder than itself), and a tone below 12 kHz gets an image
-  above it (5 kHz: 19 kHz, about 9 dB quieter). The filter wants 2 x 7.056
-  million clock enables per second, more than the clock has, so it runs at
-  almost every clock (6.14 instead of 7.056 MHz per channel), and the corner
-  of its low-pass drops from about 20.6 to about 18 kHz. This is the sound
-  with "Audio improvements" on, the default.
+* The low-pass of the output stage wants 2 x 7.056 million clock enables per
+  second, more than our audio clock has cycles. So it runs at almost every
+  clock, 6.14 instead of 7.056 MHz per channel, and its corner is at about
+  18 kHz instead of MiSTer's 20.6 kHz. About 5,200 times per second it skips
+  one clock, which adds two sidebands 2.6 kHz beside a tone. At 15 kHz they
+  are about 50 dB quieter than the tone, at lower tones more.
 * `audio_cx1` in `globals.vhd` is 2, while MiSTer's `sys_top.v` has 3 as
-  its default. With 2, the filter is about 0.4 dB quieter.
+  its default. With 3 the stage would be 0.2 dB quieter than the raw signal
+  instead of 0.6 dB.
+* The low-pass has only three poles. What the SID puts out between 24 and
+  30 kHz still comes back between 18 and 24 kHz, 9 dB or more quieter than
+  it went in.
 * With "Audio improvements" off, HDMI and the DAC of R4 to R6 take every
   48 kHz sample straight from the SID output, without a low-pass in front.
+  The jack of R3 is different: `pcm_to_pdm.vhdl` takes the sample at every
+  clock, so the raw signal has no such step there.
