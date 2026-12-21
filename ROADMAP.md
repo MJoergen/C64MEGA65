@@ -9,7 +9,6 @@ at a later stage:
 Feature Roadmap
 ---------------
 
-* Turbo mode for games such as Zeropaige's Super Mario Bros
 * Offer an SD2IEC compatible IEC device that browses the SD card and that
   you can for example use to flash the EF1CR cartridge without the need of
   splitting large CRTs into multiple D64 disks using EasySplit
@@ -30,7 +29,7 @@ Feature Roadmap
 * Parallel C1541 port for faster (~20x) loading time using DolphinDOS
 * Utilize full 16:9 screen real estate for file- and directory browsing and
   core configuration on HDMI while saving screen real estate on 4:3 VGA
-* More sophisticated scalers and scandoublers 
+* More sophisticated scandoublers
 * Simulate the blending of colours when ALM and DCM are used
   as described here: https://github.com/MiSTer-devel/C64_MiSTer/issues/104
 * Support typing the first letter(s) of files to quickly jump to files
