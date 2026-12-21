@@ -547,7 +547,7 @@ middle column.
 | A cartridge almost works, wrong map mode, Ultimax holes (IDE64) | `fpga64_buslogic.vhd` | pla.md, "How the core does it" |
 | Turbo too slow or too fast, a device fails in turbo | `cpu_cyc` in `fpga64_sid_iec.vhd`, `cs_turbo_eligible_o`, `turbo_smart_iec_detector_proc`, Caps Lock in `mega65.vhd` | turbo.md, "What always runs at 1 MHz", "Smart mode" |
 | Volume, stereo mix, "Audio improvements" | `audio_processing_proc`, `audio_stereo_mix_proc`, `audio_volume_proc`, `volume_decode_proc`, `stereo_mix_decode_proc`; keep `audio_mix` at `"00"` | audio.md |
-| Sound with "Audio improvements" on is dull or has false tones on bright sounds (a 15 kHz tone also at 9 kHz), off is fine | `sample_rate` and `CLK_RATE` of `i_audio_out` in `av_pipeline.vhd`, `sample_ce` in `audio_out.v`; `tb_audio_out` | audio.md, "Audio improvements" |
+| Sound with "Audio improvements" on is dull and has mirror tones (a 15 kHz tone comes out at 9 kHz as well) | `sample_rate` and `CLK_RATE` of `i_audio_out` in `av_pipeline.vhd`, `sample_ce` in `audio_out.v`; `tb_audio_out` | audio.md, "Audio improvements" |
 | Menu item: wrong text, wrong bit, a setting does nothing | `OPTM_ITEMS`, `OPTM_GROUPS` in `config.vhd`, `C_MENU_*` in `mega65.vhd`, `menu_test.py verify` | menu.md, "One line, one index, one bit, one byte" |
 | Settings are not saved or not loaded, `Corrupt config file` | size `OPTM_SIZE + OPTM_FLAGS` plus the records of the remembered files, `options.asm` | menu.md, "The config file", "Invisible settings" |
 | A remembered disk image or `.crt` does not come back at the start | the switch, `RMB_SLOT` (device there?), the record in the config file (`RMB$READ`), `RMB$RESTORE`; the serial log | menu.md, "Remembered files" |

@@ -108,7 +108,7 @@ module tb_audio_out;
       if (n == P_RESET_CLOCKS - 1)
          reset <= 1'b0;
 
-      // The SID model: tones up to P_K_TONE_END, then silence, then a step of the offset on the left
+      // The SID model: tones up to P_K_TONE_END, then silence, then a step of both offsets
       sid_acc = sid_acc + P_SID_RATE;
       if (sid_acc >= P_CLK_RATE) begin
          sid_acc = sid_acc - P_CLK_RATE;
@@ -121,8 +121,8 @@ module tb_audio_out;
             vl = P_DC_L;
             vr = P_DC_R;
          end else begin
-            vl = P_DC_L + P_STEP;
-            vr = P_DC_R;
+            vl = P_DC_L + P_STEP_L;
+            vr = P_DC_R + P_STEP_R;
          end
          core_l <= vl[15:0];
          core_r <= vr[15:0];

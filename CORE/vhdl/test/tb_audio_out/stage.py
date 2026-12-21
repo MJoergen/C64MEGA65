@@ -37,8 +37,9 @@ K_END = K_STEP + 1400
 TONES_L = ((1000, 6000), (11000, 6000))    # (Hz, amplitude)
 TONES_R = ((15000, 8000),)
 DC_L = 7680            # the offset of the SID at volume 15
-DC_R = 0
-STEP = 8000            # step of the offset on the left, for the DC blocker
+DC_R = -7680           # the same offset with the other sign, so that each channel shows its own blocker
+STEP_L = 8000          # steps of the offsets, for the DC blockers
+STEP_R = -8000
 
 # What "Audio improvements" does to a tone, in dB relative to the raw signal. doc/developers/audio.md,
 # section "Audio improvements", has the same numbers. If you change the stage or its coefficients on
@@ -131,14 +132,15 @@ def read_sources(repo):
     if a.get("clk_rate", "").upper() != "G_AUDIO_CLOCK_RATE":
         raise Fail(f"av_pipeline.vhd: i_audio_out: CLK_RATE => {a.get('clk_rate')} (expected G_AUDIO_CLOCK_RATE)")
     fw = "\n".join(strip_comment(l) for l in read(repo, "M2M/vhdl/framework.vhd").splitlines())
-    p["clk_rate"] = int(one(r"\bG_AUDIO_CLOCK_RATE\s*=>\s*([\d_]+)", fw,
+    p["clk_rate"] = int(one(r"\bG_AUDIO_CLOCK_RATE\s*=>\s*([\d_]+)\s*(?:,|\)|$)", fw,
                             "framework.vhd: G_AUDIO_CLOCK_RATE => <number>").replace("_", ""))
 
     p["sample_rate"] = bit(a, "sample_rate")
     p["is_signed"] = bit(a, "is_signed")
 
-    # the wiring of the samples
-    for port, want in (("core_l", "audio_left_i"), ("core_r", "audio_right_i"),
+    # the wiring of the clock, the reset and the samples
+    for port, want in (("clk", "audio_clk_i"), ("reset", "audio_rst_i"),
+                       ("core_l", "audio_left_i"), ("core_r", "audio_right_i"),
                        ("al", "audio_filt_left"), ("ar", "audio_filt_right")):
         if a.get(port, "").lower() != want:
             raise Fail(f"av_pipeline.vhd: i_audio_out: {port} => {a.get(port)} (expected {want})")
@@ -159,8 +161,10 @@ def read_sources(repo):
     dp = "\n".join(strip_comment(l) for l in read(repo, "M2M/vhdl/av_pipeline/digital_pipeline.vhd").splitlines())
     hdmi = int(one(r"\bconstant\s+HDMI_PCM_SAMPLING\s*:\s*natural\s*:=\s*([\d_]+)\s*;", dp,
                    "digital_pipeline.vhd: constant HDMI_PCM_SAMPLING").replace("_", ""))
-    one(r"\bsrc_speed_i\s*=>\s*G_AUDIO_CLOCK_RATE\b", dp, "digital_pipeline.vhd: src_speed_i => G_AUDIO_CLOCK_RATE")
-    one(r"\bdst_speed_i\s*=>\s*HDMI_PCM_SAMPLING\b", dp, "digital_pipeline.vhd: dst_speed_i => HDMI_PCM_SAMPLING")
+    one(r"\bsrc_speed_i\s*=>\s*G_AUDIO_CLOCK_RATE\s*(?:,|\)|$)", dp,
+        "digital_pipeline.vhd: src_speed_i => G_AUDIO_CLOCK_RATE")
+    one(r"\bdst_speed_i\s*=>\s*HDMI_PCM_SAMPLING\s*(?:,|\)|$)", dp,
+        "digital_pipeline.vhd: dst_speed_i => HDMI_PCM_SAMPLING")
     if p["clk_rate"] % hdmi:
         raise Fail(f"the audio clock of {p['clk_rate']} Hz is not a multiple of the {hdmi} samples per second of HDMI")
     p["hdmi_rate"] = hdmi
@@ -211,7 +215,8 @@ def write_params(p, path):
         f"localparam real    P_A_R1         = {tones[2][1]}.0;",
         f"localparam integer P_DC_L         = {DC_L};",
         f"localparam integer P_DC_R         = {DC_R};",
-        f"localparam integer P_STEP         = {STEP};",
+        f"localparam integer P_STEP_L       = {STEP_L};",
+        f"localparam integer P_STEP_R       = {STEP_R};",
     ]
     with open(path, "w") as f:
         f.write("\n".join(lines) + "\n")
@@ -335,14 +340,15 @@ def judge(p, build):
             check("crosstalk", c <= CROSSTALK_DB, f"{f} Hz of the other channel in the {name} output: {c:.1f} dB "
                                                   f"(limit {CROSSTALK_DB:.0f} dB)")
 
-    # 6. The DC blocker: after a step of the offset the output falls to 1/e in 1024 samples (7.5 Hz).
-    # What the end of the tones left in the blocker falls at the same pace, so it does not change the factor.
-    a0 = out_l[K_STEP + 60]
-    a1 = out_l[K_STEP + 60 + 1024]
-    ratio = a1 / float(a0) if a0 else 0.0
-    check("blocker", a0 > STEP / 2 and abs(ratio - DECAY) <= TOL_DECAY,
-          f"offset step of {STEP} on the left: output {a0} after 60 samples, {a1} after 1084: "
-          f"factor {ratio:.3f} (expected {DECAY:.3f})")
+    # 6. The DC blockers: after a step of the offset the output falls to 1/e in 1024 samples (7.5 Hz).
+    # What the end of the tones left in a blocker falls at the same pace, so it does not change the factor.
+    for name, out, step in (("left", out_l, STEP_L), ("right", out_r, STEP_R)):
+        a0 = out[K_STEP + 60]
+        a1 = out[K_STEP + 60 + 1024]
+        ratio = a1 / float(a0) if a0 else 0.0
+        check("blocker", a0 * step > 0 and abs(a0) > abs(step) / 2 and abs(ratio - DECAY) <= TOL_DECAY,
+              f"offset step of {step} on the {name}: output {a0} after 60 samples, {a1} after 1084: "
+              f"factor {ratio:.3f} (expected {DECAY:.3f})")
     return fails
 
 

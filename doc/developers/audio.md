@@ -136,7 +136,7 @@ times per second. HDMI and the DAC of R4 to R6 take 48,000 samples per
 second. With "Audio improvements" off they take what is there at that moment,
 and everything that the SID puts out above 24 kHz comes back as a false tone
 below 24 kHz. A sawtooth has plenty of such overtones: at 1 kHz its false
-tones below 12 kHz are together only about 19 dB quieter than the note.
+tones below 12 kHz are together only about 18 dB quieter than the note.
 
 "Audio improvements" in the submenu "SID" (on by default) puts MiSTer's
 output stage in front of that step: `M2M/vhdl/av_pipeline/audio_out.v` with
@@ -155,8 +155,9 @@ runs through this stage. It has three parts:
   "Audio improvements" is on. Setting `audio_mix` as well would mix the
   channels twice.
 
-Nothing in the stage depends on the level of the sound. What it does to a
-tone, relative to the raw signal:
+The stage has no compressor: apart from its clamps at full scale, nothing in
+it depends on the level of the sound. What it does to a tone, relative to the
+raw signal:
 
 | Tone | 1 kHz | 5 kHz | 10 kHz | 11 kHz | 15 kHz | 20 kHz |
 |---|---|---|---|---|---|---|
